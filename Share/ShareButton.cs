@@ -14,14 +14,15 @@ namespace STS2_DamageCharts.Share;
 // or Share is pressed again). The mod itself makes no network calls.
 //
 // "Share fight" (SetFight) shares one fight of the run: it sits next to Share run on the game-over screen (the
-// run's last written fight) and, in the Summary spot, alone under the end-of-combat summary panel (Update's
-// anchor). It opens spiresync://share/<run_id>?fight=<index>&floor=<floor> and copies the fight's page only
+// run's last written fight) and, in the Summary spot, alone while the end-of-combat summary is up (Update's
+// anchor says the panel is there), in the very spot it takes on the game-over screen. It opens spiresync://share/<run_id>?fight=<index>&floor=<floor> and copies the fight's page only
 // once the app reports that the server has it (ShareAction.FollowFight); unlike a run share, that wait goes on
 // while the button is hidden, so the link still arrives after the player moves on.
 //
-// Placement (ShareLayout): beside the game's own button row, bottom-centre: the union of the resting rects of
-// all its row buttons (Continue, Leaderboard, Main Menu, View Run), shown or not, so the spot stays put across
-// the screen's pages. Never over them or over the run summary or leaderboard panel. It is a filled gold button with dark text that glows gently for its first few seconds.
+// Placement (ShareLayout.Pair): fixed spots beside the game's own button row, bottom-centre (the union of the
+// resting rects of all its row buttons: Continue, Leaderboard, Main Menu, View Run, shown or not): Share run
+// right of the row, Share fight under Share run. The same after every fight and on every page of the game-over
+// screen, so the buttons never move or rearrange between screens. It is a filled gold button with dark text that glows gently for its first few seconds.
 //
 // Like the other views it sits on its own high CanvasLayer and reads the mouse by polling (press and release
 // over the same target is a click), since GUI input doesn't reliably reach controls on these layers. Its
@@ -42,7 +43,6 @@ internal sealed class ShareButton
     // The game's buttons, by unique name in game_over_screen.tscn. The first is where the row starts out.
     private static readonly string[] AnchorNames = { "%ContinueButton", "%MainMenuButton", "%LeaderboardButton", "%ViewRunButton" };
 
-    private const float SummaryMul = 0.75f;   // the Summary spot's button is smaller than the game-over ones
 
     // One gold button: its halo, face, label and share glyph (drawn on the glyph's Draw signal).
     private sealed class Face
@@ -103,9 +103,6 @@ internal sealed class ShareButton
     private readonly Control?[] _anchors = new Control?[AnchorNames.Length];
     private readonly Vector2[] _rest = new Vector2[AnchorNames.Length];   // resting position
     private readonly Vector2[] _restSize = new Vector2[AnchorNames.Length]; // size at rest (hover grows it)
-    private Control? _shake;         // ScreenshakeContainer: its offset is the screen shake
-    private Control? _summary;
-    private Control? _board;
     private readonly Box[] _restBoxes = new Box[AnchorNames.Length];
     // The row, computed once per screen, viewport size and UI scale (never on a button showing or hiding).
     private Box _row;
@@ -116,7 +113,6 @@ internal sealed class ShareButton
     private readonly bool[] _restOk = new bool[AnchorNames.Length];   // a real _showPosition and size were read
     private RowFreeze _freeze;       // until frozen the rests are re-read and the button stays hidden
     private ulong _boundAtMs;
-    private int _spot = ShareLayout.NoSpot;   // which side of the row the button is on (kept while it fits)
 
     // The game buttons' private `_showPosition` field, looked up once per button type (null = none).
     private static readonly System.Collections.Generic.Dictionary<Type, FieldInfo?> _showField = new();
@@ -208,7 +204,6 @@ internal sealed class ShareButton
         _rowValid = false;
         _freeze = default;
         _boundAtMs = Time.GetTicksMsec();
-        _spot = ShareLayout.NoSpot;
         if (screen != null) Bind(screen);
     }
 
@@ -440,7 +435,7 @@ internal sealed class ShareButton
     // when a button shows or hides.
     private void Bind(Node screen)
     {
-        _screen = null; _shake = null; _summary = null; _board = null;
+        _screen = null;
         Array.Clear(_anchors);
         Array.Clear(_restOk);
         try
@@ -453,12 +448,6 @@ internal sealed class ShareButton
                 _anchors[i] = c;
                 ReadRest(i, c);
             }
-            _shake = sc.GetNodeOrNull("%ScreenshakeContainer") as Control;
-            // The summary's content is the MarginContainer's VBox (the container itself has 250 px side margins);
-            // the leaderboard's visible part is its Panel (the control itself runs off the bottom of the screen).
-            var summary = sc.GetNodeOrNull("%RunSummaryContainer");
-            _summary = summary != null && summary.GetChildCount() > 0 ? summary.GetChild(0) as Control : null;
-            _board = sc.GetNodeOrNull("%DailyRunLeaderboard/Panel") as Control;
             int found = 0;
             foreach (var a in _anchors) if (a != null) found++;
             if (found == 0) ErrorLog.NoteOnce("share: game-over buttons not found (game changed?): Share button sits bottom-centre right");
@@ -523,18 +512,6 @@ internal sealed class ShareButton
         return true;
     }
 
-    // A content control's rect with the shake taken out: its transform relative to ScreenshakeContainer, mapped
-    // through the screen's transform.
-    private Box Content(Control? c, Transform2D screen)
-    {
-        if (c == null || !GodotObject.IsInstanceValid(c) || !c.IsVisibleInTree()) return default;
-        Transform2D xf = c.GetGlobalTransformWithCanvas();
-        if (_shake != null && GodotObject.IsInstanceValid(_shake))
-            xf = screen * (_shake.GetGlobalTransformWithCanvas().AffineInverse() * xf);
-        Vector2 s = c.Size * xf.Scale;
-        return new Box(xf.Origin.X, xf.Origin.Y, s.X, s.Y);
-    }
-
     // ----- Layout and style -----
 
     private void Layout(ulong now)
@@ -553,10 +530,10 @@ internal sealed class ShareButton
         }
         else
         {
-            // Under the summary panel; nothing without a fight or a panel to sit by.
+            // While the summary is up: Share fight where the game-over screen puts it (the scene's default row),
+            // so it doesn't move when a run's last fight ends on the victory screen. Nothing without a fight.
             if (_fightIndex == null || _anchor.IsEmpty) { _fight.Hide(); if (_msg.Visible) _msg.Visible = false; return; }
-            float w = ShareLayout.ButtonW * SummaryMul * sc, h = ShareLayout.ButtonH * SummaryMul * sc;
-            buttons = ShareLayout.PlaceNear(_anchor, _anchor, w, h, vp.X, vp.Y, sc);
+            buttons = ShareLayout.Pair(default, vp.X, vp.Y, sc).Fight;
             Place(_fight, buttons, now);
         }
 
@@ -609,11 +586,8 @@ internal sealed class ShareButton
         }
         var msgSize = new Vector2(mw, mh);
         if (_msg.Size != msgSize) _msg.Size = msgSize;
-        // Game-over: above the buttons, never over them or the game's buttons where avoidable (PlacePanel).
-        // Summary: by the button, off the summary panel (PlaceNear).
-        var panel = _spot0 == ShareSpot.GameOver
-            ? ShareLayout.PlacePanel(buttons, row, mw, mh, vp.X, vp.Y, sc)
-            : ShareLayout.PlaceNear(buttons, _anchor.Union(buttons), mw, mh, vp.X, vp.Y, sc);
+        // Above the buttons, never over them or the game's buttons where avoidable (no row after a fight).
+        var panel = ShareLayout.PlacePanel(buttons, row, mw, mh, vp.X, vp.Y, sc);
         var msgPos = new Vector2(panel.X, panel.Y);
         if (_msg.Position != msgPos) _msg.Position = msgPos;
     }
@@ -623,7 +597,6 @@ internal sealed class ShareButton
     private bool LayoutGameOver(ulong now, Vector2 vp, float sc, out Box row, out Box buttons)
     {
         row = buttons = default;
-        Box summary = default, board = default;
         bool haveScreen = ScreenTransform(out var screen);
         if (haveScreen && !_freeze.Frozen)
         {
@@ -650,18 +623,14 @@ internal sealed class ShareButton
                 _row = RestRow(screen);
                 _rowValid = true; _rowVp = vp; _rowScale = sc; _rowXf = screen;
             }
-            summary = Content(_summary, screen);
-            board = Content(_board, screen);
         }
         row = _row;
-        // The side is kept while it fits (hysteresis), so content arriving on the second page moves it at most
-        // once, and only if it would otherwise be covered.
-        Box at = ShareLayout.Place(row, summary, board, vp.X, vp.Y, sc, ref _spot);
-        Place(_run!, at, now);
-        buttons = at;
+        // Fixed spots (ShareLayout.Pair): Share run beside the row, Share fight under it, on every page.
+        var (runAt, fightAt) = ShareLayout.Pair(row, vp.X, vp.Y, sc);
+        Place(_run!, runAt, now);
+        buttons = runAt;
         if (_fightIndex != null)
         {
-            Box fightAt = ShareLayout.PlaceSecond(at, row, summary, board, vp.X, vp.Y, sc);
             Place(_fight, fightAt, now);
             buttons = buttons.Union(fightAt);
         }
@@ -708,7 +677,7 @@ internal sealed class ShareButton
     {
         try
         {
-            float mul = _spot0 == ShareSpot.GameOver ? 1f : SummaryMul;
+            const float mul = 1f;   // one size everywhere: Share fight looks the same after a fight and at the end
             int radius = (int)Math.Round(10 * sc * mul);
             int border = Math.Max(1, (int)Math.Round(2 * sc));
             Paint(_sIdle, FaceIdle, Rim, radius, border, sc);
