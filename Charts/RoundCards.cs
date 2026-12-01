@@ -163,6 +163,25 @@ internal static class RoundCards
         return (takenTrack, dealtTrack, Fill(taken, st, takenTrack), Fill(dealt, sd, dealtTrack));
     }
 
+    // An amount in at most four characters, for the round header's totals: as is under 1,000, then one decimal
+    // ("1.1k", "9.9k"), then whole thousands ("12k", "999k"), then millions the same way ("1.2M"). Same rule as
+    // Spire UI's compactAmount, so the game and Spire Sync print the same.
+    public static string CompactAmount(long n)
+    {
+        long a = Math.Abs(n);
+        string sign = n < 0 ? "-" : "";
+        string Unit(double x, string suffix)
+        {
+            double tenths = Math.Round(x * 10, MidpointRounding.AwayFromZero) / 10;
+            return tenths < 10
+                ? sign + tenths.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + suffix
+                : sign + Math.Round(x, MidpointRounding.AwayFromZero).ToString(System.Globalization.CultureInfo.InvariantCulture) + suffix;
+        }
+        if (a < 1000) return n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (a < 999_500) return Unit(a / 1000.0, "k");
+        return Unit(a / 1_000_000.0, "M");
+    }
+
     // Scrolling in steps of CardMetrics.Step: how many steps fit, the last offset, and the content y at an offset.
     public static int VisibleSteps(float viewH, CardMetrics m) => Math.Max(1, (int)(viewH / Math.Max(1f, m.Step)));
     public static int MaxOffset(float contentH, float viewH, CardMetrics m) =>

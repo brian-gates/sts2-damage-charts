@@ -215,6 +215,14 @@ public class RoundCardsTests
     }
 
     [Fact]
+    public void CompactAmount_MatchesSpireUi()
+    {
+        long[] ns = { 0, 7, 999, 1000, 1049, 1050, 1149, 9949, 9950, 12_345, 999_499, 999_500, 1_250_000, 12_600_000, -1500 };
+        Assert.Equal(new[] { "0", "7", "999", "1k", "1k", "1.1k", "1.1k", "9.9k", "10k", "12k", "999k", "1M", "1.3M", "13M", "-1.5k" },
+            ns.Select(RoundCards.CompactAmount).ToArray());
+    }
+
+    [Fact]
     public void FightScales_PerFight_SplitByDividers()
     {
         CardItem Card(long d, long t) => new(CardItemKind.Card, 1, 0, 0, d, t, 0f, 0f);

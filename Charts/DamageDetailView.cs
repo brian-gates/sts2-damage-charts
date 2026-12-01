@@ -616,7 +616,7 @@ internal sealed class DamageDetailView
     {
         if (_countTexts.TryGetValue((n, kind), out var t)) return t;
         if (_countTexts.Count > 4000) _countTexts.Clear();
-        t = kind switch { 0 => $"{n} dealt", 1 => $"{n} taken", 3 => $"+ {n} more", _ => n.ToString() };
+        t = kind switch { 0 => $"{RoundCards.CompactAmount(n)} dealt", 1 => $"{RoundCards.CompactAmount(n)} taken", 3 => $"+ {n} more", _ => n.ToString() };
         _countTexts[(n, kind)] = t;
         return t;
     }
