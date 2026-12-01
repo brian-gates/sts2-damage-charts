@@ -21,7 +21,7 @@ internal static class ForecastReader
     public static ForecastInputs Build(CombatState cs, IReadOnlyList<Player> players, int localSlot)
     {
         var items = new List<ForecastItem>();
-        int hp = 0, maxHp = 0, hpLossReduction = 0, turnLimit = 0, turnSoFar = 0, endTurnHeal = 0, block = 0, ostyAbsorb = 0, ostyHp = 0, endTurnBlock = 0, buffer = 0, wuppyHp = 0, wuppyBlock = 0;
+        int hp = 0, maxHp = 0, hpLossReduction = 0, turnLimit = 0, turnSoFar = 0, endTurnHeal = 0, block = 0, ostyAbsorb = 0, ostyHp = 0, endTurnBlock = 0, buffer = 0, wuppyHp = 0;
         bool intangible = false, reductionFirst = true;
         int intangibleStacks = 0;
         string? revive = null;
@@ -37,7 +37,7 @@ internal static class ForecastReader
                 maxHp = GetInt(me, "MaxHp", "MaxHealth");
                 block = GetInt(me, "Block", "CurrentBlock");
                 ostyAbsorb = ReadOstyAbsorb(mePlayer!, out ostyHp);
-                ReadWuppy(mePlayer!, out wuppyHp, out wuppyBlock);
+                ReadWuppy(mePlayer!, out wuppyHp);
                 endTurnBlock = ReadEndTurnBlock(cs, mePlayer!, me, block) + AllyHibernateBlock(cs, players, mePlayer!);
                 buffer = ReadPowerAmount(me, "BufferPower");
                 intangibleStacks = ReadPowerAmount(me, "IntangiblePower");
@@ -71,7 +71,7 @@ internal static class ForecastReader
         catch { }
 
         return new ForecastInputs(hp, maxHp, block, ostyAbsorb, hasHidden, items, endTurnBlock, ostyHp, buffer, intangible,
-            wuppyHp, wuppyBlock, hpLossReduction, turnLimit, turnSoFar, reductionFirst, endTurnHeal, revive,
+            wuppyHp, hpLossReduction, turnLimit, turnSoFar, reductionFirst, endTurnHeal, revive,
             intangibleStacks);
     }
 
@@ -394,11 +394,11 @@ internal static class ForecastReader
 
     // Wuppy (the Wuppy relic's pet) takes every attack aimed at its owner while it lives: its
     // WuppysLoyaltyPower retargets the hit before block (ModifyPreBlockDamageTarget). Found among the
-    // player's pets by that power, so it's the redirect itself that is detected, not a name. 0 / 0 if none.
+    // player's pets by that power, so it's the redirect itself that is detected, not a name. 0 if none.
     private static bool _wuppyLogged;  // once per session, to confirm the pet is found in a live game
-    private static void ReadWuppy(Player player, out int hp, out int block)
+    private static void ReadWuppy(Player player, out int hp)
     {
-        hp = 0; block = 0;
+        hp = 0;
         try
         {
             object? pcs = GetProp(player, "PlayerCombatState");
@@ -410,12 +410,11 @@ internal static class ForecastReader
                 try { alive = c.IsAlive; } catch { }
                 if (!alive || !HasPower(c, "WuppysLoyaltyPower")) continue;
                 hp = Math.Max(0, GetInt(c, "CurrentHp", "Hp", "Health"));
-                block = Math.Max(0, GetInt(c, "Block", "CurrentBlock"));
-                if (!_wuppyLogged) { _wuppyLogged = true; Godot.GD.Print($"[STS2 Damage] forecast Wuppy found: hp {hp}, block {block}"); }
+                if (!_wuppyLogged) { _wuppyLogged = true; Godot.GD.Print($"[STS2 Damage] forecast Wuppy found: hp {hp}"); }
                 return;
             }
         }
-        catch { hp = 0; block = 0; }
+        catch { hp = 0; }
     }
 
     private static bool HasPower(Creature c, string powerType)

@@ -17,15 +17,15 @@ public class DamageForecastTests
     private static ForecastResult RunOsty(int hp, int block, int ostyAbsorb, params ForecastItem[] items) =>
         DamageForecast.Compute(new ForecastInputs(hp, 50, block, ostyAbsorb, false, new List<ForecastItem>(items)));
 
-    private static ForecastResult RunWuppy(int hp, int block, int wuppyHp, int wuppyBlock, params ForecastItem[] items) =>
+    private static ForecastResult RunWuppy(int hp, int block, int wuppyHp, params ForecastItem[] items) =>
         DamageForecast.Compute(new ForecastInputs(hp, 50, block, 0, false, new List<ForecastItem>(items),
-            wuppyHp: wuppyHp, wuppyBlock: wuppyBlock));
+            wuppyHp: wuppyHp));
 
     // Wuppy (WuppysLoyaltyPower.ModifyPreBlockDamageTarget) takes the whole attack before block applies.
     [Fact]
     public void WuppyTakesTheAttack_PlayerBlockUntouched()
     {
-        var r = RunWuppy(40, 6, 20, 0, Attack(8));
+        var r = RunWuppy(40, 6, 20, Attack(8));
         Assert.Equal(0, r.MaxLoss);
         Assert.True(r.IsSafe);
         Assert.Equal(6, r.Overblock);   // the player's block is all spare
@@ -36,32 +36,43 @@ public class DamageForecastTests
     }
 
     [Fact]
-    public void WuppyBlockSoaksBeforeItsHp()
+    public void TheHitThatKillsWuppy_OverflowGoesOnToThePlayer()
     {
-        var r = RunWuppy(40, 0, 5, 4, Attack(8));
-        Assert.Equal(0, r.MaxLoss);
-        Assert.Equal(9, r.WuppyAbsorb);
-        Assert.Equal(4, r.WuppyHpLoss);
-        Assert.False(r.WuppyDies);
-    }
-
-    [Fact]
-    public void TheHitThatKillsWuppyIsSpent_LaterHitsReachThePlayer()
-    {
-        // Wuppy 5: hit 1 (8) is aimed at Wuppy and kills it, its overflow goes nowhere; hit 2 (8) meets
-        // the player's 3 block, then 5 HP.
-        var r = RunWuppy(40, 3, 5, 0, Attack(8, hits: 2));
-        Assert.Equal(5, r.MaxLoss);
+        // Wuppy 5: hit 1 (8) kills it and its 3 left over meet the player's 3 block (GetDamageResults passes
+        // the overkill on); hit 2 (8) finds no Wuppy and no block.
+        var r = RunWuppy(40, 3, 5, Attack(8, hits: 2));
+        Assert.Equal(8, r.MaxLoss);
         Assert.Equal(16, r.Incoming);
-        Assert.Equal(11, r.Mitigated);  // 8 to Wuppy + 3 block
+        Assert.Equal(8, r.Mitigated);   // 5 to Wuppy + 3 block
         Assert.True(r.WuppyDies);
         Assert.Equal(0, r.Overblock);
     }
 
     [Fact]
+    public void WuppyAt2_TwoAttacksOf15_Block14_Loses14()
+    {
+        // The reported fight: Wuppy 2/60, two enemies attacking for 15, 14 block. Hit 1: 2 to Wuppy, 13 to
+        // block (1 left). Hit 2: 1 block, 14 HP. The old forecast said 1.
+        var r = RunWuppy(87, 14, 2, Attack(15), Attack(15));
+        Assert.Equal(14, r.MaxLoss);
+        Assert.Equal(30, r.Incoming);
+        Assert.True(r.WuppyDies);
+        Assert.Equal(2, r.WuppyHpLoss);
+    }
+
+    [Fact]
+    public void WuppyKillingHitOverflow_ReachesOstyThenHp()
+    {
+        var r = DamageForecast.Compute(new ForecastInputs(40, 50, 0, 4, false, new List<ForecastItem> { Attack(10) },
+            ostyHp: 4, wuppyHp: 3));
+        Assert.Equal(4, r.OstyHpLoss);
+        Assert.Equal(3, r.MaxLoss);     // 10 - 3 Wuppy - 4 Osty
+    }
+
+    [Fact]
     public void WuppyIgnoresDotsAndSelfDamage()
     {
-        var r = RunWuppy(40, 0, 20, 0, Dot(3), SelfCard(4));
+        var r = RunWuppy(40, 0, 20, Dot(3), SelfCard(4));
         Assert.Equal(3, r.MinLoss);
         Assert.Equal(7, r.MaxLoss);
         Assert.Equal(0, r.WuppyHpLoss);
@@ -80,7 +91,7 @@ public class DamageForecastTests
     [Fact]
     public void NoWuppy_NothingChanges()
     {
-        var r = RunWuppy(40, 0, 0, 7, Attack(8)); // block on a dead Wuppy is ignored
+        var r = RunWuppy(40, 0, 0, Attack(8));
         Assert.Equal(8, r.MaxLoss);
         Assert.Equal(0, r.WuppyAbsorb);
     }

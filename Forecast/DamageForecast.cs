@@ -50,9 +50,9 @@ internal readonly struct ForecastInputs
     // start of the next turn is only capped when there were at least 2.
     public readonly int IntangibleStacks;
     // Wuppy (the Wuppy relic's pet): while alive, every attack on the player is aimed at it instead, before
-    // block. 0 HP = no Wuppy (its block alone doesn't count).
+    // block. Only its HP counts: the game takes the hit straight off Wuppy's HP (LoseHpInternal), never its
+    // block. 0 HP = no Wuppy.
     public readonly int WuppyHp;
-    public readonly int WuppyBlock;
     // HP loss reduction (Tungsten Rod): every hit that still costs the player HP after block and Osty costs this
     // much less, never below 0 (TungstenRod.ModifyHpLostAfterOsty).
     public readonly int HpLossReduction;
@@ -71,7 +71,7 @@ internal readonly struct ForecastInputs
     // ostyHp < 0: the HP/block split is unknown, so all of OstyAbsorb is treated as HP.
     public ForecastInputs(int currentHp, int maxHp, int block, int ostyAbsorb, bool hasHidden, IReadOnlyList<ForecastItem> items,
                           int endTurnBlock = 0, int ostyHp = -1, int buffer = 0, bool intangible = false,
-                          int wuppyHp = 0, int wuppyBlock = 0, int hpLossReduction = 0,
+                          int wuppyHp = 0, int hpLossReduction = 0,
                           int turnHpLossLimit = 0, int turnHpLossSoFar = 0, bool reductionBeforeLimit = true,
                           int endTurnHeal = 0, string? revive = null, int intangibleStacks = -1)
     {
@@ -83,7 +83,6 @@ internal readonly struct ForecastInputs
         ReductionBeforeLimit = reductionBeforeLimit;
         HpLossReduction = Math.Max(0, hpLossReduction);
         WuppyHp = Math.Max(0, wuppyHp);
-        WuppyBlock = WuppyHp > 0 ? Math.Max(0, wuppyBlock) : 0;
         CurrentHp = currentHp;
         MaxHp = maxHp;
         Block = block;
@@ -118,7 +117,7 @@ internal readonly struct ForecastResult
     public readonly int OstyHp;
     public readonly int OstyHpLoss;
     public bool OstyDies => OstyHp > 0 && OstyHpLoss >= OstyHp;
-    // Wuppy's pool (block + HP; 0 without a living Wuppy), and its worst-case HP loss this enemy turn.
+    // Wuppy's HP (0 without a living Wuppy), and its worst-case HP loss this enemy turn.
     public readonly int WuppyAbsorb;
     public readonly int WuppyHp;
     public readonly int WuppyHpLoss;
@@ -132,13 +131,13 @@ internal readonly struct ForecastResult
 
     public ForecastResult(int incoming, int mitigated, int minLoss, int maxLoss,
         int block, int ostyAbsorb, int currentHp, int maxHp, bool hasHidden, IReadOnlyList<ForecastItem> items,
-        int overblock = 0, int ostyHp = 0, int ostyHpLoss = 0, int wuppyHp = 0, int wuppyBlock = 0, int wuppyHpLoss = 0,
+        int overblock = 0, int ostyHp = 0, int ostyHpLoss = 0, int wuppyHp = 0, int wuppyHpLoss = 0,
         int heal = 0, string? revive = null)
     {
         Heal = Math.Max(0, heal);
         Revive = revive;
         WuppyHp = Math.Max(0, wuppyHp);
-        WuppyAbsorb = WuppyHp > 0 ? WuppyHp + Math.Max(0, wuppyBlock) : 0;
+        WuppyAbsorb = WuppyHp;
         WuppyHpLoss = Math.Clamp(wuppyHpLoss, 0, WuppyHp);
         Overblock = Math.Max(0, overblock);
         OstyHp = Math.Max(0, ostyHp);
@@ -170,10 +169,10 @@ internal static class DamageForecast
         //   1. self damage (except Poison, see 3) (the player's own powers/cards, e.g. Disintegration, Infection, "lose N HP" DoTs):
         //      during or at the end of the player's turn, before enemies act. "Take N damage" spends the
         //      player's block only, never Osty; "lose N HP" bypasses block.
-        //   2. enemy items, in intent order: while Wuppy lives, each attack is aimed at Wuppy instead (before
-        //      block: Wuppy's block, then its HP; the overflow of the hit that kills it is spent). Otherwise
-        //      attacks (incl. death blows) hit player block, then Osty (block, then HP), then the player;
-        //      unblockable ones go straight to HP.
+        //   2. enemy items, in intent order: while Wuppy lives, each attack is aimed at Wuppy first (before
+        //      block, Wuppy's HP only); the overflow of the hit that kills it carries on like any attack
+        //      (CreatureCmd.GetDamageResults passes the overkill on). Attacks (incl. death blows) hit player
+        //      block, then Osty (block, then HP), then the player; unblockable ones go straight to HP.
         //   3. Poison, at the start of the player's next turn (after Beating Remnant's count resets).
         // Block and Osty are pools, so the order only matters for Buffer (BufferPower.ModifyHpLostAfterOstyLate):
         // each stack cancels the next hit that would still cost HP after block and Osty.
@@ -188,7 +187,7 @@ internal static class DamageForecast
         int osty = Math.Max(0, inp.OstyAbsorb);
         int ostyHp = Math.Min(Math.Max(0, inp.OstyHp), osty);
 
-        var wuppy = new Wuppy(inp.WuppyHp, inp.WuppyBlock);
+        var wuppy = new Wuppy(inp.WuppyHp);
         var g = Simulate(inp.Items, block, osty, ostyHp, inp.Buffer, inp.Intangible, inp.IntangibleStacks >= 2, Relics(inp), wuppy, includeConditional: false);
         var w = Simulate(inp.Items, block, osty, ostyHp, inp.Buffer, inp.Intangible, inp.IntangibleStacks >= 2, Relics(inp), wuppy, includeConditional: true);
 
@@ -196,13 +195,13 @@ internal static class DamageForecast
         // Osty isn't block).
         return new ForecastResult(g.Incoming, g.Mitigated, g.Loss, w.Loss,
             block, osty, inp.CurrentHp, inp.MaxHp, inp.HasHidden, inp.Items, w.BlockLeft, ostyHp, w.OstyHpLoss,
-            inp.WuppyHp, inp.WuppyBlock, w.WuppyHpLoss,
+            inp.WuppyHp, w.WuppyHpLoss,
             // Regen heals at the start of end-of-turn (before Plating's block and end-of-turn self damage), so it is
             // simply added to the HP the turn's losses come out of.
             Math.Min(inp.EndTurnHeal, Math.Max(0, inp.MaxHp - inp.CurrentHp)), inp.Revive);
     }
 
-    private readonly record struct Wuppy(int Hp, int Block);
+    private readonly record struct Wuppy(int Hp);
     // Tungsten Rod's reduction and Beating Remnant's per-turn limit, in relic order.
     private readonly record struct HpLossRelics(int Reduction, int Limit, int SoFar, bool ReductionFirst);
     private static HpLossRelics Relics(ForecastInputs inp) =>
@@ -215,7 +214,7 @@ internal static class DamageForecast
         bool intangible, bool intangibleNextTurn, HpLossRelics relics, Wuppy wuppy, bool includeConditional)
     {
         int ostyBlock = osty - ostyHp, ostyHpLeft = ostyHp;
-        int wuppyBlock = wuppy.Block, wuppyHpLeft = wuppy.Hp;
+        int wuppyHpLeft = wuppy.Hp;
         int incoming = 0, mitigated = 0, loss = 0;
         bool limited = relics.Limit > 0;
         int budget = limited ? Math.Max(0, relics.Limit - relics.SoFar) : int.MaxValue;
@@ -236,15 +235,13 @@ internal static class DamageForecast
                     int dmg = capped ? Math.Min(1, it.DamagePerHit) : it.DamagePerHit;
                     if (dmg <= 0) continue;
                     if (!it.Conditional) incoming += dmg;
+                    int rest = dmg;
                     if (attack && wuppyHpLeft > 0)
                     {
-                        // The whole hit lands on Wuppy; past its block and HP the rest is spent.
-                        int wb = Math.Min(wuppyBlock, dmg); wuppyBlock -= wb;
-                        wuppyHpLeft -= Math.Min(wuppyHpLeft, dmg - wb);
-                        mitigated += dmg;
-                        continue;
+                        // Wuppy takes the hit off its HP; what a killing hit has left over goes on to the player.
+                        int wh = Math.Min(wuppyHpLeft, rest); wuppyHpLeft -= wh; rest -= wh; mitigated += wh;
+                        if (rest == 0) continue;
                     }
-                    int rest = dmg;
                     if (it.Blockable)
                     {
                         int b = Math.Min(block, rest); block -= b; rest -= b; mitigated += b;
