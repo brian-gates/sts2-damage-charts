@@ -73,6 +73,19 @@ public class RunStatsFileTests
         }
     }
 
+    [Theory]
+    [InlineData("{}", true)]
+    [InlineData("{\"run_stats_file\": true}", true)]
+    [InlineData("{\"run_stats_file\": false}", false)]
+    [InlineData("{\"run_stats_file\": \"false\"}", true)]   // only a real false turns it off
+    [InlineData("{\"run_stats_file\": 0}", true)]
+    [InlineData("[]", true)]
+    public void EnabledUnlessTheConfigSaysFalse(string config, bool expected)
+    {
+        using var doc = JsonDocument.Parse(config);
+        Assert.Equal(expected, RunStatsFile.Enabled(doc.RootElement));
+    }
+
     [Fact]
     public void SerializesTheSpecExampleShape()
     {

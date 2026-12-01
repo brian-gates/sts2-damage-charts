@@ -63,6 +63,12 @@ internal static class RunStatsFile
         };
     }
 
+    /// <summary>The config's "run_stats_file": on unless it is literally false. Off means no runs file, no live
+    /// state and no Share buttons (both need the file Spire Sync uploads). Read at startup and on every config reload.</summary>
+    public static bool Enabled(JsonElement config)
+        => !(config.ValueKind == JsonValueKind.Object
+             && config.TryGetProperty("run_stats_file", out var v) && v.ValueKind == JsonValueKind.False);
+
     // The "mod_version" to write: the installed manifest's version, else the DLL's own version (stamped from the
     // manifest at build time), else the build tag. Never empty, since the server requires the field.
     public static string ModVersion(string? manifest, string? assembly, string buildTag)
