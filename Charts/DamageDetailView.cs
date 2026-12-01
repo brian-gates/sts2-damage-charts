@@ -887,7 +887,7 @@ internal sealed class DamageDetailView
             float py0 = Math.Max(y0, viewTop), py1 = Math.Min(y1, viewBottom);
             PanelBg(ref boxCur, x, py0, w, py1 - py0, u);
 
-            // Header: "Round N" left, "<d> dealt · <t> taken" right.
+            // Header: "Round N" left, "<t> taken · <d> dealt" right, in the round bar's order (taken left).
             float hy = y0 + m.PadY;
             if (hy >= viewTop && hy + m.HeaderH <= viewBottom)
             {
@@ -895,19 +895,19 @@ internal sealed class DamageDetailView
                 rl.Text = RoundLabel(item.Number);
                 rl.SetPosition(new Vector2(x + m.PadX, hy - 4f * u));
                 float right = x + w - m.PadX;
-                var tk = Next(ref cur, 22, ATaken);
-                tk.Text = CountText(item.Taken, 1);
-                tk.HorizontalAlignment = HorizontalAlignment.Right;
-                tk.SetPosition(new Vector2(right - 200f * u, hy)); tk.SetSize(new Vector2(200f * u, 0f));
-                float tkW = MeasureLabel(tk);
-                var dot = Next(ref cur, 22, EDot);
-                dot.Text = "·";
-                float dotX = right - tkW - 16f * u;
-                dot.SetPosition(new Vector2(dotX, hy));
                 var dl = Next(ref cur, 22, EDealt);
                 dl.Text = CountText(item.Dealt, 0);
                 dl.HorizontalAlignment = HorizontalAlignment.Right;
-                dl.SetPosition(new Vector2(dotX - 8f * u - 200f * u, hy)); dl.SetSize(new Vector2(200f * u, 0f));
+                dl.SetPosition(new Vector2(right - 200f * u, hy)); dl.SetSize(new Vector2(200f * u, 0f));
+                float dlW = MeasureLabel(dl);
+                var dot = Next(ref cur, 22, EDot);
+                dot.Text = "·";
+                float dotX = right - dlW - 16f * u;
+                dot.SetPosition(new Vector2(dotX, hy));
+                var tk = Next(ref cur, 22, ATaken);
+                tk.Text = CountText(item.Taken, 1);
+                tk.HorizontalAlignment = HorizontalAlignment.Right;
+                tk.SetPosition(new Vector2(dotX - 8f * u - 200f * u, hy)); tk.SetSize(new Vector2(200f * u, 0f));
             }
 
             // Round bar: taken (red) left of a line and dealt (blue) right, like negative and positive; the line
