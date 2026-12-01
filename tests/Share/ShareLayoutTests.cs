@@ -28,17 +28,6 @@ public class ShareLayoutTests
     }
 
     [Fact]
-    public void AfterAFightShareFightTakesItsGameOverSpot()
-    {
-        // The summary side has no row to read (Pair(default)): it uses the scene's Continue, which is where the
-        // game-over screen's row is, so Share fight doesn't move when the last fight ends on the victory screen.
-        var afterFight = ShareLayout.Pair(default, 1920, 1080, 1f).Fight;
-        var gameOver = ShareLayout.Pair(ShareLayout.Row(Rests), 1920, 1080, 1f).Fight;
-        Assert.Equal(gameOver, afterFight);
-        Assert.Equal(ShareLayout.FallbackRow(1920, 1080, 1f), Continue);
-    }
-
-    [Fact]
     public void SameSpotsOnEveryPage()
     {
         // The row doesn't depend on which buttons are shown, and nothing on the page moves the pair, so page one
@@ -224,4 +213,25 @@ public class ShareLayoutTests
         Assert.True(new RowFreeze().Step(false, 0, 0, 1, 1, double.NaN));   // a bad clock never waits forever
     }
 
+    // ----- Share fight under the end-of-combat summary -----
+
+    [Fact]
+    public void NearSitsBelowTheAnchorLeftAligned()
+    {
+        var summary = new Box(28, 262, 527, 566);
+        Assert.Equal(new Box(28, 838, 165, 45), ShareLayout.PlaceNear(summary, summary, 165, 45, 1920, 1080, 1f));
+    }
+
+    [Fact]
+    public void NearAvoidsTheAnchorAndWhatItMustNotCover()
+    {
+        // A short screen: below the summary doesn't fit, so beside it, bottom-aligned.
+        var summary = new Box(28, 100, 527, 566);
+        var b = ShareLayout.PlaceNear(summary, summary, 165, 45, 1280, 700, 1f);
+        Assert.Equal(new Box(28 + 527 + 10, 100 + 566 - 45, 165, 45), b);
+        // A message by that button: never over the summary or the button.
+        var avoid = summary.Union(b);
+        var m = ShareLayout.PlaceNear(b, avoid, 420, 80, 1280, 700, 1f);
+        Assert.Equal(0f, ShareLayout.Overlap(m, avoid));
+    }
 }

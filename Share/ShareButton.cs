@@ -14,15 +14,15 @@ namespace STS2_DamageCharts.Share;
 // or Share is pressed again). The mod itself makes no network calls.
 //
 // "Share fight" (SetFight) shares one fight of the run: it sits next to Share run on the game-over screen (the
-// run's last written fight) and, in the Summary spot, alone while the end-of-combat summary is up (Update's
-// anchor says the panel is there), in the very spot it takes on the game-over screen. It opens spiresync://share/<run_id>?fight=<index>&floor=<floor> and copies the fight's page only
+// run's last written fight) and, in the Summary spot, alone under the end-of-combat summary panel (Update's
+// anchor), as part of that panel. It opens spiresync://share/<run_id>?fight=<index>&floor=<floor> and copies the fight's page only
 // once the app reports that the server has it (ShareAction.FollowFight); unlike a run share, that wait goes on
 // while the button is hidden, so the link still arrives after the player moves on.
 //
 // Placement (ShareLayout.Pair): fixed spots beside the game's own button row, bottom-centre (the union of the
 // resting rects of all its row buttons: Continue, Leaderboard, Main Menu, View Run, shown or not): Share run
-// right of the row, Share fight under Share run. The same after every fight and on every page of the game-over
-// screen, so the buttons never move or rearrange between screens. It is a filled gold button with dark text that glows gently for its first few seconds.
+// right of the row, Share fight under Share run, the same on every page of the game-over screen, so the pair
+// never moves or rearranges there. After a fight, Share fight belongs to the summary panel, under it. It is a filled gold button with dark text that glows gently for its first few seconds.
 //
 // Like the other views it sits on its own high CanvasLayer and reads the mouse by polling (press and release
 // over the same target is a click), since GUI input doesn't reliably reach controls on these layers. Its
@@ -41,6 +41,7 @@ internal sealed class ShareButton
     private static readonly Color RimHover = UiTheme.Cream;
 
     // The game's buttons, by unique name in game_over_screen.tscn. The first is where the row starts out.
+    private const float SummaryMul = 0.75f;   // the Summary spot's button is smaller than the game-over ones
     private static readonly string[] AnchorNames = { "%ContinueButton", "%MainMenuButton", "%LeaderboardButton", "%ViewRunButton" };
 
 
@@ -530,10 +531,10 @@ internal sealed class ShareButton
         }
         else
         {
-            // While the summary is up: Share fight where the game-over screen puts it (the scene's default row),
-            // so it doesn't move when a run's last fight ends on the victory screen. Nothing without a fight.
+            // Under the summary panel, part of it; nothing without a fight or a panel to sit by.
             if (_fightIndex == null || _anchor.IsEmpty) { _fight.Hide(); if (_msg.Visible) _msg.Visible = false; return; }
-            buttons = ShareLayout.Pair(default, vp.X, vp.Y, sc).Fight;
+            float w = ShareLayout.ButtonW * SummaryMul * sc, h = ShareLayout.ButtonH * SummaryMul * sc;
+            buttons = ShareLayout.PlaceNear(_anchor, _anchor, w, h, vp.X, vp.Y, sc);
             Place(_fight, buttons, now);
         }
 
@@ -586,8 +587,11 @@ internal sealed class ShareButton
         }
         var msgSize = new Vector2(mw, mh);
         if (_msg.Size != msgSize) _msg.Size = msgSize;
-        // Above the buttons, never over them or the game's buttons where avoidable (no row after a fight).
-        var panel = ShareLayout.PlacePanel(buttons, row, mw, mh, vp.X, vp.Y, sc);
+        // Game-over: above the buttons, never over them or the game's buttons where avoidable (PlacePanel).
+        // Summary: by the button, off the summary panel (PlaceNear).
+        var panel = _spot0 == ShareSpot.GameOver
+            ? ShareLayout.PlacePanel(buttons, row, mw, mh, vp.X, vp.Y, sc)
+            : ShareLayout.PlaceNear(buttons, _anchor.Union(buttons), mw, mh, vp.X, vp.Y, sc);
         var msgPos = new Vector2(panel.X, panel.Y);
         if (_msg.Position != msgPos) _msg.Position = msgPos;
     }
@@ -677,7 +681,7 @@ internal sealed class ShareButton
     {
         try
         {
-            const float mul = 1f;   // one size everywhere: Share fight looks the same after a fight and at the end
+            float mul = _spot0 == ShareSpot.GameOver ? 1f : SummaryMul;
             int radius = (int)Math.Round(10 * sc * mul);
             int border = Math.Max(1, (int)Math.Round(2 * sc));
             Paint(_sIdle, FaceIdle, Rim, radius, border, sc);

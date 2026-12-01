@@ -46,8 +46,8 @@ internal static class ShareLayout
     }
 
     // The game-over screen's two Share buttons: Share run right of the game's row (vertically centred on it),
-    // Share fight directly under Share run. Always these spots, on every page of the screen and (Share fight)
-    // after every fight, so the buttons never move or rearrange between screens; the pair is only shifted, as
+    // Share fight directly under Share run. Always these spots, on every page of the screen, so the pair never
+    // moves or rearranges (stacked one time, side by side the next); it is only shifted, as
     // one, to stay inside the viewport. An empty row means the scene's default (FallbackRow).
     public static (Box Run, Box Fight) Pair(Box row, float vpW, float vpH, float scale)
     {
@@ -84,11 +84,41 @@ internal static class ShareLayout
 
     public const float StackGap = 12f;   // between Share run and Share fight
 
+    // A w x h box by `anchor`: below it (left edges aligned), right of it (bottom edges aligned), then above it
+    // (left edges aligned). The first that fits the viewport and covers neither `avoid` nor the anchor wins;
+    // else the clamped one that overlaps them least. Share fight under the end-of-combat summary (anchor and
+    // avoid both the summary), and its message by that button (avoid: the summary and the button).
+    public static Box PlaceNear(Box anchor, Box avoid, float w, float h, float vpW, float vpH, float scale)
+    {
+        if (!(scale > 0f) || !float.IsFinite(scale)) scale = 1f;
+        float gap = 10f * scale, m = Margin * scale;
+        Box best = default;
+        float bestCost = float.MaxValue;
+        for (int i = 0; i < 3; i++)
+        {
+            var b = i switch
+            {
+                0 => new Box(anchor.X, anchor.Bottom + gap, w, h),
+                1 => new Box(anchor.Right + gap, anchor.Bottom - h, w, h),
+                _ => new Box(anchor.X, anchor.Y - gap - h, w, h),
+            };
+            if (Fits(b, default, avoid, anchor, vpW, vpH, m)) return b;
+            b = Clamp(b, vpW, vpH, m);
+            float cost = Overlap(b, avoid) + Overlap(b, anchor);
+            if (cost < bestCost) { best = b; bestCost = cost; }
+        }
+        return best;
+    }
+
     public static float Overlap(Box a, Box b)
     {
         if (!a.Intersects(b)) return 0f;
         return (Math.Min(a.Right, b.Right) - Math.Max(a.X, b.X)) * (Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Y, b.Y));
     }
+
+    private static bool Fits(Box b, Box row, Box oa, Box ob, float vpW, float vpH, float m) =>
+        b.X >= m && b.Y >= m && b.Right <= vpW - m && b.Bottom <= vpH - m
+        && !b.Intersects(row) && !b.Intersects(oa) && !b.Intersects(ob);
 
     public static Box Clamp(Box b, float vpW, float vpH, float m)
     {
