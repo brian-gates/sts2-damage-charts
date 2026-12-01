@@ -219,9 +219,13 @@ public class RoundCardsTests
     {
         CardItem Card(long d, long t) => new(CardItemKind.Card, 1, 0, 0, d, t, 0f, 0f);
         var div = new CardItem(CardItemKind.FightDivider, 2, 0, 1, 0, 0, 0f, 0f);
-        var scales = RoundCards.FightScales(new[] { Card(93, 0), Card(154, 15), Card(41, 24), div, Card(20, 0), Card(8, 0) });
+        var scales = new List<(long Dealt, long Taken)> { (7, 7) };   // cleared first
+        RoundCards.FightScales(new[] { Card(93, 0), Card(154, 15), Card(41, 24), div, Card(20, 0), Card(8, 0) }, scales);
         Assert.Equal(new (long, long)[] { (154, 24), (154, 24), (154, 24), (1, 1), (20, 1), (20, 1) }, scales);
-        Assert.Empty(RoundCards.FightScales(System.Array.Empty<CardItem>()));
+        RoundCards.FightScales(new[] { div, div, Card(5, 2), div }, scales);   // leading, consecutive, trailing
+        Assert.Equal(new (long, long)[] { (1, 1), (1, 1), (5, 2), (1, 1) }, scales);
+        RoundCards.FightScales(System.Array.Empty<CardItem>(), scales);
+        Assert.Empty(scales);
     }
 
     [Fact]

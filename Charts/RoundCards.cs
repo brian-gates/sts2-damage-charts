@@ -5,7 +5,7 @@ using STS2_DamageCharts.Tracking;
 namespace STS2_DamageCharts.Charts;
 
 // Pure (unit-tested) layout of the full breakdown's combat log as round cards (layout "E"): one card per round
-// (header, dealt|taken split bar, then one table row per line), with the run recap's fight dividers between
+// (header, a dealt|taken bar from a centre line, then one table row per line), with the run recap's fight dividers between
 // groups. All sizes come from CardMetrics, built from one scale unit u (the 1280x720 mockup's px x 1.5 x the
 // UI scale). Positions are in content space: y = 0 at the top of the scrolling list.
 
@@ -130,10 +130,12 @@ internal static class RoundCards
     }
 
     // Each item's fight scale: the most dealt and the most taken in any one round of the fight it belongs to
-    // (fights are split by FightDivider items), each at least 1. The round bars are drawn against it.
-    public static (long Dealt, long Taken)[] FightScales(IReadOnlyList<CardItem> items)
+    // (fights are split by FightDivider items), each at least 1. The round bars are drawn against it. Fills
+    // `scales` (cleared first) so a per-frame caller can reuse one list.
+    public static void FightScales(IReadOnlyList<CardItem> items, List<(long Dealt, long Taken)> scales)
     {
-        var scales = new (long Dealt, long Taken)[items.Count];
+        scales.Clear();
+        for (int i = 0; i < items.Count; i++) scales.Add((1, 1));
         int start = 0;
         for (int i = 0; i <= items.Count; i++)
         {
@@ -144,7 +146,6 @@ internal static class RoundCards
             if (i < items.Count) scales[i] = (1, 1);
             start = i + 1;
         }
-        return scales;
     }
 
     // The header bar as two halves from a centre line, `gap` apart: dealt grows left from the centre and taken

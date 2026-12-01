@@ -598,6 +598,7 @@ internal sealed class DamageDetailView
     private FullFrame _fullFrame;
     private bool _lastFull;
     private readonly List<CardItem> _cards = new();
+    private readonly List<(long Dealt, long Taken)> _cardScales = new();   // each card's fight scale (RoundCards.FightScales)
     private static readonly Color EMuted = new Color("9fb6bf");
     private readonly long[] _tileValues = new long[4];
     private (long, long, string)? _blockText;
@@ -862,7 +863,7 @@ internal sealed class DamageDetailView
         bool oneEnemy = LogText.SingleDealtTarget(log);
         var cols = RoundCards.Columns(x + m.PadX, w - 2f * m.PadX, u, barW);
         float iconSz = 26f * u;
-        var scales = RoundCards.FightScales(_cards);
+        RoundCards.FightScales(_cards, _cardScales);
 
         for (int ci = 0; ci < _cards.Count; ci++)
         {
@@ -915,7 +916,7 @@ internal sealed class DamageDetailView
             if (sy >= viewTop && sy + m.SplitH <= viewBottom)
             {
                 float bw = w - 2f * m.PadX, bx = x + m.PadX, r = m.SplitH * 0.5f, gap = 2f * u;
-                var (half, dw, tw) = RoundCards.CenterBar(item.Dealt, item.Taken, scales[ci], bw, gap);
+                var (half, dw, tw) = RoundCards.CenterBar(item.Dealt, item.Taken, _cardScales[ci], bw, gap);
                 float takenX = bx + half + gap;
                 Box(ref boxCur, bx, sy, half, m.SplitH, splitTrack, default, 0f, r, right: false);
                 Box(ref boxCur, takenX, sy, half, m.SplitH, splitTrack, default, 0f, r, left: false);
@@ -968,8 +969,8 @@ internal sealed class DamageDetailView
         }
     }
 
-    // A pooled rounded panel (StyleBoxFlat): `left`/`right` false square off that side's corners (a split bar's
-    // inner ends). Drawn beneath bars, labels and icons, in call order.
+    // A pooled rounded panel (StyleBoxFlat): `left`/`right` false square off that side's corners (a centre-line
+    // bar's inner ends). Drawn beneath bars, labels and icons, in call order.
     private void Box(ref int cursor, float x, float y, float w, float h, Color bg, Color border, float borderW, float radius,
                      bool left = true, bool right = true)
     {
