@@ -5,7 +5,7 @@ using STS2_DamageCharts.Tracking;
 namespace STS2_DamageCharts.Charts;
 
 // Pure (unit-tested) layout of the full breakdown's combat log as round cards (layout "E"): one card per round
-// (header, dealt|taken split bar, then one table row per line), with the run recap's fight dividers between
+// (header, a dealt|taken bar from a centre line, then one table row per line), with the run recap's fight dividers between
 // groups. All sizes come from CardMetrics, built from one scale unit u (the 1280x720 mockup's px x 1.5 x the
 // UI scale). Positions are in content space: y = 0 at the top of the scrolling list.
 
@@ -129,14 +129,57 @@ internal static class RoundCards
         return new CardColumns(iconX, textX, textW, amountX, amountW, barX, barW);
     }
 
-    // The header's dealt|taken split bar: each side's share of `width` (both 0 when the round had neither).
-    public static (float DealtW, float TakenW) SplitBar(long dealt, long taken, float width)
+    // Each item's fight scale: the most dealt and the most taken in any one round of the fight it belongs to
+    // (fights are split by FightDivider items), each at least 1. The round bars are drawn against it. Fills
+    // `scales` (cleared first) so a per-frame caller can reuse one list.
+    public static void FightScales(IReadOnlyList<CardItem> items, List<(long Dealt, long Taken)> scales)
     {
-        dealt = Math.Max(0, dealt); taken = Math.Max(0, taken);
-        long sum = dealt + taken;
-        if (sum <= 0 || width <= 0f) return (0f, 0f);
-        float d = width * (float)(dealt / (double)sum);
-        return (d, width - d);
+        scales.Clear();
+        for (int i = 0; i < items.Count; i++) scales.Add((1, 1));
+        int start = 0;
+        for (int i = 0; i <= items.Count; i++)
+        {
+            if (i < items.Count && items[i].Kind != CardItemKind.FightDivider) continue;
+            long d = 1, t = 1;
+            for (int k = start; k < i; k++) { d = Math.Max(d, items[k].Dealt); t = Math.Max(t, items[k].Taken); }
+            for (int k = start; k < i; k++) scales[k] = (d, t);
+            if (i < items.Count) scales[i] = (1, 1);
+            start = i + 1;
+        }
+    }
+
+    // The header bar as two tracks either side of a line, `gap` apart: taken grows left from the line and dealt
+    // right, like negative and positive. The tracks split the width in the ratio of the scales (24 taken vs 154
+    // dealt puts the line 13% of the way across), so both sides are drawn at the same damage per pixel and the
+    // line is the same in every round of a fight. Each fill is at most its whole track.
+    public static (float TakenTrack, float DealtTrack, float TakenW, float DealtW) CenterBar(
+        long dealt, long taken, (long Dealt, long Taken) scale, float width, float gap)
+    {
+        long sd = Math.Max(1L, scale.Dealt), st = Math.Max(1L, scale.Taken);
+        float room = Math.Max(0f, width - gap);
+        float takenTrack = room * (float)(st / (double)(sd + st));
+        float dealtTrack = room - takenTrack;
+        static float Fill(long v, long of, float track) => v <= 0 ? 0f : track * (float)Math.Min(1.0, v / (double)of);
+        return (takenTrack, dealtTrack, Fill(taken, st, takenTrack), Fill(dealt, sd, dealtTrack));
+    }
+
+    // An amount in at most four characters, for the round header's totals: as is under 1,000, then one decimal
+    // ("1.1k", "9.9k"), then whole thousands ("12k", "999k"), then millions the same way ("1.2M"). Same rule as
+    // Spire UI's compactAmount, so the game and Spire Sync print the same.
+    public static string CompactAmount(long n)
+    {
+        long a = Math.Abs(n);
+        string sign = n < 0 ? "-" : "";
+        string Unit(double x, string suffix)
+        {
+            double tenths = Math.Round(x * 10, MidpointRounding.AwayFromZero) / 10;
+            return tenths < 10
+                ? sign + tenths.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + suffix
+                : sign + Math.Round(x, MidpointRounding.AwayFromZero).ToString(System.Globalization.CultureInfo.InvariantCulture) + suffix;
+        }
+        if (a < 1000) return n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (a < 999_500) return Unit(a / 1000.0, "k");
+        return Unit(a / 1_000_000.0, "M");
     }
 
     // Scrolling in steps of CardMetrics.Step: how many steps fit, the last offset, and the content y at an offset.

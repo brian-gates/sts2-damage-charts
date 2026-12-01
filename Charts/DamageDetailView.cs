@@ -598,6 +598,7 @@ internal sealed class DamageDetailView
     private FullFrame _fullFrame;
     private bool _lastFull;
     private readonly List<CardItem> _cards = new();
+    private readonly List<(long Dealt, long Taken)> _cardScales = new();   // each card's fight scale (RoundCards.FightScales)
     private static readonly Color EMuted = new Color("9fb6bf");
     private readonly long[] _tileValues = new long[4];
     private (long, long, string)? _blockText;
@@ -615,7 +616,7 @@ internal sealed class DamageDetailView
     {
         if (_countTexts.TryGetValue((n, kind), out var t)) return t;
         if (_countTexts.Count > 4000) _countTexts.Clear();
-        t = kind switch { 0 => $"{n} dealt", 1 => $"{n} taken", 3 => $"+ {n} more", _ => n.ToString() };
+        t = kind switch { 0 => $"{RoundCards.CompactAmount(n)} dealt", 1 => $"{RoundCards.CompactAmount(n)} taken", 3 => $"+ {n} more", _ => n.ToString() };
         _countTexts[(n, kind)] = t;
         return t;
     }
@@ -862,9 +863,12 @@ internal sealed class DamageDetailView
         bool oneEnemy = LogText.SingleDealtTarget(log);
         var cols = RoundCards.Columns(x + m.PadX, w - 2f * m.PadX, u, barW);
         float iconSz = 26f * u;
+        RoundCards.FightScales(_cards, _cardScales);
+        float dealtSlot = -1f;   // the width of "999 dealt" at the header's font, measured once per render
 
-        foreach (var item in _cards)
+        for (int ci = 0; ci < _cards.Count; ci++)
         {
+            var item = _cards[ci];
             float y0 = viewTop + item.Y - scroll, y1 = y0 + item.H;
             if (y1 <= viewTop || y0 >= viewBottom) continue;
             if (item.Kind == CardItemKind.FightDivider)
@@ -884,7 +888,7 @@ internal sealed class DamageDetailView
             float py0 = Math.Max(y0, viewTop), py1 = Math.Min(y1, viewBottom);
             PanelBg(ref boxCur, x, py0, w, py1 - py0, u);
 
-            // Header: "Round N" left, "<d> dealt · <t> taken" right.
+            // Header: "Round N" left, "<t> taken · <d> dealt" right, in the round bar's order (taken left).
             float hy = y0 + m.PadY;
             if (hy >= viewTop && hy + m.HeaderH <= viewBottom)
             {
@@ -892,30 +896,36 @@ internal sealed class DamageDetailView
                 rl.Text = RoundLabel(item.Number);
                 rl.SetPosition(new Vector2(x + m.PadX, hy - 4f * u));
                 float right = x + w - m.PadX;
+                // The dealt total sits left-aligned in a slot as wide as "999 dealt", so the dot and the taken
+                // total stay put from round to round (a wider total widens the slot).
+                var dl = Next(ref cur, 22, EDealt);
+                if (dealtSlot < 0f) { dl.Text = "999 dealt"; dealtSlot = MeasureLabel(dl); }
+                dl.Text = CountText(item.Dealt, 0);
+                float slot = Math.Max(dealtSlot, MeasureLabel(dl));
+                dl.HorizontalAlignment = HorizontalAlignment.Left;
+                dl.SetPosition(new Vector2(right - slot, hy)); dl.SetSize(new Vector2(slot, 0f));
+                var dot = Next(ref cur, 22, EDot);
+                dot.Text = "·";
+                float dotX = right - slot - 16f * u;
+                dot.SetPosition(new Vector2(dotX, hy));
                 var tk = Next(ref cur, 22, ATaken);
                 tk.Text = CountText(item.Taken, 1);
                 tk.HorizontalAlignment = HorizontalAlignment.Right;
-                tk.SetPosition(new Vector2(right - 200f * u, hy)); tk.SetSize(new Vector2(200f * u, 0f));
-                float tkW = MeasureLabel(tk);
-                var dot = Next(ref cur, 22, EDot);
-                dot.Text = "·";
-                float dotX = right - tkW - 16f * u;
-                dot.SetPosition(new Vector2(dotX, hy));
-                var dl = Next(ref cur, 22, EDealt);
-                dl.Text = CountText(item.Dealt, 0);
-                dl.HorizontalAlignment = HorizontalAlignment.Right;
-                dl.SetPosition(new Vector2(dotX - 8f * u - 200f * u, hy)); dl.SetSize(new Vector2(200f * u, 0f));
+                tk.SetPosition(new Vector2(dotX - 8f * u - 200f * u, hy)); tk.SetSize(new Vector2(200f * u, 0f));
             }
 
-            // Split bar: the round's dealt share (blue) | taken share (red).
+            // Round bar: taken (red) left of a line and dealt (blue) right, like negative and positive; the line
+            // is placed by the fight's biggest round each way (RoundCards.CenterBar), one damage per pixel.
             float sy = y0 + RoundCards.SplitY(m);
             if (sy >= viewTop && sy + m.SplitH <= viewBottom)
             {
-                float bw = w - 2f * m.PadX, bx = x + m.PadX, r = m.SplitH * 0.5f;
-                Box(ref boxCur, bx, sy, bw, m.SplitH, splitTrack, default, 0f, r);
-                var (dw, tw) = RoundCards.SplitBar(item.Dealt, item.Taken, bw);
-                if (dw > 0f) Box(ref boxCur, bx, sy, dw, m.SplitH, EDealt, default, 0f, r, right: tw <= 0f);
-                if (tw > 0f) Box(ref boxCur, bx + dw, sy, tw, m.SplitH, ETaken, default, 0f, r, left: dw <= 0f);
+                float bw = w - 2f * m.PadX, bx = x + m.PadX, r = m.SplitH * 0.5f, gap = 2f * u;
+                var (tTrack, dTrack, tw, dw) = RoundCards.CenterBar(item.Dealt, item.Taken, _cardScales[ci], bw, gap);
+                float dealtX = bx + tTrack + gap;
+                Box(ref boxCur, bx, sy, tTrack, m.SplitH, splitTrack, default, 0f, r, right: false);
+                Box(ref boxCur, dealtX, sy, dTrack, m.SplitH, splitTrack, default, 0f, r, left: false);
+                if (tw > 0f) Box(ref boxCur, bx + tTrack - tw, sy, tw, m.SplitH, ETaken, default, 0f, r, right: false);
+                if (dw > 0f) Box(ref boxCur, dealtX, sy, dw, m.SplitH, EDealt, default, 0f, r, left: false);
             }
 
             // Rows: icon | text | amount | bar, a thin line above each.
@@ -963,8 +973,8 @@ internal sealed class DamageDetailView
         }
     }
 
-    // A pooled rounded panel (StyleBoxFlat): `left`/`right` false square off that side's corners (a split bar's
-    // inner ends). Drawn beneath bars, labels and icons, in call order.
+    // A pooled rounded panel (StyleBoxFlat): `left`/`right` false square off that side's corners (a centre-line
+    // bar's inner ends). Drawn beneath bars, labels and icons, in call order.
     private void Box(ref int cursor, float x, float y, float w, float h, Color bg, Color border, float borderW, float radius,
                      bool left = true, bool right = true)
     {

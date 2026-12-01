@@ -71,4 +71,17 @@ public class ChartScaleTests
         Assert.Equal(200f / 106f, m, 3);
         Assert.True(m * 100f + m * 6f <= 200f + 0.01f);
     }
+
+    [Fact]
+    public void Baseline_SitsWhereTheBiggestDealtAndTakenMeet()
+    {
+        // 154 dealt vs 24 taken over 178 px from y=10: the baseline 154 px down, 1 px per damage either way.
+        Assert.Equal(164f, ChartScale.Baseline(154, 24, 10f, 178f), 3);
+        Assert.Equal(1f, ChartScale.PerDamage(154, 24, 178f), 3);
+        Assert.Equal(110f, ChartScale.Baseline(30, 0, 10f, 100f), 3);   // nothing taken: all the way down
+        Assert.Equal(10f, ChartScale.Baseline(0, 12, 10f, 100f), 3);    // nothing dealt: at the top
+        Assert.Equal(110f, ChartScale.Baseline(0, 0, 10f, 100f), 3);    // no damage yet
+        Assert.Equal(100f, ChartScale.PerDamage(0, 0, 100f), 3);
+        Assert.Equal(110f, ChartScale.Baseline(-5, -5, 10f, 100f), 3);
+    }
 }

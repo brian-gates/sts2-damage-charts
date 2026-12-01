@@ -204,12 +204,36 @@ public class RoundCardsTests
     }
 
     [Fact]
-    public void SplitBarSharesTheWidth()
+    public void CenterBar_TakenLeftDealtRight_LinePlacedByTheScales()
     {
-        Assert.Equal((69f, 31f), RoundCards.SplitBar(69, 31, 100f));
-        Assert.Equal((100f, 0f), RoundCards.SplitBar(9, 0, 100f));
-        Assert.Equal((0f, 0f), RoundCards.SplitBar(0, 0, 100f));
-        Assert.Equal((0f, 0f), RoundCards.SplitBar(3, 4, 0f));
+        // 180 px with a 2 px gap: 178 px split 24:154, so 24 px taken (left) and 154 px dealt (right), 1 px per damage.
+        Assert.Equal((24f, 154f, 24f, 77f), RoundCards.CenterBar(77, 24, (154, 24), 180f, 2f));
+        Assert.Equal((24f, 154f, 0f, 0f), RoundCards.CenterBar(0, 0, (154, 24), 180f, 2f));
+        Assert.Equal((24f, 154f, 24f, 154f), RoundCards.CenterBar(300, 99, (154, 24), 180f, 2f));   // capped at the track
+        Assert.Equal((50f, 50f, 0f, 50f), RoundCards.CenterBar(5, -3, (0, 0), 102f, 2f));            // zero scales: even split
+        Assert.Equal((0f, 0f, 0f, 0f), RoundCards.CenterBar(5, 5, (10, 10), 1f, 2f));               // no room
+    }
+
+    [Fact]
+    public void CompactAmount_MatchesSpireUi()
+    {
+        long[] ns = { 0, 7, 999, 1000, 1049, 1050, 1149, 9949, 9950, 12_345, 999_499, 999_500, 1_250_000, 12_600_000, -1500 };
+        Assert.Equal(new[] { "0", "7", "999", "1k", "1k", "1.1k", "1.1k", "9.9k", "10k", "12k", "999k", "1M", "1.3M", "13M", "-1.5k" },
+            ns.Select(RoundCards.CompactAmount).ToArray());
+    }
+
+    [Fact]
+    public void FightScales_PerFight_SplitByDividers()
+    {
+        CardItem Card(long d, long t) => new(CardItemKind.Card, 1, 0, 0, d, t, 0f, 0f);
+        var div = new CardItem(CardItemKind.FightDivider, 2, 0, 1, 0, 0, 0f, 0f);
+        var scales = new List<(long Dealt, long Taken)> { (7, 7) };   // cleared first
+        RoundCards.FightScales(new[] { Card(93, 0), Card(154, 15), Card(41, 24), div, Card(20, 0), Card(8, 0) }, scales);
+        Assert.Equal(new (long, long)[] { (154, 24), (154, 24), (154, 24), (1, 1), (20, 1), (20, 1) }, scales);
+        RoundCards.FightScales(new[] { div, div, Card(5, 2), div }, scales);   // leading, consecutive, trailing
+        Assert.Equal(new (long, long)[] { (1, 1), (1, 1), (5, 2), (1, 1) }, scales);
+        RoundCards.FightScales(System.Array.Empty<CardItem>(), scales);
+        Assert.Empty(scales);
     }
 
     [Fact]

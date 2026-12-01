@@ -9,8 +9,9 @@ using STS2_DamageCharts.Ui;
 
 namespace STS2_DamageCharts.Charts;
 
-// Compact, always-on, draggable, resolution-scaled "Damage / Round" chart. Dealt bars stack one
-// segment per source (repeats combined → "xN", icon-badged); taken is a single red bar. Native nodes
+// Compact, always-on, draggable, resolution-scaled "Damage / Round" chart. Dealt bars rise above a baseline,
+// stacked one segment per source (repeats combined → "xN", icon-badged); taken is a single red bar hanging
+// below it, at the same damage per pixel (ChartScale.Baseline). Native nodes
 // only; poll-based mouse (UpdateMouse / TryGetHover from the tick). Position persists as a viewport
 // fraction so it stays put across resolutions.
 internal sealed class DamageChartView
@@ -361,27 +362,30 @@ internal sealed class DamageChartView
             int start = Math.Max(0, total - maxGroups);
             int groups = total - start;
 
-            int maxVal = 1;
+            // Dealt rises above a baseline and taken hangs below it, at one damage per pixel on both sides
+            // (ChartScale.Baseline), like the round cards' bars and the Spire Sync fight page.
+            long maxDealt = 0, maxTaken = 0;
             for (int i = start; i < total; i++)
                 for (int s = 0; s < snap.PlayerCount; s++)
                 {
-                    if (snap.Rows[i].Dealt[s] > maxVal) maxVal = snap.Rows[i].Dealt[s];
-                    if (snap.Rows[i].Taken[s] > maxVal) maxVal = snap.Rows[i].Taken[s];
+                    maxDealt = Math.Max(maxDealt, snap.Rows[i].Dealt[s]);
+                    maxTaken = Math.Max(maxTaken, snap.Rows[i].Taken[s]);
                 }
+            float baseY = ChartScale.Baseline(maxDealt, maxTaken, plotTop, plotH);
+            float perDmg = ChartScale.PerDamage(maxDealt, maxTaken, plotH);
 
-            // Y-axis: faint gridlines at 0 / mid / peak with value labels in the left gutter.
+            // Gridlines: the baseline, and faint lines at the peaks, with the peak values in the left gutter.
             var axisColor = new Color(UiTheme.Cream.R, UiTheme.Cream.G, UiTheme.Cream.B, 0.55f);
-            for (int g = 0; g <= 2; g++)
+            foreach (var (yLine, value, strong) in new[] { (baseY, 0L, true), (plotTop, maxDealt, false), (plotBottom, maxTaken, false) })
             {
-                float frac = g * 0.5f;
-                float yLine = plotBottom - frac * plotH;
+                if (!strong && value <= 0) continue;
                 var gl = NextGrid(ref gridCur);
-                gl.Color = new Color(1f, 1f, 1f, g == 0 ? 0.22f : 0.10f);
+                gl.Color = new Color(1f, 1f, 1f, strong ? 0.22f : 0.10f);
                 gl.SetPosition(new Vector2(plotLeft, yLine));
                 gl.SetSize(new Vector2(plotW, Math.Max(1f, sc)));
-                if (Compact) continue;
+                if (Compact || strong) continue;
                 var vl = NextLabel(ref labelCur, F(13, sc), axisColor, numFont);
-                Th.Text(vl, ((long)Math.Round(frac * maxVal)).ToString());
+                Th.Text(vl, value.ToString());
                 vl.SetPosition(new Vector2(3 * sc + ix, yLine - 7 * sc));
             }
 
@@ -399,18 +403,16 @@ internal sealed class DamageChartView
                 {
                     var c = palette[Math.Min(s, palette.Length - 1)];
                     float cellX = groupX + s * cellW;
-                    float dealtW = cellW * 0.58f;
-                    float takenW = cellW * 0.28f;
-                    float dealtX = cellX + cellW * 0.04f;
-                    float takenX = dealtX + dealtW + cellW * 0.05f;
+                    float dealtW = cellW * 0.7f;
+                    float dealtX = cellX + cellW * 0.15f;
 
                     _cellRects.Add((new Rect2(cellX, plotTop, cellW, plotH), row.Round, s));
 
                     var agg = GroupDetails.AggregateBySource(row.DealtSegs[s]);
-                    float yTop = plotBottom;
+                    float yTop = baseY;
                     foreach (var a in agg)
                     {
-                        float bh = plotH * a.Sum / maxVal;
+                        float bh = perDmg * a.Sum;
                         if (bh < 0.5f) continue;
                         var bar = NextBar(ref barCur);
                         bar.Color = new Color(c.R, c.G, c.B, 0.95f);
@@ -438,13 +440,13 @@ internal sealed class DamageChartView
                         yTop -= bh;
                     }
 
-                    float th = plotH * row.Taken[s] / maxVal;
+                    float th = perDmg * row.Taken[s];
                     if (th > 0.5f)
                     {
                         var tb = NextBar(ref barCur);
                         tb.Color = UiTheme.Red;
-                        tb.SetPosition(new Vector2(takenX, plotBottom - th));
-                        tb.SetSize(new Vector2(takenW, th));
+                        tb.SetPosition(new Vector2(dealtX, baseY + 1f));
+                        tb.SetSize(new Vector2(dealtW, Math.Max(th - 1f, 1f)));
                     }
                 }
 
