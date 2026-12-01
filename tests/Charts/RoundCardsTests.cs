@@ -204,14 +204,14 @@ public class RoundCardsTests
     }
 
     [Fact]
-    public void CenterBar_EachSideAgainstItsOwnScale()
+    public void CenterBar_LinePlacedByTheScales_OneDamagePerPixel()
     {
-        // 102 px with a 2 px gap: 50 px halves. 77 of 154 dealt fills half the left; 24 of 24 taken all the right.
-        Assert.Equal((50f, 25f, 50f), RoundCards.CenterBar(77, 24, (154, 24), 102f, 2f));
-        Assert.Equal((50f, 0f, 0f), RoundCards.CenterBar(0, 0, (154, 24), 102f, 2f));
-        Assert.Equal((50f, 50f, 50f), RoundCards.CenterBar(300, 99, (154, 24), 102f, 2f));   // capped at a half
-        Assert.Equal((50f, 50f, 0f), RoundCards.CenterBar(5, -3, (0, 0), 102f, 2f));          // zero scale, negative taken
-        Assert.Equal((0f, 0f, 0f), RoundCards.CenterBar(5, 5, (10, 10), 1f, 2f));             // no room
+        // 180 px with a 2 px gap: 178 px split 154:24, so 154 px dealt and 24 px taken (1 px per damage both sides).
+        Assert.Equal((154f, 24f, 77f, 24f), RoundCards.CenterBar(77, 24, (154, 24), 180f, 2f));
+        Assert.Equal((154f, 24f, 0f, 0f), RoundCards.CenterBar(0, 0, (154, 24), 180f, 2f));
+        Assert.Equal((154f, 24f, 154f, 24f), RoundCards.CenterBar(300, 99, (154, 24), 180f, 2f));   // capped at the track
+        Assert.Equal((50f, 50f, 50f, 0f), RoundCards.CenterBar(5, -3, (0, 0), 102f, 2f));            // zero scales: even split
+        Assert.Equal((0f, 0f, 0f, 0f), RoundCards.CenterBar(5, 5, (10, 10), 1f, 2f));               // no room
     }
 
     [Fact]

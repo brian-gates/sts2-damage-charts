@@ -910,17 +910,17 @@ internal sealed class DamageDetailView
                 dl.SetPosition(new Vector2(dotX - 8f * u - 200f * u, hy)); dl.SetSize(new Vector2(200f * u, 0f));
             }
 
-            // Round bar: dealt (blue) left of a centre line and taken (red) right, each against the fight's
-            // biggest round that way, so rounds show their size against each other.
+            // Round bar: dealt (blue) left of a line and taken (red) right, the line placed by the fight's biggest
+            // round each way (RoundCards.CenterBar), so rounds show their size at one damage per pixel.
             float sy = y0 + RoundCards.SplitY(m);
             if (sy >= viewTop && sy + m.SplitH <= viewBottom)
             {
                 float bw = w - 2f * m.PadX, bx = x + m.PadX, r = m.SplitH * 0.5f, gap = 2f * u;
-                var (half, dw, tw) = RoundCards.CenterBar(item.Dealt, item.Taken, _cardScales[ci], bw, gap);
-                float takenX = bx + half + gap;
-                Box(ref boxCur, bx, sy, half, m.SplitH, splitTrack, default, 0f, r, right: false);
-                Box(ref boxCur, takenX, sy, half, m.SplitH, splitTrack, default, 0f, r, left: false);
-                if (dw > 0f) Box(ref boxCur, bx + half - dw, sy, dw, m.SplitH, EDealt, default, 0f, r, right: false);
+                var (dTrack, tTrack, dw, tw) = RoundCards.CenterBar(item.Dealt, item.Taken, _cardScales[ci], bw, gap);
+                float takenX = bx + dTrack + gap;
+                Box(ref boxCur, bx, sy, dTrack, m.SplitH, splitTrack, default, 0f, r, right: false);
+                Box(ref boxCur, takenX, sy, tTrack, m.SplitH, splitTrack, default, 0f, r, left: false);
+                if (dw > 0f) Box(ref boxCur, bx + dTrack - dw, sy, dw, m.SplitH, EDealt, default, 0f, r, right: false);
                 if (tw > 0f) Box(ref boxCur, takenX, sy, tw, m.SplitH, ETaken, default, 0f, r, left: false);
             }
 
