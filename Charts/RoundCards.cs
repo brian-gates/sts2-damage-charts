@@ -148,19 +148,19 @@ internal static class RoundCards
         }
     }
 
-    // The header bar as two tracks either side of a line, `gap` apart: dealt grows left from the line and taken
-    // right. The tracks split the width in the ratio of the scales (154 dealt vs 24 taken puts the line 87% of
-    // the way across), so both sides are drawn at the same damage per pixel and the line is the same in every
-    // round of a fight. Each fill is at most its whole track.
-    public static (float DealtTrack, float TakenTrack, float DealtW, float TakenW) CenterBar(
+    // The header bar as two tracks either side of a line, `gap` apart: taken grows left from the line and dealt
+    // right, like negative and positive. The tracks split the width in the ratio of the scales (24 taken vs 154
+    // dealt puts the line 13% of the way across), so both sides are drawn at the same damage per pixel and the
+    // line is the same in every round of a fight. Each fill is at most its whole track.
+    public static (float TakenTrack, float DealtTrack, float TakenW, float DealtW) CenterBar(
         long dealt, long taken, (long Dealt, long Taken) scale, float width, float gap)
     {
         long sd = Math.Max(1L, scale.Dealt), st = Math.Max(1L, scale.Taken);
         float room = Math.Max(0f, width - gap);
-        float dealtTrack = room * (float)(sd / (double)(sd + st));
-        float takenTrack = room - dealtTrack;
+        float takenTrack = room * (float)(st / (double)(sd + st));
+        float dealtTrack = room - takenTrack;
         static float Fill(long v, long of, float track) => v <= 0 ? 0f : track * (float)Math.Min(1.0, v / (double)of);
-        return (dealtTrack, takenTrack, Fill(dealt, sd, dealtTrack), Fill(taken, st, takenTrack));
+        return (takenTrack, dealtTrack, Fill(taken, st, takenTrack), Fill(dealt, sd, dealtTrack));
     }
 
     // Scrolling in steps of CardMetrics.Step: how many steps fit, the last offset, and the content y at an offset.
