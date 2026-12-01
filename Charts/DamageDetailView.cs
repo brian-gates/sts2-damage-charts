@@ -864,6 +864,7 @@ internal sealed class DamageDetailView
         var cols = RoundCards.Columns(x + m.PadX, w - 2f * m.PadX, u, barW);
         float iconSz = 26f * u;
         RoundCards.FightScales(_cards, _cardScales);
+        float dealtSlot = -1f;   // the width of "999 dealt" at the header's font, measured once per render
 
         for (int ci = 0; ci < _cards.Count; ci++)
         {
@@ -895,14 +896,17 @@ internal sealed class DamageDetailView
                 rl.Text = RoundLabel(item.Number);
                 rl.SetPosition(new Vector2(x + m.PadX, hy - 4f * u));
                 float right = x + w - m.PadX;
+                // The dealt total sits left-aligned in a slot as wide as "999 dealt", so the dot and the taken
+                // total stay put from round to round (a wider total widens the slot).
                 var dl = Next(ref cur, 22, EDealt);
+                if (dealtSlot < 0f) { dl.Text = "999 dealt"; dealtSlot = MeasureLabel(dl); }
                 dl.Text = CountText(item.Dealt, 0);
-                dl.HorizontalAlignment = HorizontalAlignment.Right;
-                dl.SetPosition(new Vector2(right - 200f * u, hy)); dl.SetSize(new Vector2(200f * u, 0f));
-                float dlW = MeasureLabel(dl);
+                float slot = Math.Max(dealtSlot, MeasureLabel(dl));
+                dl.HorizontalAlignment = HorizontalAlignment.Left;
+                dl.SetPosition(new Vector2(right - slot, hy)); dl.SetSize(new Vector2(slot, 0f));
                 var dot = Next(ref cur, 22, EDot);
                 dot.Text = "·";
-                float dotX = right - dlW - 16f * u;
+                float dotX = right - slot - 16f * u;
                 dot.SetPosition(new Vector2(dotX, hy));
                 var tk = Next(ref cur, 22, ATaken);
                 tk.Text = CountText(item.Taken, 1);
