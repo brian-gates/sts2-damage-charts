@@ -129,14 +129,32 @@ internal static class RoundCards
         return new CardColumns(iconX, textX, textW, amountX, amountW, barX, barW);
     }
 
-    // The header's dealt|taken split bar: each side's share of `width` (both 0 when the round had neither).
-    public static (float DealtW, float TakenW) SplitBar(long dealt, long taken, float width)
+    // Each item's fight scale: the most dealt and the most taken in any one round of the fight it belongs to
+    // (fights are split by FightDivider items), each at least 1. The round bars are drawn against it.
+    public static (long Dealt, long Taken)[] FightScales(IReadOnlyList<CardItem> items)
     {
-        dealt = Math.Max(0, dealt); taken = Math.Max(0, taken);
-        long sum = dealt + taken;
-        if (sum <= 0 || width <= 0f) return (0f, 0f);
-        float d = width * (float)(dealt / (double)sum);
-        return (d, width - d);
+        var scales = new (long Dealt, long Taken)[items.Count];
+        int start = 0;
+        for (int i = 0; i <= items.Count; i++)
+        {
+            if (i < items.Count && items[i].Kind != CardItemKind.FightDivider) continue;
+            long d = 1, t = 1;
+            for (int k = start; k < i; k++) { d = Math.Max(d, items[k].Dealt); t = Math.Max(t, items[k].Taken); }
+            for (int k = start; k < i; k++) scales[k] = (d, t);
+            if (i < items.Count) scales[i] = (1, 1);
+            start = i + 1;
+        }
+        return scales;
+    }
+
+    // The header bar as two halves from a centre line, `gap` apart: dealt grows left from the centre and taken
+    // right, each against its side of `scale` (at most a full half). Half is the width of each half.
+    public static (float Half, float DealtW, float TakenW) CenterBar(long dealt, long taken, (long Dealt, long Taken) scale, float width, float gap)
+    {
+        float half = Math.Max(0f, (width - gap) * 0.5f);
+        static float Side(long v, long of, float half) =>
+            v <= 0 ? 0f : half * (float)Math.Min(1.0, v / (double)Math.Max(1L, of));
+        return (half, Side(dealt, scale.Dealt, half), Side(taken, scale.Taken, half));
     }
 
     // Scrolling in steps of CardMetrics.Step: how many steps fit, the last offset, and the content y at an offset.

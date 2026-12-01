@@ -204,12 +204,24 @@ public class RoundCardsTests
     }
 
     [Fact]
-    public void SplitBarSharesTheWidth()
+    public void CenterBar_EachSideAgainstItsOwnScale()
     {
-        Assert.Equal((69f, 31f), RoundCards.SplitBar(69, 31, 100f));
-        Assert.Equal((100f, 0f), RoundCards.SplitBar(9, 0, 100f));
-        Assert.Equal((0f, 0f), RoundCards.SplitBar(0, 0, 100f));
-        Assert.Equal((0f, 0f), RoundCards.SplitBar(3, 4, 0f));
+        // 102 px with a 2 px gap: 50 px halves. 77 of 154 dealt fills half the left; 24 of 24 taken all the right.
+        Assert.Equal((50f, 25f, 50f), RoundCards.CenterBar(77, 24, (154, 24), 102f, 2f));
+        Assert.Equal((50f, 0f, 0f), RoundCards.CenterBar(0, 0, (154, 24), 102f, 2f));
+        Assert.Equal((50f, 50f, 50f), RoundCards.CenterBar(300, 99, (154, 24), 102f, 2f));   // capped at a half
+        Assert.Equal((50f, 50f, 0f), RoundCards.CenterBar(5, -3, (0, 0), 102f, 2f));          // zero scale, negative taken
+        Assert.Equal((0f, 0f, 0f), RoundCards.CenterBar(5, 5, (10, 10), 1f, 2f));             // no room
+    }
+
+    [Fact]
+    public void FightScales_PerFight_SplitByDividers()
+    {
+        CardItem Card(long d, long t) => new(CardItemKind.Card, 1, 0, 0, d, t, 0f, 0f);
+        var div = new CardItem(CardItemKind.FightDivider, 2, 0, 1, 0, 0, 0f, 0f);
+        var scales = RoundCards.FightScales(new[] { Card(93, 0), Card(154, 15), Card(41, 24), div, Card(20, 0), Card(8, 0) });
+        Assert.Equal(new (long, long)[] { (154, 24), (154, 24), (154, 24), (1, 1), (20, 1), (20, 1) }, scales);
+        Assert.Empty(RoundCards.FightScales(System.Array.Empty<CardItem>()));
     }
 
     [Fact]

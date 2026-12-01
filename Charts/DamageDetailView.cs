@@ -862,9 +862,11 @@ internal sealed class DamageDetailView
         bool oneEnemy = LogText.SingleDealtTarget(log);
         var cols = RoundCards.Columns(x + m.PadX, w - 2f * m.PadX, u, barW);
         float iconSz = 26f * u;
+        var scales = RoundCards.FightScales(_cards);
 
-        foreach (var item in _cards)
+        for (int ci = 0; ci < _cards.Count; ci++)
         {
+            var item = _cards[ci];
             float y0 = viewTop + item.Y - scroll, y1 = y0 + item.H;
             if (y1 <= viewTop || y0 >= viewBottom) continue;
             if (item.Kind == CardItemKind.FightDivider)
@@ -907,15 +909,18 @@ internal sealed class DamageDetailView
                 dl.SetPosition(new Vector2(dotX - 8f * u - 200f * u, hy)); dl.SetSize(new Vector2(200f * u, 0f));
             }
 
-            // Split bar: the round's dealt share (blue) | taken share (red).
+            // Round bar: dealt (blue) left of a centre line and taken (red) right, each against the fight's
+            // biggest round that way, so rounds show their size against each other.
             float sy = y0 + RoundCards.SplitY(m);
             if (sy >= viewTop && sy + m.SplitH <= viewBottom)
             {
-                float bw = w - 2f * m.PadX, bx = x + m.PadX, r = m.SplitH * 0.5f;
-                Box(ref boxCur, bx, sy, bw, m.SplitH, splitTrack, default, 0f, r);
-                var (dw, tw) = RoundCards.SplitBar(item.Dealt, item.Taken, bw);
-                if (dw > 0f) Box(ref boxCur, bx, sy, dw, m.SplitH, EDealt, default, 0f, r, right: tw <= 0f);
-                if (tw > 0f) Box(ref boxCur, bx + dw, sy, tw, m.SplitH, ETaken, default, 0f, r, left: dw <= 0f);
+                float bw = w - 2f * m.PadX, bx = x + m.PadX, r = m.SplitH * 0.5f, gap = 2f * u;
+                var (half, dw, tw) = RoundCards.CenterBar(item.Dealt, item.Taken, scales[ci], bw, gap);
+                float takenX = bx + half + gap;
+                Box(ref boxCur, bx, sy, half, m.SplitH, splitTrack, default, 0f, r, right: false);
+                Box(ref boxCur, takenX, sy, half, m.SplitH, splitTrack, default, 0f, r, left: false);
+                if (dw > 0f) Box(ref boxCur, bx + half - dw, sy, dw, m.SplitH, EDealt, default, 0f, r, right: false);
+                if (tw > 0f) Box(ref boxCur, takenX, sy, tw, m.SplitH, ETaken, default, 0f, r, left: false);
             }
 
             // Rows: icon | text | amount | bar, a thin line above each.
