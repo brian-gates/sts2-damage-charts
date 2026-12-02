@@ -302,7 +302,7 @@ public static class DamageChartsMod
             if (root.TryGetProperty("run_recap", out var rr) && rr.ValueKind == JsonValueKind.False) _recapEnabled = false;
             if (root.TryGetProperty("ui_scale", out var us) && us.ValueKind == JsonValueKind.Number && us.TryGetSingle(out float uss)) _uiScale = Math.Clamp(uss, 0.5f, 4f);
             if (root.TryGetProperty("source_hooks", out var shk) && shk.ValueKind == JsonValueKind.False) _sourceHooks = false;
-            if (root.TryGetProperty("run_stats_file", out var rsf) && rsf.ValueKind == JsonValueKind.False) _runStatsFile = false;
+            _runStatsFile = RunStatsFile.Enabled(root);
             if (root.TryGetProperty("native_visuals", out var nv) && nv.ValueKind == JsonValueKind.False) GameAssets.Enabled = false;
             if (root.TryGetProperty("vfx_moments", out var vm) && vm.ValueKind == JsonValueKind.True) VfxMoments.Enabled = true;
             if (root.TryGetProperty("hotkey", out var hk) && hk.ValueKind == JsonValueKind.String)
@@ -397,6 +397,12 @@ public static class DamageChartsMod
                 if (!_showBars) _bars?.Hide();
             }
             VfxMoments.Enabled = root.TryGetProperty("vfx_moments", out var vm) && vm.ValueKind == JsonValueKind.True;
+            bool runStats = RunStatsFile.Enabled(root);
+            if (runStats != _runStatsFile)
+            {
+                _runStatsFile = runStats;
+                GD.Print($"[STS2 Damage] run_stats_file reloaded live: {runStats}");
+            }
         }
         catch (Exception ex) { GD.PrintErr($"[STS2 Damage] config reload failed: {ex.Message}"); }
     }
@@ -1161,7 +1167,8 @@ public static class DamageChartsMod
                 return;
             }
             string? top = TopOverlayName();
-            bool shown = _shareRunId != null && !_recapVisible && !IsMenuOpen()
+            // Off means no Share: the run page needs the stats file this setting turns off.
+            bool shown = _runStatsFile && _shareRunId != null && !_recapVisible && !IsMenuOpen()
                 && (top == null || top == "NGameOverScreen")
                 && (screen is not CanvasItem ci || ci.IsVisibleInTree());
             if (!shown) { _share?.Hide(); return; }
@@ -1189,7 +1196,7 @@ public static class DamageChartsMod
         try
         {
             var last = RunStatsFile.LastWritten;
-            bool shown = _summaryOnScreen && last != null && _detail != null && !IsMenuOpen();
+            bool shown = _runStatsFile && _summaryOnScreen && last != null && _detail != null && !IsMenuOpen();
             if (!shown) { _shareFight?.Hide(); return; }
             var lw = last!.Value;
             if (_shareFight == null || !_shareFight.IsValid())
@@ -1783,7 +1790,8 @@ public static class DamageChartsMod
     {
         try
         {
-            if (_live == null || _liveFight is not int fight || _fightRun is not { } ident) return;
+            // Turned off mid-fight (a live config reload): stop writing the live file too.
+            if (!_runStatsFile || _live == null || _liveFight is not int fight || _fightRun is not { } ident) return;
             string side = cs.CurrentSide == CombatSide.Enemy ? "enemy" : "player";
             int round = cs.RoundNumber;
             if (!LiveThrottle.ShouldRead(_frame, _liveReadFrame, _live.KeyChanged(round, side))) return;
@@ -1824,6 +1832,7 @@ public static class DamageChartsMod
     // Out of combat: retry an "ended" write that failed, at most every 60 frames, until it lands.
     private static void RetryLiveEnd()
     {
+        if (!_runStatsFile) { _liveEndPending = null; return; }   // turned off: drop the pending write
         if (_liveEndPending is not { } final || _live == null || _frame % 60 != 0) return;
         try { if (_live.End(true, final) || _live.Ended) _liveEndPending = null; }
         catch { }

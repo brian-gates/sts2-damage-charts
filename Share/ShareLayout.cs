@@ -22,9 +22,10 @@ internal readonly record struct Box(float X, float Y, float W, float H)
     }
 }
 
-// Where the Share button goes on the game-over screen. It sits beside the game's own button row (Continue,
-// then Main Menu / Leaderboard), all of which the game places bottom-centre, so it reads as one of them,
-// and never on top of them or of the run summary / leaderboard panel. Sizes are 1080p pixels times `scale`.
+// Where the Share buttons go. On the game-over screen they sit beside the game's own button row (Continue,
+// then Main Menu / Leaderboard), which the game places bottom-centre below its run summary / leaderboard
+// panel, so they read as part of that row. After a fight, Share fight sits by the combat summary panel.
+// Sizes are 1080p pixels times `scale`.
 internal static class ShareLayout
 {
     public const float ButtonW = 220f, ButtonH = 60f;
@@ -45,52 +46,22 @@ internal static class ShareLayout
         return row;
     }
 
-    // Spots in order of preference: right of the row (vertically centred on it), left of it, centred below it.
-    public const int Right = 0, Left = 1, Below = 2, NoSpot = -1;
-
-    // `spot` carries the last choice between frames (start with NoSpot). The last spot is kept while it still
-    // fits, so content that moves (a panel animating in) doesn't flip the button between spots each frame.
-    // Otherwise the first spot that fits the viewport and touches neither the row nor an obstacle wins; if none
-    // does, the clamped spot that overlaps least (the game's buttons count RowWeight times the content).
-    // Obstacles are the screen's content (empty = absent).
-    public static Box Place(Box row, Box obstacleA, Box obstacleB, float vpW, float vpH, float scale, ref int spot)
+    // The game-over screen's two Share buttons: Share run right of the game's row (vertically centred on it),
+    // Share fight directly under Share run. Always these spots, on every page of the screen, so the pair never
+    // moves or rearranges (stacked one time, side by side the next); it is only shifted, as
+    // one, to stay inside the viewport. An empty row means the scene's default (FallbackRow).
+    public static (Box Run, Box Fight) Pair(Box row, float vpW, float vpH, float scale)
     {
         if (!(scale > 0f) || !float.IsFinite(scale)) scale = 1f;
-        float w = ButtonW * scale, h = ButtonH * scale, gap = Gap * scale, m = Margin * scale;
+        float w = ButtonW * scale, h = ButtonH * scale, gap = Gap * scale, stack = StackGap * scale, m = Margin * scale;
         if (row.IsEmpty) row = FallbackRow(vpW, vpH, scale);
-
-        if (spot >= Right && spot <= Below)
-        {
-            var kept = Spot(spot, row, w, h, gap);
-            if (Fits(kept, row, obstacleA, obstacleB, vpW, vpH, m)) return kept;
-        }
-        for (int i = Right; i <= Below; i++)
-        {
-            var b = Spot(i, row, w, h, gap);
-            if (Fits(b, row, obstacleA, obstacleB, vpW, vpH, m)) { spot = i; return b; }
-        }
-        int best = NoSpot;
-        float bestCost = float.MaxValue;
-        Box bestBox = default;
-        for (int i = Right; i <= Below; i++)
-        {
-            var b = Clamp(Spot(i, row, w, h, gap), vpW, vpH, m);
-            float cost = RowWeight * Overlap(b, row) + Overlap(b, obstacleA) + Overlap(b, obstacleB);
-            // Ties go to the spot already shown, so an unchanged scene never moves the button.
-            if (cost < bestCost || (cost == bestCost && i == spot)) { best = i; bestCost = cost; bestBox = b; }
-        }
-        spot = best;
-        return bestBox;
+        var both = new Box(row.Right + gap, row.CenterY - h * 0.5f, w, h * 2f + stack);
+        var kept = Clamp(both, vpW, vpH, m);
+        var run = new Box(kept.X, kept.Y, w, h);
+        return (run, run with { Y = run.Bottom + stack });
     }
 
-    public const float RowWeight = 4f;
-
-    private static Box Spot(int i, Box row, float w, float h, float gap) => i switch
-    {
-        Left => new Box(row.X - gap - w, row.CenterY - h * 0.5f, w, h),
-        Below => new Box(row.CenterX - w * 0.5f, row.Bottom + gap * 0.5f, w, h),
-        _ => new Box(row.Right + gap, row.CenterY - h * 0.5f, w, h),
-    };
+    public const float RowWeight = 4f;   // the game's buttons weigh more than the Share button when the panel must overlap
 
     // The message panel (w x h): above the button with left edges aligned, else above the game's row, else below
     // the button; each kept inside the viewport. The first that covers neither the button nor the row wins,
@@ -112,35 +83,7 @@ internal static class ShareLayout
         return best;
     }
 
-    // ----- Share fight -----
-
     public const float StackGap = 12f;   // between Share run and Share fight
-
-    // Share fight on the game-over screen, the same size as Share run (`first`) and beside it: under it, above
-    // it, right of it, then left of it. The first that fits the viewport and touches neither Share run, the
-    // game's row nor the content wins; else the clamped one that overlaps least. Share run never moves for it.
-    public static Box PlaceSecond(Box first, Box row, Box obstacleA, Box obstacleB, float vpW, float vpH, float scale)
-    {
-        if (!(scale > 0f) || !float.IsFinite(scale)) scale = 1f;
-        float gap = StackGap * scale, m = Margin * scale, w = first.W, h = first.H;
-        Box best = default;
-        float bestCost = float.MaxValue;
-        for (int i = 0; i < 4; i++)
-        {
-            var b = i switch
-            {
-                0 => new Box(first.X, first.Bottom + gap, w, h),
-                1 => new Box(first.X, first.Y - gap - h, w, h),
-                2 => new Box(first.Right + gap, first.Y, w, h),
-                _ => new Box(first.X - gap - w, first.Y, w, h),
-            };
-            if (Fits(b, row, obstacleA, obstacleB, vpW, vpH, m) && !b.Intersects(first)) return b;
-            b = Clamp(b, vpW, vpH, m);
-            float cost = RowWeight * (Overlap(b, row) + Overlap(b, first)) + Overlap(b, obstacleA) + Overlap(b, obstacleB);
-            if (cost < bestCost) { best = b; bestCost = cost; }
-        }
-        return best;
-    }
 
     // A w x h box by `anchor`: below it (left edges aligned), right of it (bottom edges aligned), then above it
     // (left edges aligned). The first that fits the viewport and covers neither `avoid` nor the anchor wins;
@@ -160,7 +103,7 @@ internal static class ShareLayout
                 1 => new Box(anchor.Right + gap, anchor.Bottom - h, w, h),
                 _ => new Box(anchor.X, anchor.Y - gap - h, w, h),
             };
-            if (Fits(b, default, avoid, anchor, vpW, vpH, m)) return b;
+            if (Fits(b, avoid, anchor, vpW, vpH, m)) return b;
             b = Clamp(b, vpW, vpH, m);
             float cost = Overlap(b, avoid) + Overlap(b, anchor);
             if (cost < bestCost) { best = b; bestCost = cost; }
@@ -174,9 +117,9 @@ internal static class ShareLayout
         return (Math.Min(a.Right, b.Right) - Math.Max(a.X, b.X)) * (Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Y, b.Y));
     }
 
-    private static bool Fits(Box b, Box row, Box oa, Box ob, float vpW, float vpH, float m) =>
+    private static bool Fits(Box b, Box oa, Box ob, float vpW, float vpH, float m) =>
         b.X >= m && b.Y >= m && b.Right <= vpW - m && b.Bottom <= vpH - m
-        && !b.Intersects(row) && !b.Intersects(oa) && !b.Intersects(ob);
+        && !b.Intersects(oa) && !b.Intersects(ob);
 
     public static Box Clamp(Box b, float vpW, float vpH, float m)
     {

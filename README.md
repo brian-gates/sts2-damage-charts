@@ -184,10 +184,11 @@ After the first publish, subscribe in-client and verify the overlay loads in a r
   so the forecast can be improved. Set `false` to stop writing the file.
   While it is on, the mod also writes the current fight's live state to `damage-charts/live.json` for the Spire
   Sync app: each player's character, HP, Block and damage totals and the enemies' HP and intents (in co-op, your
-  teammates' Steam IDs and numbers too, so the group can watch). Turning the setting off stops that too, and the
-  mod never goes online itself.
+  teammates' Steam IDs and numbers too, so the group can watch). Turning the setting off stops that too, and
+  hides the Share run and Share fight buttons, since both link to pages built from this file. The mod never goes
+  online itself. (Spire Sync can still upload the game's own run history; that is the app's own setting.)
 
-Changes to `hotkey`, `show_bars` and `vfx_moments` are picked up live (within about half a second);
+Changes to `hotkey`, `show_bars`, `vfx_moments` and `run_stats_file` are picked up live (within about half a second);
 the rest apply the next time the game starts.
 
 ## License
