@@ -96,4 +96,31 @@ public class SelfHarmTextTests
     [Fact]
     public void ShownAmount_MatchesAFractionalPreviewByItsWholePart() =>
         Assert.Equal(6, SelfHarmText.BaseAmount(4, new[] { (Shown: 4.5m, Base: 6m) }));
+
+    // Regret: the number is per card in hand, not the total.
+    [Theory]
+    [InlineData("At the end of your turn, if this is in your [gold]Hand[/gold], lose 1 HP for each card in your [gold]Hand[/gold].")]
+    [InlineData("At the end of your turn, if this is in your hand, lose 1 HP for each card in your hand.")]
+    [InlineData("Lose HP equal to the number of cards in your hand.")]
+    [InlineData("Lose 2 HP per card in your hand.")]
+    [InlineData("Lose 1 HP for every card in your [color=#ffd700]hand[/color].")]
+    public void PerCardInHand_Yes(string desc) => Assert.True(SelfHarmText.PerCardInHand(desc));
+
+    [Theory]
+    [InlineData("At the end of your turn, if this is in your hand, lose 2 HP.")]
+    [InlineData("Lose 3 HP. Draw 1 card for each card in your hand.")]   // the per-card part is another sentence
+    [InlineData("Deal 2 damage for each card in your hand.")]            // not self-harm at all
+    [InlineData("Lose 3 HP, then deal 2 damage for each card in your hand.")]
+    [InlineData("Lose 3 HP and draw 1 card per card in your hand.")]
+    [InlineData("")]
+    public void PerCardInHand_No(string desc) => Assert.False(SelfHarmText.PerCardInHand(desc));
+
+    [Theory]
+    [InlineData(1, 5, 5)]    // Regret with 5 cards in hand (itself included)
+    [InlineData(1, 1, 1)]    // Regret alone
+    [InlineData(0, 4, 4)]    // "equal to the number of cards": no number in the clause, 1 per card
+    [InlineData(2, 3, 6)]
+    [InlineData(1, 0, 0)]
+    public void HandScaledAmount(int perCard, int handSize, int expected) =>
+        Assert.Equal(expected, SelfHarmText.PerCardAmount(perCard, handSize));
 }

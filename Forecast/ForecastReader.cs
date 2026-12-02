@@ -801,6 +801,8 @@ internal static class ForecastReader
             object? cardsObj = GetProp(hand, "Cards") ?? hand; // hand is a CardPile; its list is under .Cards
             if (cardsObj is not IEnumerable cards) return;
             if (Debug) { long pd = Perf.Start(); DebugHand(cards); Perf.Stop("fc.debughand", pd); }
+            int handSize = 0;
+            foreach (var c in cards) if (c != null) handSize++;
             foreach (var card in cards)
             {
                 if (card == null) continue;
@@ -824,7 +826,10 @@ internal static class ForecastReader
                 // Amount: the number in the self clause of the resolved text, at its base value (the text's preview
                 // can include the player's Weak); fall back to fields.
                 if (amount > 0) amount = SelfHarmText.BaseAmount(amount, VarValues(card));
-                if (amount <= 0) amount = GetNum(card, "CalculatedDamage", "HpLoss", "Damage", "BaseDamage");
+                // Regret: "lose 1 HP for each card in your Hand" costs 1 per card held at end of turn (itself
+                // included). The forecast uses the hand as it is now, so it drops as cards are played.
+                if (SelfHarmText.PerCardInHand(desc)) amount = SelfHarmText.PerCardAmount(amount, handSize);
+                else if (amount <= 0) amount = GetNum(card, "CalculatedDamage", "HpLoss", "Damage", "BaseDamage");
                 if (amount <= 0) continue;
 
                 string label = TextHelper.SafeGetText(() => GetProp(card, "Title")) ?? tn;
