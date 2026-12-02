@@ -44,25 +44,21 @@ internal static class SelfHarmText
 
     public static bool IsSelfHarm(string? desc) => TryMatch(desc, out _);
 
-    private static readonly Regex TagRx = new(@"\[/?[a-z_]+[^\]]*\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex SentenceEndRx = new(@"[.!?\n]");
+    private static readonly Regex TagRx = new(@"\[/?[a-z][^\]]*\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // Directly after the self clause ("lose 1 HP" / "lose HP"): the count is per card in hand.
     private static readonly Regex PerCardRx = new(
-        @"\b(?:(?:for\s+each|per)\s+card|number\s+of\s+cards)\s+in\s+your\s+hand\b",
+        @"\G\s*(?:(?:for\s+(?:each|every)|per)\s+card|equal\s+to\s+the\s+number\s+of\s+cards)\s+in\s+your\s+hand\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // Whether the self-harm clause's number counts once per card in the player's hand: Regret's "lose 1 HP for each
-    // card in your Hand", or "lose HP equal to the number of cards in your hand". Only the self clause's own sentence
-    // counts, so "Lose 3 HP. Draw 1 card for each card in your hand." is a flat 3. Formatting tags are ignored.
+    // card in your Hand", or "lose HP equal to the number of cards in your hand". The phrase must follow the self
+    // clause directly, so "Lose 3 HP, then deal 2 damage for each card in your hand." is a flat 3. Tags are ignored.
     public static bool PerCardInHand(string? desc)
     {
         if (string.IsNullOrEmpty(desc)) return false;
         string plain = TagRx.Replace(desc, "");
         var m = Rx.Match(plain);
-        if (!m.Success) return false;
-        int start = m.Index + m.Length;
-        var end = SentenceEndRx.Match(plain, start);
-        string sentence = plain.Substring(m.Index, (end.Success ? end.Index : plain.Length) - m.Index);
-        return PerCardRx.IsMatch(sentence);
+        return m.Success && PerCardRx.IsMatch(plain, m.Index + m.Length);
     }
 
     // The HP a per-card clause costs with `handSize` cards in hand; a clause without a number is 1 per card.

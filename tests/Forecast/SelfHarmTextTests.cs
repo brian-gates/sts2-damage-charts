@@ -103,12 +103,15 @@ public class SelfHarmTextTests
     [InlineData("At the end of your turn, if this is in your hand, lose 1 HP for each card in your hand.")]
     [InlineData("Lose HP equal to the number of cards in your hand.")]
     [InlineData("Lose 2 HP per card in your hand.")]
+    [InlineData("Lose 1 HP for every card in your [color=#ffd700]hand[/color].")]
     public void PerCardInHand_Yes(string desc) => Assert.True(SelfHarmText.PerCardInHand(desc));
 
     [Theory]
     [InlineData("At the end of your turn, if this is in your hand, lose 2 HP.")]
     [InlineData("Lose 3 HP. Draw 1 card for each card in your hand.")]   // the per-card part is another sentence
     [InlineData("Deal 2 damage for each card in your hand.")]            // not self-harm at all
+    [InlineData("Lose 3 HP, then deal 2 damage for each card in your hand.")]
+    [InlineData("Lose 3 HP and draw 1 card per card in your hand.")]
     [InlineData("")]
     public void PerCardInHand_No(string desc) => Assert.False(SelfHarmText.PerCardInHand(desc));
 
