@@ -28,10 +28,9 @@ public class ShareLayoutTests
     }
 
     [Fact]
-    public void SameSpotsOnEveryPage()
+    public void TheFullRowOfAllFourButtonsPlacesThePairClearOfThem()
     {
-        // The row doesn't depend on which buttons are shown, and nothing on the page moves the pair, so page one
-        // (Continue), page two (Main Menu, the run summary) and a daily's leaderboard all place it identically.
+        // The row is every button at rest, shown or not, so each page of the screen gets this same spot.
         var row = ShareLayout.Row(Rests);
         var page = ShareLayout.Pair(row, 1920, 1080, 1f);
         Assert.Equal(new Box(1114, 909, 220, 60), page.Run);

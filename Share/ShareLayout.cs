@@ -22,9 +22,10 @@ internal readonly record struct Box(float X, float Y, float W, float H)
     }
 }
 
-// Where the Share button goes on the game-over screen. It sits beside the game's own button row (Continue,
-// then Main Menu / Leaderboard), all of which the game places bottom-centre, so it reads as one of them,
-// and never on top of them or of the run summary / leaderboard panel. Sizes are 1080p pixels times `scale`.
+// Where the Share buttons go. On the game-over screen they sit beside the game's own button row (Continue,
+// then Main Menu / Leaderboard), which the game places bottom-centre below its run summary / leaderboard
+// panel, so they read as part of that row. After a fight, Share fight sits by the combat summary panel.
+// Sizes are 1080p pixels times `scale`.
 internal static class ShareLayout
 {
     public const float ButtonW = 220f, ButtonH = 60f;
@@ -102,7 +103,7 @@ internal static class ShareLayout
                 1 => new Box(anchor.Right + gap, anchor.Bottom - h, w, h),
                 _ => new Box(anchor.X, anchor.Y - gap - h, w, h),
             };
-            if (Fits(b, default, avoid, anchor, vpW, vpH, m)) return b;
+            if (Fits(b, avoid, anchor, vpW, vpH, m)) return b;
             b = Clamp(b, vpW, vpH, m);
             float cost = Overlap(b, avoid) + Overlap(b, anchor);
             if (cost < bestCost) { best = b; bestCost = cost; }
@@ -116,9 +117,9 @@ internal static class ShareLayout
         return (Math.Min(a.Right, b.Right) - Math.Max(a.X, b.X)) * (Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Y, b.Y));
     }
 
-    private static bool Fits(Box b, Box row, Box oa, Box ob, float vpW, float vpH, float m) =>
+    private static bool Fits(Box b, Box oa, Box ob, float vpW, float vpH, float m) =>
         b.X >= m && b.Y >= m && b.Right <= vpW - m && b.Bottom <= vpH - m
-        && !b.Intersects(row) && !b.Intersects(oa) && !b.Intersects(ob);
+        && !b.Intersects(oa) && !b.Intersects(ob);
 
     public static Box Clamp(Box b, float vpW, float vpH, float m)
     {

@@ -40,10 +40,10 @@ internal sealed class ShareButton
     private static readonly Color Rim = new(0.42f, 0.25f, 0.03f);
     private static readonly Color RimHover = UiTheme.Cream;
 
-    // The game's buttons, by unique name in game_over_screen.tscn. The first is where the row starts out.
     private const float SummaryMul = 0.75f;   // the Summary spot's button is smaller than the game-over ones
-    private static readonly string[] AnchorNames = { "%ContinueButton", "%MainMenuButton", "%LeaderboardButton", "%ViewRunButton" };
 
+    // The game's buttons, by unique name in game_over_screen.tscn. The first is where the row starts out.
+    private static readonly string[] AnchorNames = { "%ContinueButton", "%MainMenuButton", "%LeaderboardButton", "%ViewRunButton" };
 
     // One gold button: its halo, face, label and share glyph (drawn on the glyph's Draw signal).
     private sealed class Face

@@ -1832,6 +1832,7 @@ public static class DamageChartsMod
     // Out of combat: retry an "ended" write that failed, at most every 60 frames, until it lands.
     private static void RetryLiveEnd()
     {
+        if (!_runStatsFile) { _liveEndPending = null; return; }   // turned off: drop the pending write
         if (_liveEndPending is not { } final || _live == null || _frame % 60 != 0) return;
         try { if (_live.End(true, final) || _live.Ended) _liveEndPending = null; }
         catch { }
