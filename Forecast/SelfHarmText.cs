@@ -64,6 +64,12 @@ internal static class SelfHarmText
     // The HP a per-card clause costs with `handSize` cards in hand; a clause without a number is 1 per card.
     public static int PerCardAmount(int perCard, int handSize) => System.Math.Max(perCard, 1) * System.Math.Max(handSize, 0);
 
+    // A damaging power's damage this turn. A keyword DoT's (Constrict, Magic Bomb) Amount is its damage; its
+    // static text may show a placeholder (Constrict's always says "take 1 damage"), so the text's number
+    // (textBase, already mapped to its base value) only counts for powers found by text, or when there's no Amount.
+    public static int PowerDamage(bool keyword, int amount, int textBase) =>
+        keyword && amount > 0 ? amount : textBase > 0 ? textBase : amount;
+
     // The game's text shows each value's preview (DynamicVar.ShownValue), which applies modifiers such as the
     // player's own Weak. Damage the player takes from their own powers and cards isn't an attack, so it lands at the
     // value's base (DynamicVar.BaseValue). Returns the base of the one value the text is showing as `shown`; `shown`
