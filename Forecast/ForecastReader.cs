@@ -768,9 +768,11 @@ internal static class ForecastReader
                 if (byText && textAmount > 0)
                 {
                     var vars = VarValues(p);
-                    amount = SelfHarmText.BaseAmount(textAmount, vars);
+                    int textBase = SelfHarmText.BaseAmount(textAmount, vars);
+                    int stacks = amount;
+                    amount = SelfHarmText.PowerDamage(keyword, stacks, textBase);
                     if (_varsLogged.Add(tn))
-                        Godot.GD.Print($"[STS2 Damage] forecast {tn}: text {textAmount}, values [{string.Join(", ", vars.ConvertAll(x => $"{x.Shown}/{x.Base}"))}] -> {amount}");
+                        Godot.GD.Print($"[STS2 Damage] forecast {tn}: amount {stacks}, text {textAmount}, values [{string.Join(", ", vars.ConvertAll(x => $"{x.Shown}/{x.Base}"))}] -> {amount}");
                 }
                 if (amount <= 0) continue;
                 string label = TextHelper.SafeGetText(() => GetProp(p, "Title")) ?? Prettify(tn);

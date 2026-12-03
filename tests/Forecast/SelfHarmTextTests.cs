@@ -123,4 +123,15 @@ public class SelfHarmTextTests
     [InlineData(1, 0, 0)]
     public void HandScaledAmount(int perCard, int handSize, int expected) =>
         Assert.Equal(expected, SelfHarmText.PerCardAmount(perCard, handSize));
+
+    // A power's static text can carry a placeholder number: Constrict's reads "take 1 damage" whatever its
+    // stacks. A keyword DoT's Amount is its damage; the text's number only counts for powers found by text.
+    [Theory]
+    [InlineData(true, 3, 1, 3)]     // Constrict 3: Amount, not the text's 1
+    [InlineData(true, 25, 20, 25)]  // Magic Bomb with a higher Amount than its text's 20
+    [InlineData(true, 0, 20, 20)]   // keyword without a readable Amount: the text
+    [InlineData(false, 1, 6, 6)]    // Disintegration (found by text): the text's base value
+    [InlineData(false, 4, 0, 4)]    // text without a number: Amount
+    public void PowerDamage_KeywordAmountBeatsText(bool keyword, int amount, int textBase, int expected) =>
+        Assert.Equal(expected, SelfHarmText.PowerDamage(keyword, amount, textBase));
 }
