@@ -34,6 +34,8 @@ namespace STS2_DamageCharts;
 [ModInitializer("Initialize")]
 public static class DamageChartsMod
 {
+    // Label for damage no card, pet or source hook can name (was "Status" before 1.7.6).
+    internal const string UnknownSource = "Unknown";
     private const string ConfigFileName = "STS2_DamageCharts.conf";
     private const string BuildTag = "2026-11-15";  // stamped at init so logs identify the loaded DLL
 
@@ -116,7 +118,7 @@ public static class DamageChartsMod
     // Power/relic/orb/potion source-attribution Harmony hooks. Default ON since the curated DamageSourceHooks
     // list (59 methods) replaced the old blanket patching of every hook method (~791), which could intermittently
     // deadlock the CLR's reflection/JIT (hard hang, "Bad IL range"); soak-tested with scripts/soak_source_hooks.py.
-    // "source_hooks": false turns it off, and DoT/relic damage is then labeled "Status"/"Other". See docs/KNOWN_ISSUES.md.
+    // "source_hooks": false turns it off, and DoT/relic damage is then labeled "Unknown". See docs/KNOWN_ISSUES.md.
     private static bool _sourceHooks = true;
     private static bool _combatResolved;      // this combat reached a win/loss (not abandoned); final at OnCombatEnd
     private static readonly HashSet<Creature> _escaped = new();   // enemies that fled this fight (CombatState.EscapedCreatures)
@@ -463,7 +465,7 @@ public static class DamageChartsMod
     //
     // A monster that kills itself on its own move (the Waterfall Giant's ExplodeMove after TriggerAboutToBlowState
     // set its HP to 999,999,999; a Gas Bomb's ExplodeMove) loses HP with no Damage tag, which OnHpChanged would
-    // otherwise credit to the local player as "Status". A prefix on the innermost CreatureCmd.Kill overload
+    // otherwise credit to the local player as "Unknown". A prefix on the innermost CreatureCmd.Kill overload
     // (IReadOnlyCollection<Creature>, CardModel, bool), which the other three call, marks a kill of a monster whose
     // MonsterModel.IsPerformingMove is true (SelfKill.IsSelfKill). The Kill takes its HP synchronously, so the mark
     // holds for that frame only, and OnHpChanged doesn't credit that HP loss (SelfKill.Credit).
@@ -484,7 +486,7 @@ public static class DamageChartsMod
             bool performing = AccessTools.Property(typeof(MonsterModel), "IsPerformingMove") != null;
             if (kill == null || !performing)
             {
-                GD.Print($"[STS2 Damage] self-kill hook not resolved (Kill(IReadOnlyCollection<Creature>, CardModel, bool)={kill != null}, IsPerformingMove={performing}); a monster killing itself may be credited as Status");
+                GD.Print($"[STS2 Damage] self-kill hook not resolved (Kill(IReadOnlyCollection<Creature>, CardModel, bool)={kill != null}, IsPerformingMove={performing}); a monster killing itself may be credited as Unknown");
                 return;
             }
             new Harmony("com.sts2damagecharts").Patch(kill, prefix: new HarmonyMethod(typeof(DamageChartsMod).GetMethod(nameof(KillPrefix), BindingFlags.NonPublic | BindingFlags.Static)));
@@ -902,8 +904,8 @@ public static class DamageChartsMod
                 if (dealer == null) dealer = _activeSource.Value.Owner?.Creature!;
                 _activeSource = null; // consume
             }
-            else label = "Status"; // unattributed non-card damage
-            bool unattributed = label == "Status" && dealer == null;
+            else label = UnknownSource; // unattributed non-card damage
+            bool unattributed = label == UnknownSource && dealer == null;
             var list = targets as IReadOnlyCollection<Creature> ?? targets.ToList();
             foreach (var t in list)
             {
@@ -2261,7 +2263,7 @@ public static class DamageChartsMod
                     attackerId = ModelIdOf(InstanceGet(pend.Dealer, "Monster"));
                 }
                 else if (pend.Label != null) { attacker = pend.Label; attackerId = pend.Id; }
-                else { var a = ConsumeActive(); attacker = a.Label ?? "Unknown"; attackerId = a.Id; }
+                else { var a = ConsumeActive(); attacker = a.Label ?? UnknownSource; attackerId = a.Id; }
                 string victim = MaybeName(creature);
                 _tracker.AddTaken(round, slot, lost, attacker, null, attackerId);
                 if (ForecastReader.Debug) GD.Print($"[STS2 Damage] HIT taken src={attacker} amt={lost} round={round} frame={_frame}");
@@ -2292,7 +2294,7 @@ public static class DamageChartsMod
             string src; string? icon; string? srcId;
             Player? owner = null;
             if (pend.Label != null) { src = pend.Label; icon = pend.Icon; srcId = pend.Id; }
-            else { var a = ConsumeActive(); src = a.Label ?? "Status"; icon = a.Icon; owner = a.Owner; srcId = a.Id; } // Doom/Kill & other non-Damage paths
+            else { var a = ConsumeActive(); src = a.Label ?? UnknownSource; icon = a.Icon; owner = a.Owner; srcId = a.Id; } // Doom/Kill & other non-Damage paths
             if (dslot < 0) dslot = SlotOf(owner);
             if (dslot < 0) dslot = ActiveSlot();                  // nothing says whose it was: local player
             _tracker.AddDealt(round, dslot, lost, src, icon, srcId);

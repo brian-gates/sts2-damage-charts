@@ -20,7 +20,7 @@ the per-frame `ProcessFrame` callback. Raw evidence: [`sts2_hang_sample_diag1.tx
 (user-confirmed). With it on, the hang was intermittent.
 
 **Mitigation (shipped):** `source_hooks` defaults to `false`. With it off, DoT/relic/orb/potion damage is
-labeled generically (`Status`/`Other`), but all other stats (card damage, totals, dealt/taken/heal/block,
+labeled generically (`Unknown`, called `Status` before 1.7.6), but all other stats (card damage, totals, dealt/taken/heal/block,
 per-fight chart, recap, run history) work and the mod is stable. Opt in with `"source_hooks": true` at
 your own risk.
 
@@ -44,13 +44,13 @@ defaults to `false` until by-name labels are confirmed in game.
 **Update 2026-10-30: on by default.** `scripts/soak_source_hooks.py` (17 launches, 50 staged fights,
 alternating the game's normal and fast speed, 45 of the hooked items granted through the dev console):
 0 freezes, 0 crashes, 0 `Bad IL range`, 0 mod errors, 0 game exceptions with the mod on the stack, and
-no hit credited to a wrong name. 19 items were named on their hits; the rest fall back to `Status` (see
+no hit credited to a wrong name. 19 items were named on their hits; the rest fall back to `Status`, now `Unknown` (see
 issue #27). Not exercised: orbs (Ironclad-only test), and Sandpit, which throws inside the game's own
 code when granted outside its boss fight.
 Known gap: 11 of the hooks await (animation/`Cmd.Wait`) before dealing damage (The Bomb, Magic Bomb,
 Thunder, Serpent Form, Panache, Inferno turn-start, Explosive Ampoule, The Gambit, Sandpit, Precarious
 Shears, Doom's kill path), so their stamp can be older than the 1-frame `ActiveFresh()` window and the
-hit may still read "Status". Doom is covered separately by `DoomKillPrefix`.
+hit may still read "Unknown". Doom is covered separately by `DoomKillPrefix`.
 
 ## Modded startup hard-freezes the game (game-side Sentry bug, NOT our mod)
 
