@@ -692,7 +692,9 @@ public static class DamageChartsMod
     // SetCurrentHp are left out. Re-run the sweep after game updates; missing names are skipped and logged.
     // The list is the union of v0.107.1 and v0.111.0 (beta): v0.111 adds Cacophony and Doom's
     // AfterSideTurnEnd and removes OutbreakPower (Outbreak became a card that triggers Poison directly).
-    // v0.114 adds God Byrd, Insatiable Dominion, Steam Eruption and Obsidian Vice (found by their text and hook names).
+    // v0.114 adds God Byrd, Insatiable Dominion and Obsidian Vice, found by their text and hook names (bodies not
+    // decompiled). Steam Eruption is left out: its AfterDeath only records the damage on the Waterfall Giant, whose own
+    // move deals it later.
     // Patching only these (instead of every hook override, ~791 methods) avoids the metadata corruption /
     // CLR deadlock described in docs/KNOWN_ISSUES.md.
     private static readonly (string Type, string[] Methods)[] DamageSourceHooks =
@@ -733,7 +735,6 @@ public static class DamageChartsMod
         ("Powers.SleightOfFleshPower", new[] { "AfterPowerAmountChanged" }),
         ("Powers.SmokestackPower", new[] { "AfterCardGeneratedForCombat" }),
         ("Powers.SpeedsterPower", new[] { "AfterCardDrawn" }),
-        ("Powers.SteamEruptionPower", new[] { "AfterDeath" }),
         ("Powers.StranglePower", new[] { "AfterCardPlayed" }),
         ("Powers.TheBombPower", new[] { "BeforeSideTurnEnd" }),
         ("Powers.TheGambitPower", new[] { "AfterDamageReceived" }),
