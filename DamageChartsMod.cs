@@ -692,6 +692,7 @@ public static class DamageChartsMod
     // SetCurrentHp are left out. Re-run the sweep after game updates; missing names are skipped and logged.
     // The list is the union of v0.107.1 and v0.111.0 (beta): v0.111 adds Cacophony and Doom's
     // AfterSideTurnEnd and removes OutbreakPower (Outbreak became a card that triggers Poison directly).
+    // v0.114 adds God Byrd, Insatiable Dominion, Steam Eruption and Obsidian Vice (found by their text and hook names).
     // Patching only these (instead of every hook override, ~791 methods) avoids the metadata corruption /
     // CLR deadlock described in docs/KNOWN_ISSUES.md.
     private static readonly (string Type, string[] Methods)[] DamageSourceHooks =
@@ -712,10 +713,12 @@ public static class DamageChartsMod
         ("Powers.DoomPower", new[] { "AfterSideTurnEnd", "BeforeSideTurnEnd" }),
         ("Powers.FlameBarrierPower", new[] { "AfterDamageReceived" }),
         ("Powers.GalvanicPower", new[] { "AfterCardPlayed" }),
+        ("Powers.GodByrdPower", new[] { "AfterPlayerTurnStart" }),
         ("Powers.GravityPower", new[] { "AfterCardPlayed" }),
         ("Powers.HailstormPower", new[] { "BeforeSideTurnEnd" }),
         ("Powers.HauntPower", new[] { "AfterCardPlayed" }),
         ("Powers.InfernoPower", new[] { "AfterDamageReceived", "AfterPlayerTurnStart" }),
+        ("Powers.InsatiableDominionPower", new[] { "AfterSideTurnEndLate" }),
         ("Powers.JuggernautPower", new[] { "AfterBlockGained" }),
         ("Powers.MagicBombPower", new[] { "AfterSideTurnEnd" }),
         ("Powers.NecroMasteryPower", new[] { "AfterCurrentHpChanged" }),
@@ -730,6 +733,7 @@ public static class DamageChartsMod
         ("Powers.SleightOfFleshPower", new[] { "AfterPowerAmountChanged" }),
         ("Powers.SmokestackPower", new[] { "AfterCardGeneratedForCombat" }),
         ("Powers.SpeedsterPower", new[] { "AfterCardDrawn" }),
+        ("Powers.SteamEruptionPower", new[] { "AfterDeath" }),
         ("Powers.StranglePower", new[] { "AfterCardPlayed" }),
         ("Powers.TheBombPower", new[] { "BeforeSideTurnEnd" }),
         ("Powers.TheGambitPower", new[] { "AfterDamageReceived" }),
@@ -744,6 +748,7 @@ public static class DamageChartsMod
         ("Relics.MercuryHourglass", new[] { "AfterPlayerTurnStart" }),
         ("Relics.Metronome", new[] { "AfterOrbChanneled" }),
         ("Relics.MrStruggles", new[] { "AfterPlayerTurnStart" }),
+        ("Relics.ObsidianVice", new[] { "BeforeSideTurnEnd" }),
         ("Relics.ParryingShield", new[] { "AfterSideTurnEnd" }),
         ("Relics.RoyalPoison", new[] { "AfterPlayerTurnStart" }),
         ("Relics.ScreamingFlagon", new[] { "BeforeSideTurnEnd" }),
