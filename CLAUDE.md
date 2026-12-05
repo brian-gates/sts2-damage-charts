@@ -62,7 +62,7 @@ is `static` — this is a single mod instance.
    - `DoomKillPrefix` pre-tags doomed creatures by reference, since Doom kills via an animation-delayed
      `CreatureCmd.Kill` where timing-based attribution would fail.
 
-Unattributed non-card damage buckets as `"Status"`/`"Other"`.
+Unattributed non-card damage buckets as `"Unknown"` (`DamageChartsMod.UnknownSource`; `"Status"` before 1.7.6).
 
 **Hotkey handling** is poll-based (`HandleHotkey` reads `Input.IsPhysicalKeyPressed`), not event-driven.
 Because the game's `NHotkeyManager._UnhandledInput` would still open the deck on a bare `D`, two suppress

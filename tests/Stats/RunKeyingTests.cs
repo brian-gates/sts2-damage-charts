@@ -100,7 +100,7 @@ public class RunKeyingTests
         t.AddDealt(1, 1, 6, "Strike", null, "CARD.STRIKE_IRONCLAD");   // same title, other player: own id
         t.AddTaken(1, 0, 3, "Louse", null, "MONSTER.LOUSE_RED");
         t.AddTaken(1, 0, 4, "Louse", null, "MONSTER.LOUSE_GREEN");     // same name, two models: ambiguous
-        t.AddTaken(1, 1, 2, "Status");
+        t.AddTaken(1, 1, 2, "Unknown");
         t.AddPotion(0, "Weak Potion", null, "POTION.WEAK_POTION");
         var snap = t.SourceSnapshot();
         var a = snap.PerPlayer[0];

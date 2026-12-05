@@ -52,7 +52,7 @@ public class SelfKillTests
         Assert.True(SelfKill.Credit(HpTag.DoomKill, selfKillNow: true));
 
     [Fact]
-    public void NoTagNoMark_KeepsTheStatusFallback() =>
+    public void NoTagNoMark_KeepsTheUnknownFallback() =>
         Assert.True(SelfKill.Credit(HpTag.None, selfKillNow: false));
 
     [Fact]
