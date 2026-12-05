@@ -278,7 +278,7 @@ def analyse(log_path):
         for t, label in labels.items():
             if src == label:
                 named[t] += 1
-    status_hits = sum(1 for kind, src, _, _ in hits if kind == "dealt" and src in ("Status", "Other"))
+    status_hits = sum(1 for kind, src, _, _ in hits if kind == "dealt" and src in ("Unknown", "Status", "Other"))
     return {"hooks_applied": hooks_applied, "stamps": dict(stamps), "named_hits": dict(named),
             "labels": labels, "dealt_hits": sum(1 for h in hits if h[0] == "dealt"),
             "status_dealt_hits": status_hits, "errors": errors, "game_errors": game_errors}

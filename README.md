@@ -17,7 +17,7 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
 - **Combat stats** (hotkey, default **C**): a full-screen breakdown of damage **dealt** and **taken**
   **by source**, a per-round chart (hover a round for each player's damage by source that round), the run so far, potions used, and a scrollable combat log (mouse
   wheel, trackpad or scrollbar). Card and pet hits are always named, and so is much of the damage from
-  powers (Poison, Thorns), relics and potions; the rest shows as `Status`/`Other`.
+  powers (Poison, Thorns), relics and potions; the rest shows as `Unknown`.
   A hit your Buffer cancelled shows as its own highlighted line, such as `Cultist → you  24 (Buffer)`, with the HP it saved.
 - **End-of-combat summary**: a compact version beside the rewards list after each fight, with potions
   used. C hides and shows it until you move on.
@@ -68,7 +68,7 @@ row is the Fire Potion's damage, which is now named.
 - **Source attribution** comes from a Harmony prefix on the central `CreatureCmd.Damage(...)`: card
   hits use `cardSource.Title`, pet hits credit the pet. A curated list of the game's damage-dealing
   power/relic/orb/potion hooks (found by a static call-graph sweep of `sts2.dll`) stamps the source for
-  the hit that follows (`source_hooks`, on by default); damage it can't place is labeled `Status`/`Other`.
+  the hit that follows (`source_hooks`, on by default); damage it can't place is labeled `Unknown`.
 - **Potions used** come from a postfix on `CombatHistory.PotionUsed`.
 - **The forecast** reads intents, powers, relics and the hand through reflection each frame, read-only.
 - **Startup freeze workaround**: with any mod loaded, the game's Sentry shutdown can hang startup; the
@@ -173,8 +173,8 @@ After the first publish, subscribe in-client and verify the overlay loads in a r
 - `vfx_moments`: **default `false`.** Set `true` for the game's own VFX on a new biggest hit, a fully
   blocked enemy turn, and a new top damage source.
 - `source_hooks`: **default `true`.** Attributes damage-over-time and relic/orb/potion hits by name
-  (Poison, Doom, Thorns, …) instead of the generic `Status`/`Other`, via a curated set of patched hooks.
-  Some effects that deal their damage after an animation still show as `Status`. Set `false` to turn
+  (Poison, Doom, Thorns, …) instead of the generic `Unknown`, via a curated set of patched hooks.
+  Some effects that deal their damage after an animation still show as `Unknown`. Set `false` to turn
   the hooks off.
 - `run_stats_file`: **default `true`.** After each finished combat (single-player and multiplayer) the
   mod saves that fight's stats (floor, encounter, rounds, and per player: damage dealt and taken by source, healing,
