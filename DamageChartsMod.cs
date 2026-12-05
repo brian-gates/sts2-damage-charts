@@ -504,8 +504,12 @@ public static class DamageChartsMod
             foreach (var c in creatures)
             {
                 if (c == null || c.IsPlayer || c.IsPet) continue;
-                if (SelfKill.IsSelfKill(c.Monster?.IsPerformingMove == true, cardSource != null, playerSource, c.CurrentHp))
-                    _selfKills[c] = _frame;
+                bool performing = c.Monster?.IsPerformingMove == true;
+                bool mark = SelfKill.IsSelfKill(performing, cardSource != null, playerSource, c.CurrentHp);
+                if (mark) _selfKills[c] = _frame;
+                // Hidden-HP kills (the Giant's explosion) are rare; log each one so a missed mark can be explained.
+                if (c.HpDisplay == HpDisplay.InfiniteWithoutNumbers)
+                    GD.Print($"[STS2 Damage] self-kill check: {TextHelper.SafeGetText(() => c.Monster!.Title) ?? "Enemy"} hp {c.CurrentHp}, own move {performing}, card {cardSource != null}, player source {playerSource}, marked {mark}, frame {_frame}");
             }
         }
         catch (Exception ex) { ErrorLog.NoteOnce($"self-kill: Kill args not readable ({ex.GetType().Name}): self-kills may be credited"); }
@@ -2273,13 +2277,15 @@ public static class DamageChartsMod
             }
 
             // An enemy killing itself on its own move (Waterfall Giant, Gas Bomb) is nobody's damage.
-            bool selfKill = SelfKill.MarkedNow(_selfKills.Remove(creature, out var skf) ? skf : null, _frame);
-            if (!SelfKill.Credit(pend.Label != null ? pend.Kind : HpTag.None, selfKill))
+            long? markFrame = _selfKills.Remove(creature, out var skf) ? skf : null;
+            bool selfKill = SelfKill.MarkedNow(markFrame, _frame);
+            bool hpHidden = creature.HpDisplay == HpDisplay.InfiniteWithoutNumbers;
+            if (!SelfKill.Credit(pend.Label != null ? pend.Kind : HpTag.None, selfKill, hpHidden))
             {
                 if (!_selfKillLogged)
                 {
                     _selfKillLogged = true;
-                    GD.Print($"[STS2 Damage] self-kill not credited: {TextHelper.SafeGetText(() => creature.Monster!.Title) ?? "Enemy"} {lost}");
+                    GD.Print($"[STS2 Damage] self-kill not credited: {TextHelper.SafeGetText(() => creature.Monster!.Title) ?? "Enemy"} {lost} (mark {(selfKill ? "hit" : markFrame is long mf ? $"frame {mf}, now {_frame}" : "missing")}, hp hidden {hpHidden})");
                 }
                 return;
             }

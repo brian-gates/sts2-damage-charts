@@ -28,5 +28,9 @@ internal static class SelfKill
     // A self-kill mark applies only to the HP change in the frame it was made.
     public static bool MarkedNow(long? markFrame, long frame) => markFrame == frame;
 
-    public static bool Credit(HpTag tag, bool selfKillNow) => tag == HpTag.DoomKill || !selfKillNow;
+    // hpHidden: the game shows the monster's HP as an infinity sign (HpDisplay.InfiniteWithoutNumbers), as the Waterfall
+    // Giant after TriggerAboutToBlowState. Its HP is then a placeholder (999,999,999), so no loss from it is damage. This
+    // is the backstop for when the self-kill mark misses (seen on a real 1.7.5 upload).
+    public static bool Credit(HpTag tag, bool selfKillNow, bool hpHidden) =>
+        !hpHidden && (tag == HpTag.DoomKill || !selfKillNow);
 }
