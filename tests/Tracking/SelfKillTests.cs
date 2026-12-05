@@ -35,29 +35,42 @@ public class SelfKillTests
 
     [Fact]
     public void SelfKillMark_NoTag_IsNotCredited() =>
-        Assert.False(SelfKill.Credit(HpTag.None, selfKillNow: true));
+        Assert.False(SelfKill.Credit(HpTag.None, selfKillNow: true, hpHidden: false));
 
     [Fact]
     public void SelfKillMark_BeatsAStaleDamageTag() =>
         // A fully blocked hit left its Damage tag on the Giant; the Kill's ~999,999,999 must not go to that card.
-        Assert.False(SelfKill.Credit(HpTag.Damage, selfKillNow: true));
+        Assert.False(SelfKill.Credit(HpTag.Damage, selfKillNow: true, hpHidden: false));
 
     [Fact]
     public void DoomKillTag_NoMark_IsCredited() =>
         // Doom kills are not the monster's move, so there is no mark; DoomKillPrefix's tag credits the applier.
-        Assert.True(SelfKill.Credit(HpTag.DoomKill, selfKillNow: false));
+        Assert.True(SelfKill.Credit(HpTag.DoomKill, selfKillNow: false, hpHidden: false));
 
     [Fact]
     public void DoomKillTag_WinsEvenIfMarked() =>
-        Assert.True(SelfKill.Credit(HpTag.DoomKill, selfKillNow: true));
+        Assert.True(SelfKill.Credit(HpTag.DoomKill, selfKillNow: true, hpHidden: false));
 
     [Fact]
     public void NoTagNoMark_KeepsTheUnknownFallback() =>
-        Assert.True(SelfKill.Credit(HpTag.None, selfKillNow: false));
+        Assert.True(SelfKill.Credit(HpTag.None, selfKillNow: false, hpHidden: false));
 
     [Fact]
     public void OrdinaryTaggedDamage_IsUnaffected() =>
-        Assert.True(SelfKill.Credit(HpTag.Damage, selfKillNow: false));
+        Assert.True(SelfKill.Credit(HpTag.Damage, selfKillNow: false, hpHidden: false));
+
+    [Fact]
+    public void HiddenHp_IsNeverCredited_EvenWhenTheSelfKillMarkMissed() =>
+        // The Giant after TriggerAboutToBlowState: HP 999,999,999 shown as an infinity sign. Its HP is a placeholder,
+        // so no loss from it is damage, whatever tag or mark it has.
+        Assert.False(SelfKill.Credit(HpTag.None, selfKillNow: false, hpHidden: true));
+
+    [Fact]
+    public void HiddenHp_BeatsATagAndDoom()
+    {
+        Assert.False(SelfKill.Credit(HpTag.Damage, selfKillNow: false, hpHidden: true));
+        Assert.False(SelfKill.Credit(HpTag.DoomKill, selfKillNow: false, hpHidden: true));
+    }
 
     [Fact]
     public void Mark_AppliesOnlyInItsOwnFrame()
