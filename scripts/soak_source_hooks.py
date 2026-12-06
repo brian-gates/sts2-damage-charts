@@ -80,7 +80,7 @@ def api_alive(timeout=5):
 
 
 def game_pids():
-    out = subprocess.run(["pgrep", "-f", "MacOS/Slay the Spire 2( |$)"], capture_output=True, text=True).stdout
+    out = subprocess.run(["pgrep", "-f", "Slay the Spire 2( --|$)"], capture_output=True, text=True).stdout
     return [int(p) for p in out.split()]
 
 
