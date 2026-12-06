@@ -222,7 +222,7 @@ def godmode(on):
     """Set the console's godmode, which keeps a fight from ending the run (a death on a fresh profile leaves
     a Timeline unlock that blocks the menu). It also makes your hits one-shot and shows a 999999999 HP
     readout, so it's only ever on in fights that aren't captured. `godmode` toggles; its reply says which."""
-    msg = str(console("godmode").get("msg", "")).lower()
+    msg = str(console("godmode").get("output", "")).lower()
     if ("deactivated" not in msg) != on:
         console("godmode")
 
