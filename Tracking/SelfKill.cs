@@ -4,7 +4,8 @@ namespace STS2_DamageCharts.Tracking;
 // DoT's tag), or Doom's pre-tag (DoomKillPrefix, which runs before DoomKill calls CreatureCmd.Kill).
 internal enum HpTag { None, Damage, DoomKill }
 
-// Pure (unit-tested): an enemy that kills itself on its own move is not damage dealt by a player.
+// Pure (unit-tested): an enemy that kills itself on its own move, or a minion dismissed when the last primary enemy
+// dies, is not damage dealt by a player.
 //
 // Some monsters end by killing themselves: the Waterfall Giant's TriggerAboutToBlowState sets its HP to 999,999,999
 // and its ExplodeMove later calls CreatureCmd.Kill on itself; a Gas Bomb's ExplodeMove does the same. That HP loss
@@ -24,6 +25,14 @@ internal static class SelfKill
 {
     public static bool IsSelfKill(bool performingOwnMove, bool byCard, bool playerSourceFresh, int hpBefore) =>
         performingOwnMove && !byCard && !playerSourceFresh && hpBefore > 0;
+
+    // A secondary enemy (a minion, e.g. a Parafright) dies automatically once no primary enemy is alive: the game's
+    // KillWithoutCheckingWinCondition calls CreatureCmd.Kill on the leftovers after the last primary dies. No player
+    // took that HP, so it is marked like a self-kill and not credited. Unlike IsSelfKill, neither a card nor a fresh
+    // player stamp vetoes the mark: the game passes the card that killed the last primary on to this Kill
+    // (Kill(teammates, cardSource)), and that card or power's stamp is usually still fresh in the same chain.
+    public static bool IsDismissal(bool secondaryEnemy, bool anyPrimaryAlive, int hpBefore) =>
+        secondaryEnemy && !anyPrimaryAlive && hpBefore > 0;
 
     // A self-kill mark applies only to the HP change in the frame it was made.
     public static bool MarkedNow(long? markFrame, long frame) => markFrame == frame;
