@@ -41,6 +41,11 @@ Status so far: 59/59 resolve and patch on v0.107.1; several combats ran without 
 The startup freezes seen during this testing were the Sentry bug below (they reproduced with
 `source_hooks: false` and with a different mod loaded alone), not these hooks. `source_hooks` still
 defaults to `false` until by-name labels are confirmed in game.
+**Update 2026-12-05: async resumes.** Each listed hook that is an async method also has its compiler
+state machine's `MoveNext` patched, stamping the hook's model again on every resume (and clearing a stamp the resume left unconsumed). Hooks that await
+before dealing damage (Thunder waits for the attack animation; Cacophony, Panache, Serpent Form, The Bomb
+and others too) otherwise hit after the entry stamp went stale and showed as Unknown. This roughly doubles
+the patched method count (still about a sixth of the old blanket patch); re-run the soak if hangs return.
 **Update 2026-10-30: on by default.** `scripts/soak_source_hooks.py` (17 launches, 50 staged fights,
 alternating the game's normal and fast speed, 45 of the hooked items granted through the dev console):
 0 freezes, 0 crashes, 0 `Bad IL range`, 0 mod errors, 0 game exceptions with the mod on the stack, and
