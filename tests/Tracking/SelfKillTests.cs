@@ -35,27 +35,24 @@ public class SelfKillTests
 
     [Fact]
     public void Minion_KilledAfterTheLastPrimaryDies_IsADismissal() =>
-        // The Obscura dies; the game's KillWithoutCheckingWinCondition kills its Parafright (12 HP left).
-        Assert.True(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: false, byCard: false, playerSourceFresh: false, hpBefore: 12));
+        // The Obscura dies to Thunder (its stamp still fresh); KillWithoutCheckingWinCondition kills its Parafright.
+        Assert.True(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: false, byCard: false, hpBefore: 12));
 
     [Fact]
     public void Minion_KilledWhileAPrimaryLives_IsNotADismissal() =>
-        Assert.False(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: true, byCard: false, playerSourceFresh: false, hpBefore: 12));
+        Assert.False(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: true, byCard: false, hpBefore: 12));
 
     [Fact]
     public void PrimaryEnemyKill_IsNotADismissal() =>
-        Assert.False(SelfKill.IsDismissal(secondaryEnemy: false, anyPrimaryAlive: false, byCard: false, playerSourceFresh: false, hpBefore: 20));
+        Assert.False(SelfKill.IsDismissal(secondaryEnemy: false, anyPrimaryAlive: false, byCard: false, hpBefore: 20));
 
     [Fact]
-    public void Minion_KilledByACardOrAFreshPlayerSource_IsNotADismissal()
-    {
-        Assert.False(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: false, byCard: true, playerSourceFresh: false, hpBefore: 12));
-        Assert.False(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: false, byCard: false, playerSourceFresh: true, hpBefore: 12));
-    }
+    public void Minion_KilledByACard_IsNotADismissal() =>
+        Assert.False(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: false, byCard: true, hpBefore: 12));
 
     [Fact]
     public void Minion_AlreadyAtZero_IsNotADismissal() =>
-        Assert.False(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: false, byCard: false, playerSourceFresh: false, hpBefore: 0));
+        Assert.False(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: false, byCard: false, hpBefore: 0));
 
     // ----- HP-loss time: credit or not -----
 
