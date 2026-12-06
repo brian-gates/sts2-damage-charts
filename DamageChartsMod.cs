@@ -506,7 +506,7 @@ public static class DamageChartsMod
             {
                 if (c == null || c.IsPlayer || c.IsPet) continue;
                 if (SelfKill.IsSelfKill(c.Monster?.IsPerformingMove == true, cardSource != null, playerSource, c.CurrentHp)
-                    || SelfKill.IsDismissal(c.IsSecondaryEnemy, AnyPrimaryAlive(c), cardSource != null, c.CurrentHp))
+                    || SelfKill.IsDismissal(c.IsSecondaryEnemy, AnyPrimaryAlive(c), c.CurrentHp))
                     _selfKills[c] = _frame;
             }
         }

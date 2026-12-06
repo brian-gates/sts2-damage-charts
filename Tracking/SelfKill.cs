@@ -28,11 +28,11 @@ internal static class SelfKill
 
     // A secondary enemy (a minion, e.g. a Parafright) dies automatically once no primary enemy is alive: the game's
     // KillWithoutCheckingWinCondition calls CreatureCmd.Kill on the leftovers after the last primary dies. No player
-    // took that HP, so it is marked like a self-kill and not credited. A player's power/relic stamp is usually still
-    // fresh here (it just killed the last primary in the same synchronous chain), so unlike IsSelfKill it doesn't
-    // veto the mark.
-    public static bool IsDismissal(bool secondaryEnemy, bool anyPrimaryAlive, bool byCard, int hpBefore) =>
-        secondaryEnemy && !anyPrimaryAlive && !byCard && hpBefore > 0;
+    // took that HP, so it is marked like a self-kill and not credited. Unlike IsSelfKill, neither a card nor a fresh
+    // player stamp vetoes the mark: the game passes the card that killed the last primary on to this Kill
+    // (Kill(teammates, cardSource)), and that card or power's stamp is usually still fresh in the same chain.
+    public static bool IsDismissal(bool secondaryEnemy, bool anyPrimaryAlive, int hpBefore) =>
+        secondaryEnemy && !anyPrimaryAlive && hpBefore > 0;
 
     // A self-kill mark applies only to the HP change in the frame it was made.
     public static bool MarkedNow(long? markFrame, long frame) => markFrame == frame;

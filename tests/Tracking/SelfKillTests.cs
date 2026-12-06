@@ -35,24 +35,25 @@ public class SelfKillTests
 
     [Fact]
     public void Minion_KilledAfterTheLastPrimaryDies_IsADismissal() =>
-        // The Obscura dies to Thunder (its stamp still fresh); KillWithoutCheckingWinCondition kills its Parafright.
-        Assert.True(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: false, byCard: false, hpBefore: 12));
+        // A Strike kills The Obscura; KillWithoutCheckingWinCondition kills its Parafright, passing the Strike along.
+        Assert.True(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: false, hpBefore: 12));
 
     [Fact]
     public void Minion_KilledWhileAPrimaryLives_IsNotADismissal() =>
-        Assert.False(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: true, byCard: false, hpBefore: 12));
+        Assert.False(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: true, hpBefore: 12));
 
     [Fact]
     public void PrimaryEnemyKill_IsNotADismissal() =>
-        Assert.False(SelfKill.IsDismissal(secondaryEnemy: false, anyPrimaryAlive: false, byCard: false, hpBefore: 20));
+        Assert.False(SelfKill.IsDismissal(secondaryEnemy: false, anyPrimaryAlive: false, hpBefore: 20));
 
     [Fact]
-    public void Minion_KilledByACard_IsNotADismissal() =>
-        Assert.False(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: false, byCard: true, hpBefore: 12));
+    public void Minion_DismissedWithTheLeadersKillingCard_IsStillADismissal() =>
+        // The game passes the card that killed the last primary on to the minions' Kill.
+        Assert.True(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: false, hpBefore: 12));
 
     [Fact]
     public void Minion_AlreadyAtZero_IsNotADismissal() =>
-        Assert.False(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: false, byCard: false, hpBefore: 0));
+        Assert.False(SelfKill.IsDismissal(secondaryEnemy: true, anyPrimaryAlive: false, hpBefore: 0));
 
     // ----- HP-loss time: credit or not -----
 
