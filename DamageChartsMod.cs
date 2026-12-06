@@ -469,6 +469,7 @@ public static class DamageChartsMod
     // (IReadOnlyCollection<Creature>, CardModel, bool), which the other three call, marks a kill of a monster whose
     // MonsterModel.IsPerformingMove is true (SelfKill.IsSelfKill). The Kill takes its HP synchronously, so the mark
     // holds for that frame only, and OnHpChanged doesn't credit that HP loss (SelfKill.Credit).
+    // The same mark covers minions the game dismisses when the last primary enemy dies (SelfKill.IsDismissal).
     private static readonly Dictionary<Creature, long> _selfKills = new();
     private static bool _selfKillLogged; // one log line per session confirming a self-kill was skipped
 
@@ -504,11 +505,25 @@ public static class DamageChartsMod
             foreach (var c in creatures)
             {
                 if (c == null || c.IsPlayer || c.IsPet) continue;
-                if (SelfKill.IsSelfKill(c.Monster?.IsPerformingMove == true, cardSource != null, playerSource, c.CurrentHp))
+                if (SelfKill.IsSelfKill(c.Monster?.IsPerformingMove == true, cardSource != null, playerSource, c.CurrentHp)
+                    || SelfKill.IsDismissal(c.IsSecondaryEnemy, AnyPrimaryAlive(c), cardSource != null, playerSource, c.CurrentHp))
                     _selfKills[c] = _frame;
             }
         }
         catch (Exception ex) { ErrorLog.NoteOnce($"self-kill: Kill args not readable ({ex.GetType().Name}): self-kills may be credited"); }
+    }
+
+    // Is a primary enemy still alive beside this one? Unknown (no combat state) counts as yes, so nothing is skipped.
+    private static bool AnyPrimaryAlive(Creature c)
+    {
+        try
+        {
+            var enemies = c.CombatState?.Enemies;
+            if (enemies == null) return true;
+            foreach (var e in enemies) if (e != null && e != c && e.IsAlive && e.IsPrimaryEnemy) return true;
+            return false;
+        }
+        catch { return true; }
     }
 
     private static void TryApplyPotionHook()
