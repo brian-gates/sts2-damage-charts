@@ -46,6 +46,10 @@ state machine's `MoveNext` patched, stamping the hook's model again on every res
 before dealing damage (Thunder waits for the attack animation; Cacophony, Panache, Serpent Form, The Bomb
 and others too) otherwise hit after the entry stamp went stale and showed as Unknown. This roughly doubles
 the patched method count (still about a sixth of the old blanket patch); re-run the soak if hangs return.
+Soak on 2026-12-05 (v0.114.0, 10 launches, 36 fights, normal and fast speed, 125 patched methods):
+0 freezes, 0 crashes, 0 mod errors, 0 game exceptions with the mod on the stack, no hit credited to a wrong
+name. 23 hooked items were named on their hits (19 before), The Bomb, Serpent Form, Explosive Ampoule and
+The Gambit among the new ones. Thunder was checked by hand on a Defect (not reachable from the Ironclad soak).
 **Update 2026-10-30: on by default.** `scripts/soak_source_hooks.py` (17 launches, 50 staged fights,
 alternating the game's normal and fast speed, 45 of the hooked items granted through the dev console):
 0 freezes, 0 crashes, 0 `Bad IL range`, 0 mod errors, 0 game exceptions with the mod on the stack, and
