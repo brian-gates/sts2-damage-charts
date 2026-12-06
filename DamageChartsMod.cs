@@ -767,6 +767,7 @@ public static class DamageChartsMod
         try
         {
             var prefix = new HarmonyMethod(typeof(DamageChartsMod).GetMethod(nameof(PowerSourcePrefix), BindingFlags.NonPublic | BindingFlags.Static));
+            var resumePrefix = new HarmonyMethod(typeof(DamageChartsMod).GetMethod(nameof(PowerSourceResumePrefix), BindingFlags.NonPublic | BindingFlags.Static));
             var doomPrefix = new HarmonyMethod(typeof(DamageChartsMod).GetMethod(nameof(DoomKillPrefix), BindingFlags.NonPublic | BindingFlags.Static));
             try { var dp = "res://images/atlases/power_atlas.sprites/doom_power.tres"; if (ResourceLoader.Exists(dp)) _doomIcon = dp; } catch { }
             var h = new Harmony("com.sts2damagecharts.powers");
@@ -792,6 +793,11 @@ public static class DamageChartsMod
                         found = true;
                         try { h.Patch(m, prefix: prefix); n++; }
                         catch { }
+                        // An async hook that awaits before its damage (Thunder waits for the attack animation)
+                        // deals it on a later resume, when the entry stamp is stale; restamp on every resume.
+                        var sm = m.GetCustomAttribute<System.Runtime.CompilerServices.AsyncStateMachineAttribute>()?.StateMachineType;
+                        var moveNext = sm != null ? AccessTools.DeclaredMethod(sm, "MoveNext") : null;
+                        if (moveNext != null) { try { h.Patch(moveNext, prefix: resumePrefix); n++; } catch { } }
                     }
                     if (!found) missing.Add(typeName + "." + name);
                 }
@@ -823,6 +829,20 @@ public static class DamageChartsMod
         if (entry.Length == 0) return null;
         string p = $"res://images/orbs/{entry}.png";
         try { return ResourceLoader.Exists(p) ? p : null; } catch { return null; }
+    }
+
+    // State machine of a patched async hook: stamp its model (the compiler's <>4__this) on each resume.
+    private static readonly Dictionary<Type, FieldInfo?> _stateMachineThis = new();
+    private static void PowerSourceResumePrefix(object __instance)
+    {
+        try
+        {
+            var t = __instance.GetType();
+            if (!_stateMachineThis.TryGetValue(t, out var f))
+                _stateMachineThis[t] = f = t.GetField("<>4__this", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (f?.GetValue(__instance) is { } model) PowerSourcePrefix(model);
+        }
+        catch { /* never disrupt damage resolution */ }
     }
 
     private static void PowerSourcePrefix(object __instance)
