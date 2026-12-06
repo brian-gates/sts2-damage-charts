@@ -385,12 +385,14 @@ internal sealed class DamageDetailView
 
     // True when NGlobalUi's overlay screens come before its top bar (so a summary placed just before the top
     // bar still draws over the rewards screen). Any other or unknown order keeps the old mount.
+    private static System.Reflection.PropertyInfo? _overlaysProp;
     private bool SummaryUnderTopBar()
     {
         try
         {
             if (!ResolveGameNodes()) return false;
-            if (_globalUi!.GetType().GetProperty("Overlays")?.GetValue(_globalUi) is not Node overlays) return false;
+            _overlaysProp ??= _globalUi!.GetType().GetProperty("Overlays");
+            if (_overlaysProp?.GetValue(_globalUi) is not Node overlays) return false;
             Node? ov = overlays, tb = _topBar;
             while (ov != null && ov.GetParent() != _globalUi) ov = ov.GetParent();
             while (tb != null && tb.GetParent() != _globalUi) tb = tb.GetParent();
