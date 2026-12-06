@@ -40,7 +40,7 @@ internal sealed class DamageDetailView
     private Node? _globalUi;
     private Node? _topBar;
     private bool _panelVisible;
-    private readonly Control _inputBlock;  // full-screen Stop-filter blocker (full takeover only)
+    private readonly Control _inputBlock;  // Stop-filter catcher: full screen (takeover) or the summary panel
     private readonly ColorRect _dim;      // full-screen dim backdrop (interactive mode only)
     private readonly Panel _bgShadow;     // native hover-tip drop shadow behind _bg (native summary only)
     private readonly Panel _bg;           // themed panel (summary mode)
@@ -266,6 +266,9 @@ internal sealed class DamageDetailView
         try
         {
             Vector2 m = _container.GetLocalMousePosition();
+            // Polled input bypasses the GUI, so skip it while a game control drawn over the summary (the top
+            // bar's potion popup) is under the mouse.
+            if (!_grabbing && CoveredByGameUi()) m = new Vector2(-1e6f, -1e6f);
             bool overClose = _closeRect.Size.X > 0f && _closeRect.HasPoint(m);
             _btnHovered = overClose;
             _btnPressed = overClose && leftDown;
@@ -296,6 +299,17 @@ internal sealed class DamageDetailView
         catch { }
     }
 
+    private bool CoveredByGameUi()
+    {
+        try
+        {
+            if (_inputBlock.GetParent() != _container) return false;
+            var hovered = _container.GetViewport()?.GuiGetHoveredControl();
+            return hovered != null && hovered != _container && !_container.IsAncestorOf(hovered);
+        }
+        catch { return false; }
+    }
+
     // _container can be freed by the game if it was reparented under NGlobalUi (or the mount's holder
     // beneath the hover tips) and the run ends, so validity requires the layer, holder and container.
     public bool IsValid() => _mount.IsValid && GodotObject.IsInstanceValid(_container);
@@ -307,7 +321,7 @@ internal sealed class DamageDetailView
         if (v && !_panelVisible) { _btnShow = 0f; _btnHover = 0f; _btnPress = 0f; _btnHovered = false; _btnPressed = false; _blurT = 0f; }
         _panelVisible = v;
         if (!IsValid()) return;
-        _layer.Visible = v;   // the summary/full input catcher lives directly on the layer
+        _layer.Visible = v;   // the input catcher lives on the layer (except the summary under the top bar)
         _mount.Visible = v;
         try { _container.Visible = v; } catch { }
     }
@@ -321,11 +335,14 @@ internal sealed class DamageDetailView
     // Mount _container beneath the game's TopBar (full mode) or in the overlay mount (summary / fallback),
     // which itself sits beneath the game's hover tips. Guarded so a missing/stale game node can never
     // disrupt rendering or combat.
+    // The summary goes beneath the top bar too when the game's overlay screens (rewards) draw below it, so
+    // the top bar's potion popup (Use / Throw / Discard) opens over the summary instead of under it.
     private void EnsurePlacement(bool full)
     {
         try
         {
-            if (full && ResolveGameNodes())
+            bool underTopBar = full ? ResolveGameNodes() : SummaryUnderTopBar();
+            if (underTopBar)
             {
                 if (_container.GetParent() != _globalUi)
                 {
@@ -338,9 +355,11 @@ internal sealed class DamageDetailView
                 if (ci >= 0 && ti >= 0 && ci + 1 != ti)
                     _globalUi.MoveChild(_container, ci < ti ? ti - 1 : ti);
                 _container.Visible = _panelVisible;
+                PlaceInputBlock(inContainer: !full);
                 return;
             }
 
+            PlaceInputBlock(inContainer: false);
             if (_container.GetParent() != _mount.Holder)
             {
                 _container.GetParent()?.RemoveChild(_container);
@@ -350,6 +369,34 @@ internal sealed class DamageDetailView
             _container.Visible = _panelVisible;
         }
         catch { /* leave placement as-is on any error */ }
+    }
+
+    // The input catcher normally lives on our CanvasLayer (above the game, top bar included). Under the top
+    // bar the summary's catcher moves into the container instead, so the top bar and its potion popup, drawn
+    // after it, also get the clicks over the summary.
+    private void PlaceInputBlock(bool inContainer)
+    {
+        Node want = inContainer ? _container : _layer;
+        if (_inputBlock.GetParent() == want) return;
+        _inputBlock.GetParent()?.RemoveChild(_inputBlock);
+        want.AddChild(_inputBlock);
+        if (inContainer) _container.MoveChild(_inputBlock, 0);
+    }
+
+    // True when NGlobalUi's overlay screens come before its top bar (so a summary placed just before the top
+    // bar still draws over the rewards screen). Any other or unknown order keeps the old mount.
+    private bool SummaryUnderTopBar()
+    {
+        try
+        {
+            if (!ResolveGameNodes()) return false;
+            if (_globalUi!.GetType().GetProperty("Overlays")?.GetValue(_globalUi) is not Node overlays) return false;
+            Node? ov = overlays, tb = _topBar;
+            while (ov != null && ov.GetParent() != _globalUi) ov = ov.GetParent();
+            while (tb != null && tb.GetParent() != _globalUi) tb = tb.GetParent();
+            return ov != null && tb != null && ov != tb && ov.GetIndex() < tb.GetIndex();
+        }
+        catch { return false; }
     }
 
     private bool ResolveGameNodes()
@@ -427,7 +474,11 @@ internal sealed class DamageDetailView
             // underneath eating it). Outside the summary panel stays click-through.
             _inputBlock.Visible = full || SummaryMode;
             if (full) { _inputBlock.SetPosition(Vector2.Zero); _inputBlock.SetSize(vp); }
-            else if (SummaryMode) { _inputBlock.SetPosition(_container.Position); _inputBlock.SetSize(new Vector2(_w, _h)); }
+            else if (SummaryMode)
+            {
+                _inputBlock.SetPosition(_inputBlock.GetParent() == _container ? Vector2.Zero : _container.Position);
+                _inputBlock.SetSize(new Vector2(_w, _h));
+            }
             _bg.Visible = !full;
             if (!full) { _bg.SetPosition(Vector2.Zero); _bg.SetSize(new Vector2(_w, _h)); }
             _bgShadow.Visible = false;
