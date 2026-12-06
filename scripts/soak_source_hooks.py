@@ -18,7 +18,6 @@ import collections
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
 import time
@@ -81,14 +80,27 @@ def api_alive(timeout=5):
 
 
 def game_pids():
-    out = subprocess.run(["pgrep", "-f", "Slay the Spire 2$"], capture_output=True, text=True).stdout
+    out = subprocess.run(["pgrep", "-f", "Slay the Spire 2( --|$)"], capture_output=True, text=True).stdout
     return [int(p) for p in out.split()]
 
 
+class GameStuck(Exception):
+    """The game didn't quit when asked; it is left running for a person to deal with (never force-killed)."""
+
+
 def kill_game():
-    for pid in game_pids():
-        os.kill(pid, signal.SIGKILL)
-    time.sleep(3)
+    """Quit the game the way a player would (Cmd+Q via AppleScript). Never signal it: SIGKILL, and SIGTERM too
+    (the CLR aborts while exiting), leave a crash report and a "quit unexpectedly" dialog. A game that doesn't
+    quit within a minute raises GameStuck."""
+    if not game_pids():
+        return
+    subprocess.run(["osascript", "-e", 'tell application "Slay the Spire 2" to quit'], capture_output=True)
+    for _ in range(60):
+        if not game_pids():
+            time.sleep(2)
+            return
+        time.sleep(1)
+    raise GameStuck(f"game still running a minute after being asked to quit (pids {game_pids()})")
 
 
 def set_fast_mode(mode):
@@ -107,7 +119,7 @@ def launch(log_path, fast_mode="normal"):
     kill_game()
     set_fast_mode(fast_mode)
     env = dict(os.environ, SteamAppId="2868840", SteamGameId="2868840")
-    subprocess.Popen(["./Slay the Spire 2"], cwd=GAME_BIN_DIR, env=env, stdout=open(log_path, "w"),
+    subprocess.Popen(["./Slay the Spire 2", "--audio-driver", "Dummy"], cwd=GAME_BIN_DIR, env=env, stdout=open(log_path, "w"),
                      stderr=subprocess.STDOUT, start_new_session=True)
     for _ in range(90):
         if api_alive(1):
@@ -320,6 +332,11 @@ def main():
                         entry["fights"].append({"batch": batch, **soak_fight(batch)})
                     if not game_pids():
                         entry["outcome"] = why_gone(log_path, started)
+        except GameStuck as ex:
+            entry["outcome"] = f"stuck: {ex}"
+            report["launches"].append(entry)
+            print(f"  {entry['outcome']}; stopping, the game is left running", flush=True)
+            break
         except Exception as ex:
             entry["outcome"] = suspect_freeze(args.out, n, log_path, started) if not api_alive(30) else f"script error: {ex}"
         entry.update(analyse(log_path))
@@ -339,7 +356,10 @@ def main():
         if failures_in_a_row >= 2:
             print("two launches in a row went wrong; stopping (see the launch logs)", flush=True)
             break
-    kill_game()
+    try:
+        kill_game()
+    except GameStuck as ex:
+        print(f"final quit failed: {ex}", flush=True)
 
     fired, named = collections.Counter(), collections.Counter()
     for e in report["launches"]:

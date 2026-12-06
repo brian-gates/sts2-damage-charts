@@ -187,12 +187,20 @@ def play_turn(s):
             return
 
 
+DEV_CONSOLE = "http://localhost:15526/api/v1/dev_console"
+
+
 def console(command):
-    """Run a dev-console command through STS2 MCP's `console` action (needs the console-action build)."""
-    res = act("console", command=command)
-    result = res.get("result") or {}
+    """Run a dev-console command through STS2 MCP's dev_console endpoint (POST {"command": ...})."""
+    req = urllib.request.Request(DEV_CONSOLE, data=json.dumps({"command": command}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            result = json.load(r)
+    except Exception as ex:
+        result = {"success": False, "output": str(ex)}
     if str(result.get("success")).lower() != "true":
-        print(f"  console '{command}': {result.get('msg') or res.get('error')}", file=sys.stderr)
+        print(f"  console '{command}': {result.get('output') or result.get('error')}", file=sys.stderr)
     return result
 
 
@@ -214,7 +222,7 @@ def godmode(on):
     """Set the console's godmode, which keeps a fight from ending the run (a death on a fresh profile leaves
     a Timeline unlock that blocks the menu). It also makes your hits one-shot and shows a 999999999 HP
     readout, so it's only ever on in fights that aren't captured. `godmode` toggles; its reply says which."""
-    msg = str(console("godmode").get("msg", "")).lower()
+    msg = str(console("godmode").get("output", "")).lower()
     if ("deactivated" not in msg) != on:
         console("godmode")
 
