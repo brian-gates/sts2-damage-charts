@@ -744,7 +744,8 @@ public static class DamageChartsMod
         ("Powers.OutbreakPower", new[] { "AfterPowerAmountChanged" }),
         ("Powers.PanachePower", new[] { "AfterCardPlayed" }),
         ("Powers.PaperCutsPower", new[] { "AfterDamageGiven" }),
-        ("Powers.PoisonPower", new[] { "AfterSideTurnStart" }),
+        // Trigger: Outbreak (a card since v0.111) calls PoisonPower.Trigger() directly on play, outside the turn-start tick.
+        ("Powers.PoisonPower", new[] { "AfterSideTurnStart", "Trigger" }),
         ("Powers.ReflectPower", new[] { "AfterDamageReceived" }),
         ("Powers.RollingBoulderPower", new[] { "AfterPlayerTurnStart", "DoDamage" }),
         ("Powers.SandpitPower", new[] { "AfterRemoved" }),
