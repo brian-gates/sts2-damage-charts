@@ -176,6 +176,8 @@ public class SelfHarmTextTests
     [InlineData("At the start of your turn, lose 1 HP and gain 7 Block.")]                       // Crimson Mantle
     [InlineData("At the start of your turn, lose 1 HP. Whenever you lose HP on your turn, deal 6 damage to ALL enemies.")] // Inferno
     [InlineData("[gold]At the start of your turn[/gold], lose 1 HP.")]
+    [InlineData("At the start of your next turn, lose 3 HP.")]
+    [InlineData("Gain 3 Block. At the start of your turn, you lose 1 HP.")]  // skipped clause in a later sentence
     public void RatesAndStartOfTurnTriggers_AreNotSelfHarm(string desc) =>
         Assert.False(SelfHarmText.TryMatch(desc, out _, out _, out _));
 
@@ -185,7 +187,20 @@ public class SelfHarmTextTests
     [InlineData("At the end of your turn, take 6 damage.", 6)]
     public void ALaterRealClause_StillCounts(string desc, int amount)
     {
-        Assert.True(SelfHarmText.TryMatch(desc, out int a, out _, out _));
+        Assert.True(SelfHarmText.TryMatch(desc, out int a, out bool blockable, out bool maxHp));
         Assert.Equal(amount, a);
+        Assert.False(maxHp);
+        Assert.Equal(desc.Contains("take 6"), blockable);
     }
+
+    [Fact]
+    public void AShareOfHp_IsStillACost()   // only "N% more/less" is a rate
+    {
+        Assert.True(SelfHarmText.TryMatch("Lose 10% of your HP.", out int a, out _, out _));
+        Assert.Equal(10, a);
+    }
+
+    [Fact]
+    public void PerCardInHand_UsesTheRealClause() =>
+        Assert.True(SelfHarmText.PerCardInHand("Take 50% more damage. Lose 1 HP for each card in your Hand."));
 }

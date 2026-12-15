@@ -72,9 +72,12 @@ internal static class SelfHarmText
     }
 
     private static readonly char[] SentenceEnds = { '.', '!', '?', '\n' };
-    private static readonly Regex PercentRx = new(@"\d+\s*%", RegexOptions.CultureInvariant);
-    // The sentence before the clause opens with a start-of-turn trigger ("At the start of your turn," / "each turn").
-    private static readonly Regex StartOfTurnRx = new(@"^\s*at\s+the\s+start\s+of\s+(?:your|each)\s+turn\b",
+    // A rate change ("50% more", "25% less"), not a share of HP: "Lose 10% of your HP" is still a cost.
+    private static readonly Regex PercentRx = new(@"\d+\s*%\s*(?:more|less|increased|reduced|fewer)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // The sentence before the clause opens with a start-of-turn trigger ("At the start of your turn," / "each turn" /
+    // "your next turn").
+    private static readonly Regex StartOfTurnRx = new(@"^\s*at\s+the\s+start\s+of\s+(?:your|each|the)\s+(?:next\s+)?turn\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // "max" (or "maximum") directly before the HP/health word of the self clause.
