@@ -25,24 +25,67 @@ internal static class SelfHarmText
 
     // True when the text has a self-harm clause; amount is the number in that clause (0 when it has none,
     // e.g. "lose HP equal to ..."; callers then fall back to the card's fields).
-    public static bool TryMatch(string? desc, out int amount) => TryMatch(desc, out amount, out _);
-
     // blockable: "take N damage" is ordinary damage that Block absorbs; "lose N HP/health" bypasses Block.
-    public static bool TryMatch(string? desc, out int amount, out bool blockable)
+    // maxHp: the clause costs Max HP ("Lose 2 Max HP."), not HP. Losing Max HP only costs HP that is above the new
+    // maximum (see MaxHpCost), so callers must not count `amount` as HP lost.
+    public static bool TryMatch(string? desc, out int amount, out bool blockable, out bool maxHp)
     {
         amount = 0;
         blockable = false;
+        maxHp = false;
         if (string.IsNullOrEmpty(desc)) return false;
-        var m = Rx.Match(desc);
-        if (!m.Success) return false;
-        var n = NumRx.Match(m.Groups["n"].Value);
+        var m = SelfClause(desc);
+        if (m == null) return false;
+        string clause = m.Groups["n"].Value;
+        var n = NumRx.Match(clause);
         if (n.Success && int.TryParse(n.Value, out int v)) amount = v;
-        blockable = m.Groups["v"].Value.Equals("take", System.StringComparison.OrdinalIgnoreCase)
+        maxHp = MaxRx.IsMatch(TagRx.Replace(clause, ""));   // "[gold]Max[/gold] HP" too
+        blockable = !maxHp
+            && m.Groups["v"].Value.Equals("take", System.StringComparison.OrdinalIgnoreCase)
             && m.Groups["u"].Value.Equals("damage", System.StringComparison.OrdinalIgnoreCase);
         return true;
     }
 
-    public static bool IsSelfHarm(string? desc) => TryMatch(desc, out _);
+    // The first take/lose clause that really costs the player HP when it resolves. Two wordings match Rx but don't:
+    //   - a rate, not an amount: Tank's "Take 50% more damage from enemies." (a number followed by %);
+    //   - a start-of-turn trigger: Crimson Mantle's and Inferno's "At the start of your turn, lose 1 HP ...". Playing
+    //     the Power costs nothing this turn, and the forecast covers this turn.
+    // A later clause in the same text still counts ("Take 50% more damage. Lose 2 HP." costs 2).
+    private static Match? SelfClause(string text)
+    {
+        for (var m = Rx.Match(text); m.Success; m = m.NextMatch())
+        {
+            if (PercentRx.IsMatch(m.Groups["n"].Value)) continue;
+            if (StartOfTurnRx.IsMatch(TagRx.Replace(SentenceBefore(text, m.Index), ""))) continue;
+            return m;
+        }
+        return null;
+    }
+
+    // The text of the clause's sentence before the clause. A match starts at its delimiter: when that ends a sentence,
+    // the clause opens a new one and nothing precedes it.
+    private static string SentenceBefore(string text, int index)
+    {
+        if (index >= text.Length || System.Array.IndexOf(SentenceEnds, text[index]) >= 0) return "";
+        int start = index == 0 ? 0 : text.LastIndexOfAny(SentenceEnds, index - 1) + 1;
+        return text.Substring(start, index - start);
+    }
+
+    private static readonly char[] SentenceEnds = { '.', '!', '?', '\n' };
+    // A rate change ("50% more", "25% less"), not a share of HP: "Lose 10% of your HP" is still a cost.
+    private static readonly Regex PercentRx = new(@"\d+\s*%\s*(?:more|less|increased|reduced|fewer)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // The sentence before the clause opens with a start-of-turn trigger ("At the start of your turn," / "each turn" /
+    // "your next turn").
+    private static readonly Regex StartOfTurnRx = new(@"^\s*at\s+the\s+start\s+of\s+(?:your|each|the)\s+(?:next\s+)?turn\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    // "max" (or "maximum") directly before the HP/health word of the self clause.
+    private static readonly Regex MaxRx = new(@"\bmax(?:imum)?\.?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    // The HP that losing `lost` Max HP costs at `hp` / `maxHp`: CreatureCmd.LoseMaxHp deals unblockable damage only
+    // for the HP above the new maximum (hp - (maxHp - lost)), then sets the maximum. Below that, nothing.
+    public static int MaxHpCost(int hp, int maxHp, int lost) => System.Math.Max(0, hp - (maxHp - System.Math.Max(lost, 0)));
 
     private static readonly Regex TagRx = new(@"\[/?[a-z][^\]]*\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     // Directly after the self clause ("lose 1 HP" / "lose HP"): the count is per card in hand.
@@ -57,8 +100,8 @@ internal static class SelfHarmText
     {
         if (string.IsNullOrEmpty(desc)) return false;
         string plain = TagRx.Replace(desc, "");
-        var m = Rx.Match(plain);
-        return m.Success && PerCardRx.IsMatch(plain, m.Index + m.Length);
+        var m = SelfClause(plain);
+        return m != null && PerCardRx.IsMatch(plain, m.Index + m.Length);
     }
 
     // The HP a per-card clause costs with `handSize` cards in hand; a clause without a number is 1 per card.
