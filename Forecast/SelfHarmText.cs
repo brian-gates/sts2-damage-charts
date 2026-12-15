@@ -28,19 +28,35 @@ internal static class SelfHarmText
     public static bool TryMatch(string? desc, out int amount) => TryMatch(desc, out amount, out _);
 
     // blockable: "take N damage" is ordinary damage that Block absorbs; "lose N HP/health" bypasses Block.
-    public static bool TryMatch(string? desc, out int amount, out bool blockable)
+    public static bool TryMatch(string? desc, out int amount, out bool blockable) =>
+        TryMatch(desc, out amount, out blockable, out _);
+
+    // maxHp: the clause costs Max HP ("Lose 2 Max HP."), not HP. Losing Max HP only costs HP that is above the new
+    // maximum (see MaxHpCost), so callers must not count `amount` as HP lost.
+    public static bool TryMatch(string? desc, out int amount, out bool blockable, out bool maxHp)
     {
         amount = 0;
         blockable = false;
+        maxHp = false;
         if (string.IsNullOrEmpty(desc)) return false;
         var m = Rx.Match(desc);
         if (!m.Success) return false;
-        var n = NumRx.Match(m.Groups["n"].Value);
+        string clause = m.Groups["n"].Value;
+        var n = NumRx.Match(clause);
         if (n.Success && int.TryParse(n.Value, out int v)) amount = v;
-        blockable = m.Groups["v"].Value.Equals("take", System.StringComparison.OrdinalIgnoreCase)
+        maxHp = MaxRx.IsMatch(clause);
+        blockable = !maxHp
+            && m.Groups["v"].Value.Equals("take", System.StringComparison.OrdinalIgnoreCase)
             && m.Groups["u"].Value.Equals("damage", System.StringComparison.OrdinalIgnoreCase);
         return true;
     }
+
+    // "max" (or "maximum") directly before the HP/health word of the self clause.
+    private static readonly Regex MaxRx = new(@"\bmax(?:imum)?\.?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    // The HP that losing `lost` Max HP costs at `hp` / `maxHp`: CreatureCmd.LoseMaxHp deals unblockable damage only
+    // for the HP above the new maximum (hp - (maxHp - lost)), then sets the maximum. Below that, nothing.
+    public static int MaxHpCost(int hp, int maxHp, int lost) => System.Math.Max(0, hp - (maxHp - System.Math.Max(lost, 0)));
 
     public static bool IsSelfHarm(string? desc) => TryMatch(desc, out _);
 

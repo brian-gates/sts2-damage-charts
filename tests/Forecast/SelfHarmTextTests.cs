@@ -134,4 +134,30 @@ public class SelfHarmTextTests
     [InlineData(false, 4, 0, 4)]    // text without a number: Amount
     public void PowerDamage_KeywordAmountBeatsText(bool keyword, int amount, int textBase, int expected) =>
         Assert.Equal(expected, SelfHarmText.PowerDamage(keyword, amount, textBase));
+
+    [Theory]
+    [InlineData("Gain 2 Energy. Draw 2 cards. Lose 2 Max HP.", 2)] // Brightest Flame
+    [InlineData("Lose 3 Maximum HP. Gain 1 Strength.", 3)]
+    public void MaxHpLoss_IsFlaggedAndUnblockable(string desc, int amount)
+    {
+        Assert.True(SelfHarmText.TryMatch(desc, out int a, out bool blockable, out bool maxHp));
+        Assert.Equal(amount, a);
+        Assert.True(maxHp);
+        Assert.False(blockable);
+    }
+
+    [Fact]
+    public void PlainHpLoss_IsNotMaxHp()
+    {
+        Assert.True(SelfHarmText.TryMatch("Lose 2 HP.", out _, out _, out bool maxHp));
+        Assert.False(maxHp);
+    }
+
+    [Theory]
+    [InlineData(76, 85, 2, 0)] // the reported case: 76/85 loses 2 Max HP -> 76/83, no HP lost
+    [InlineData(85, 85, 2, 2)] // full HP: 85/85 -> 83/83
+    [InlineData(84, 85, 2, 1)]
+    [InlineData(83, 85, 2, 0)]
+    public void MaxHpCost_IsOnlyTheHpAboveTheNewMaximum(int hp, int max, int lost, int cost) =>
+        Assert.Equal(cost, SelfHarmText.MaxHpCost(hp, max, lost));
 }

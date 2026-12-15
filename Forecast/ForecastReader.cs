@@ -49,7 +49,7 @@ internal static class ForecastReader
                 if (Debug && !_dumped) { _dumped = true; DumpDiagnostics(cs, players, localSlot, me); }
                 ReadDots(me, items);
                 long ps = Perf.Start();
-                ReadSelfDamageCards(cs, players, localSlot, items);
+                ReadSelfDamageCards(cs, players, localSlot, items, hp, maxHp);
                 Perf.Stop("fc.selfcards", ps);
             }
         }
@@ -761,7 +761,7 @@ internal static class ForecastReader
                 // Powers whose text tells the player to take damage / lose HP at end of turn (e.g.
                 // Disintegration: "At the end of your turn, take 6 damage.") count too, whatever their name.
                 string desc = TextHelper.SafeGetText(() => GetProp(p, "Description")) ?? "";
-                bool byText = SelfHarmText.TryMatch(desc, out int textAmount, out bool blockable)
+                bool byText = SelfHarmText.TryMatch(desc, out int textAmount, out bool blockable, out bool losesMaxHp)
                               && Contains(desc, "end of your turn");
                 if (!keyword && !byText) continue;
                 int amount = GetInt(p, "Amount", "Stacks", "Count", "Value");
@@ -774,6 +774,9 @@ internal static class ForecastReader
                     if (_varsLogged.Add(tn))
                         Godot.GD.Print($"[STS2 Damage] forecast {tn}: amount {stacks}, text {textAmount}, values [{string.Join(", ", vars.ConvertAll(x => $"{x.Shown}/{x.Base}"))}] -> {amount}");
                 }
+                // A power that costs Max HP at end of turn costs HP only above the new maximum, as cards do.
+                if (byText && losesMaxHp)
+                    amount = SelfHarmText.MaxHpCost(GetInt(me, "CurrentHp", "Hp", "Health"), GetInt(me, "MaxHp", "MaxHealth"), amount);
                 if (amount <= 0) continue;
                 string label = TextHelper.SafeGetText(() => GetProp(p, "Title")) ?? Prettify(tn);
                 // Keyword DoTs: Poison is Unblockable; Constrict and Magic Bomb deal Unpowered damage, which block
@@ -793,7 +796,7 @@ internal static class ForecastReader
     //   • Infection-style cards that bite at end of turn while held → GUARANTEED loss (counts toward min).
     //   • Cards that only cost HP when played → CONDITIONAL (widens the max only).
     // Amount comes from the self clause of the resolved description, falling back to the card's fields.
-    private static void ReadSelfDamageCards(CombatState cs, IReadOnlyList<Player> players, int localSlot, List<ForecastItem> items)
+    private static void ReadSelfDamageCards(CombatState cs, IReadOnlyList<Player> players, int localSlot, List<ForecastItem> items, int hp, int maxHp)
     {
         try
         {
@@ -821,7 +824,7 @@ internal static class ForecastReader
                 // Self-harm cards tell the player to "take N damage" / "lose N HP" (SelfHarmText: only when the
                 // player is the subject, not "they take 9 damage"). The subject is fixed by the card's kind; only
                 // the number varies (upgrades, modifiers), so the per-type verdict stays valid.
-                bool selfHarm = SelfHarmText.TryMatch(desc, out int amount, out bool blockable);
+                bool selfHarm = SelfHarmText.TryMatch(desc, out int amount, out bool blockable, out bool losesMaxHp);
                 if (desc.Length > 0) _selfHarmByType[type] = selfHarm;   // an unresolved text isn't a verdict
                 if (!selfHarm) continue;
 
@@ -831,7 +834,9 @@ internal static class ForecastReader
                 // Regret: "lose 1 HP for each card in your Hand" costs 1 per card held at end of turn (itself
                 // included). The forecast uses the hand as it is now, so it drops as cards are played.
                 if (SelfHarmText.PerCardInHand(desc)) amount = SelfHarmText.PerCardAmount(amount, handSize);
-                else if (amount <= 0) amount = GetNum(card, "CalculatedDamage", "HpLoss", "Damage", "BaseDamage");
+                else if (amount <= 0 && !losesMaxHp) amount = GetNum(card, "CalculatedDamage", "HpLoss", "Damage", "BaseDamage");
+                // "Lose 2 Max HP." (Brightest Flame) costs HP only when HP is within that much of the maximum.
+                if (losesMaxHp) amount = SelfHarmText.MaxHpCost(hp, maxHp, amount);
                 if (amount <= 0) continue;
 
                 string label = TextHelper.SafeGetText(() => GetProp(card, "Title")) ?? tn;
