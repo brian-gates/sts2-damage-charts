@@ -25,12 +25,7 @@ internal static class SelfHarmText
 
     // True when the text has a self-harm clause; amount is the number in that clause (0 when it has none,
     // e.g. "lose HP equal to ..."; callers then fall back to the card's fields).
-    public static bool TryMatch(string? desc, out int amount) => TryMatch(desc, out amount, out _);
-
     // blockable: "take N damage" is ordinary damage that Block absorbs; "lose N HP/health" bypasses Block.
-    public static bool TryMatch(string? desc, out int amount, out bool blockable) =>
-        TryMatch(desc, out amount, out blockable, out _);
-
     // maxHp: the clause costs Max HP ("Lose 2 Max HP."), not HP. Losing Max HP only costs HP that is above the new
     // maximum (see MaxHpCost), so callers must not count `amount` as HP lost.
     public static bool TryMatch(string? desc, out int amount, out bool blockable, out bool maxHp)
@@ -44,7 +39,7 @@ internal static class SelfHarmText
         string clause = m.Groups["n"].Value;
         var n = NumRx.Match(clause);
         if (n.Success && int.TryParse(n.Value, out int v)) amount = v;
-        maxHp = MaxRx.IsMatch(clause);
+        maxHp = MaxRx.IsMatch(TagRx.Replace(clause, ""));   // "[gold]Max[/gold] HP" too
         blockable = !maxHp
             && m.Groups["v"].Value.Equals("take", System.StringComparison.OrdinalIgnoreCase)
             && m.Groups["u"].Value.Equals("damage", System.StringComparison.OrdinalIgnoreCase);
@@ -57,8 +52,6 @@ internal static class SelfHarmText
     // The HP that losing `lost` Max HP costs at `hp` / `maxHp`: CreatureCmd.LoseMaxHp deals unblockable damage only
     // for the HP above the new maximum (hp - (maxHp - lost)), then sets the maximum. Below that, nothing.
     public static int MaxHpCost(int hp, int maxHp, int lost) => System.Math.Max(0, hp - (maxHp - System.Math.Max(lost, 0)));
-
-    public static bool IsSelfHarm(string? desc) => TryMatch(desc, out _);
 
     private static readonly Regex TagRx = new(@"\[/?[a-z][^\]]*\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     // Directly after the self clause ("lose 1 HP" / "lose HP"): the count is per card in hand.

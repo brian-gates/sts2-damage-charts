@@ -47,7 +47,7 @@ internal static class ForecastReader
                 endTurnHeal = ReadPowerAmount(me, "RegenPower");
                 revive = ReadRevive(mePlayer!);
                 if (Debug && !_dumped) { _dumped = true; DumpDiagnostics(cs, players, localSlot, me); }
-                ReadDots(me, items);
+                ReadDots(me, items, hp, maxHp);
                 long ps = Perf.Start();
                 ReadSelfDamageCards(cs, players, localSlot, items, hp, maxHp);
                 Perf.Stop("fc.selfcards", ps);
@@ -744,7 +744,7 @@ internal static class ForecastReader
     // Player powers that tick HP loss this turn regardless of action. Damage magnitude is the power's
     // stack/amount for stacking DoTs (Bleed/Poison); best-effort for others. Keyword DoTs bypass block; powers
     // found by their text ("take N damage") are blocked by the player's block but never by Osty.
-    private static void ReadDots(Creature me, List<ForecastItem> items)
+    private static void ReadDots(Creature me, List<ForecastItem> items, int hp, int maxHp)
     {
         try
         {
@@ -776,7 +776,7 @@ internal static class ForecastReader
                 }
                 // A power that costs Max HP at end of turn costs HP only above the new maximum, as cards do.
                 if (byText && losesMaxHp)
-                    amount = SelfHarmText.MaxHpCost(GetInt(me, "CurrentHp", "Hp", "Health"), GetInt(me, "MaxHp", "MaxHealth"), amount);
+                    amount = SelfHarmText.MaxHpCost(hp, maxHp, textAmount);
                 if (amount <= 0) continue;
                 string label = TextHelper.SafeGetText(() => GetProp(p, "Title")) ?? Prettify(tn);
                 // Keyword DoTs: Poison is Unblockable; Constrict and Magic Bomb deal Unpowered damage, which block

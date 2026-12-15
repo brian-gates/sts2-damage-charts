@@ -13,7 +13,7 @@ public class SelfHarmTextTests
     [InlineData("Deal 12 damage to ALL enemies. Lose 2 HP.", 2)]
     public void PlayerIsSubject_IsSelfHarm_WithAmountFromSelfClause(string desc, int amount)
     {
-        Assert.True(SelfHarmText.TryMatch(desc, out int n));
+        Assert.True(SelfHarmText.TryMatch(desc, out int n, out _, out _));
         Assert.Equal(amount, n);
     }
 
@@ -30,20 +30,20 @@ public class SelfHarmTextTests
     [InlineData("")]
     public void SomeoneElseOrConditionOnly_IsNotSelfHarm(string desc)
     {
-        Assert.False(SelfHarmText.IsSelfHarm(desc));
+        Assert.False(SelfHarmText.TryMatch(desc, out _, out _, out _));
     }
 
     [Fact]
     public void SelfClauseWithoutNumber_MatchesWithZeroAmount()
     {
-        Assert.True(SelfHarmText.TryMatch("Lose HP equal to the number of cards in your hand.", out int n));
+        Assert.True(SelfHarmText.TryMatch("Lose HP equal to the number of cards in your hand.", out int n, out _, out _));
         Assert.Equal(0, n);
     }
 
     [Fact]
     public void AmountComesFromSelfClause_NotAnEarlierEnemyClause()
     {
-        Assert.True(SelfHarmText.TryMatch("Enemies take 9 damage. Lose 2 HP.", out int n));
+        Assert.True(SelfHarmText.TryMatch("Enemies take 9 damage. Lose 2 HP.", out int n, out _, out _));
         Assert.Equal(2, n);
     }
 
@@ -54,7 +54,7 @@ public class SelfHarmTextTests
     [InlineData("At the end of your turn, if this is in your hand, lose 2 HP.", 2, false)]
     public void Blockable_TakeDamageYes_LoseHpNo(string desc, int amount, bool blockable)
     {
-        Assert.True(SelfHarmText.TryMatch(desc, out int a, out bool b));
+        Assert.True(SelfHarmText.TryMatch(desc, out int a, out bool b, out _));
         Assert.Equal(amount, a);
         Assert.Equal(blockable, b);
     }
@@ -62,7 +62,7 @@ public class SelfHarmTextTests
     [Fact]
     public void Disintegration_IsBlockableSelfDamage()
     {
-        Assert.True(SelfHarmText.TryMatch("At the end of your turn, take 6 damage.", out int a, out bool b));
+        Assert.True(SelfHarmText.TryMatch("At the end of your turn, take 6 damage.", out int a, out bool b, out _));
         Assert.Equal(6, a);
         Assert.True(b);
     }
@@ -138,12 +138,21 @@ public class SelfHarmTextTests
     [Theory]
     [InlineData("Gain 2 Energy. Draw 2 cards. Lose 2 Max HP.", 2)] // Brightest Flame
     [InlineData("Lose 3 Maximum HP. Gain 1 Strength.", 3)]
+    [InlineData("Lose 2 [gold]Max[/gold] HP.", 2)]          // a tag between Max and HP
+    [InlineData("Lose 2 [gold]Max HP[/gold].", 2)]
     public void MaxHpLoss_IsFlaggedAndUnblockable(string desc, int amount)
     {
         Assert.True(SelfHarmText.TryMatch(desc, out int a, out bool blockable, out bool maxHp));
         Assert.Equal(amount, a);
         Assert.True(maxHp);
         Assert.False(blockable);
+    }
+
+    [Fact]
+    public void GainingMaxHpOrATriggerOnLosingIt_IsNotSelfHarm()
+    {
+        Assert.False(SelfHarmText.TryMatch("Gain 2 Max HP.", out _, out _, out _));
+        Assert.False(SelfHarmText.TryMatch("Whenever you lose Max HP, gain 1 Strength.", out _, out _, out _));
     }
 
     [Fact]
@@ -158,6 +167,7 @@ public class SelfHarmTextTests
     [InlineData(85, 85, 2, 2)] // full HP: 85/85 -> 83/83
     [InlineData(84, 85, 2, 1)]
     [InlineData(83, 85, 2, 0)]
+    [InlineData(85, 85, 0, 0)]
     public void MaxHpCost_IsOnlyTheHpAboveTheNewMaximum(int hp, int max, int lost, int cost) =>
         Assert.Equal(cost, SelfHarmText.MaxHpCost(hp, max, lost));
 }
