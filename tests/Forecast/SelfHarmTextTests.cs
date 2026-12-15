@@ -170,4 +170,22 @@ public class SelfHarmTextTests
     [InlineData(85, 85, 0, 0)]
     public void MaxHpCost_IsOnlyTheHpAboveTheNewMaximum(int hp, int max, int lost, int cost) =>
         Assert.Equal(cost, SelfHarmText.MaxHpCost(hp, max, lost));
+
+    [Theory]
+    [InlineData("Take 50% more damage from enemies. Allies take X% less damage from enemies.")] // Tank
+    [InlineData("At the start of your turn, lose 1 HP and gain 7 Block.")]                       // Crimson Mantle
+    [InlineData("At the start of your turn, lose 1 HP. Whenever you lose HP on your turn, deal 6 damage to ALL enemies.")] // Inferno
+    [InlineData("[gold]At the start of your turn[/gold], lose 1 HP.")]
+    public void RatesAndStartOfTurnTriggers_AreNotSelfHarm(string desc) =>
+        Assert.False(SelfHarmText.TryMatch(desc, out _, out _, out _));
+
+    [Theory]
+    [InlineData("Take 50% more damage from enemies. Lose 2 HP.", 2)]
+    [InlineData("At the start of your turn, gain 3 Block. Lose 4 HP.", 4)]
+    [InlineData("At the end of your turn, take 6 damage.", 6)]
+    public void ALaterRealClause_StillCounts(string desc, int amount)
+    {
+        Assert.True(SelfHarmText.TryMatch(desc, out int a, out _, out _));
+        Assert.Equal(amount, a);
+    }
 }

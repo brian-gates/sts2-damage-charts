@@ -34,8 +34,8 @@ internal static class SelfHarmText
         blockable = false;
         maxHp = false;
         if (string.IsNullOrEmpty(desc)) return false;
-        var m = Rx.Match(desc);
-        if (!m.Success) return false;
+        var m = SelfClause(desc);
+        if (m == null) return false;
         string clause = m.Groups["n"].Value;
         var n = NumRx.Match(clause);
         if (n.Success && int.TryParse(n.Value, out int v)) amount = v;
@@ -45,6 +45,37 @@ internal static class SelfHarmText
             && m.Groups["u"].Value.Equals("damage", System.StringComparison.OrdinalIgnoreCase);
         return true;
     }
+
+    // The first take/lose clause that really costs the player HP when it resolves. Two wordings match Rx but don't:
+    //   - a rate, not an amount: Tank's "Take 50% more damage from enemies." (a number followed by %);
+    //   - a start-of-turn trigger: Crimson Mantle's and Inferno's "At the start of your turn, lose 1 HP ...". Playing
+    //     the Power costs nothing this turn, and the forecast covers this turn.
+    // A later clause in the same text still counts ("Take 50% more damage. Lose 2 HP." costs 2).
+    private static Match? SelfClause(string text)
+    {
+        for (var m = Rx.Match(text); m.Success; m = m.NextMatch())
+        {
+            if (PercentRx.IsMatch(m.Groups["n"].Value)) continue;
+            if (StartOfTurnRx.IsMatch(TagRx.Replace(SentenceBefore(text, m.Index), ""))) continue;
+            return m;
+        }
+        return null;
+    }
+
+    // The text of the clause's sentence before the clause. A match starts at its delimiter: when that ends a sentence,
+    // the clause opens a new one and nothing precedes it.
+    private static string SentenceBefore(string text, int index)
+    {
+        if (index >= text.Length || System.Array.IndexOf(SentenceEnds, text[index]) >= 0) return "";
+        int start = index == 0 ? 0 : text.LastIndexOfAny(SentenceEnds, index - 1) + 1;
+        return text.Substring(start, index - start);
+    }
+
+    private static readonly char[] SentenceEnds = { '.', '!', '?', '\n' };
+    private static readonly Regex PercentRx = new(@"\d+\s*%", RegexOptions.CultureInvariant);
+    // The sentence before the clause opens with a start-of-turn trigger ("At the start of your turn," / "each turn").
+    private static readonly Regex StartOfTurnRx = new(@"^\s*at\s+the\s+start\s+of\s+(?:your|each)\s+turn\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // "max" (or "maximum") directly before the HP/health word of the self clause.
     private static readonly Regex MaxRx = new(@"\bmax(?:imum)?\.?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -66,8 +97,8 @@ internal static class SelfHarmText
     {
         if (string.IsNullOrEmpty(desc)) return false;
         string plain = TagRx.Replace(desc, "");
-        var m = Rx.Match(plain);
-        return m.Success && PerCardRx.IsMatch(plain, m.Index + m.Length);
+        var m = SelfClause(plain);
+        return m != null && PerCardRx.IsMatch(plain, m.Index + m.Length);
     }
 
     // The HP a per-card clause costs with `handSize` cards in hand; a clause without a number is 1 per card.
