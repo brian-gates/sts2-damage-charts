@@ -668,8 +668,6 @@ internal static class ForecastReader
 
     // A power's or card's text values (DynamicVars) as (shown, base) pairs, for SelfHarmText.BaseAmount. The set is
     // enumerable as DynamicVars or as name/var pairs, depending on the game version; empty if it can't be read.
-    // Power types whose text values were logged once, to confirm in game that DynamicVars can be read.
-    private static readonly HashSet<string> _varsLogged = new();
 
     private static List<(decimal Shown, decimal Base)> VarValues(object model)
     {
@@ -737,13 +735,10 @@ internal static class ForecastReader
     }
 
     // Whether a keyword DoT's damage is absorbed by block (ConstrictPower, MagicBombPower: ValueProp.Unpowered).
-    internal static bool KeywordDotBlockable(string typeName) => typeName is "ConstrictPower" or "MagicBombPower";
-
-    private static readonly string[] DotKeywords = { "Bleed", "Burn", "Poison", "Regret", "Bomb", "Constrict" };
-
-    // Player powers that tick HP loss this turn regardless of action. Damage magnitude is the power's
-    // stack/amount for stacking DoTs (Bleed/Poison); best-effort for others. Keyword DoTs bypass block; powers
-    // found by their text ("take N damage") are blocked by the player's block but never by Osty.
+    // Player powers that cost the player HP on their own this turn (or at the start of the next, before they act).
+    // Known ones come from SelfDamagePowers, which mirrors the game's code: amount from the power's stacks or damage
+    // value, block from the damage's ValueProp. Any other power whose text says it costs HP at the end of the turn
+    // is still counted by its text, and logged once so it can be added to the table.
     private static void ReadDots(Creature me, List<ForecastItem> items, int hp, int maxHp)
     {
         try
@@ -753,43 +748,50 @@ internal static class ForecastReader
             {
                 if (p == null) continue;
                 string tn = p.GetType().Name;
-                string id = GetString(p, "Id", "PowerId") ?? tn;
-                // A name match on a buff isn't damage to the player: The Bomb is the player's own countdown (its
-                // Amount is turns left) that hits the enemies. A buff whose text says it costs HP still counts below.
-                bool isBuff = GetProp(p, "Type")?.ToString() == "Buff";
-                bool keyword = !isBuff && (MatchesAny(tn, DotKeywords) || MatchesAny(id, DotKeywords));
-                // Powers whose text tells the player to take damage / lose HP at end of turn (e.g.
-                // Disintegration: "At the end of your turn, take 6 damage.") count too, whatever their name.
-                string desc = TextHelper.SafeGetText(() => GetProp(p, "Description")) ?? "";
-                bool byText = SelfHarmText.TryMatch(desc, out int textAmount, out bool blockable, out bool losesMaxHp)
-                              && Contains(desc, "end of your turn");
-                if (!keyword && !byText) continue;
-                int amount = GetInt(p, "Amount", "Stacks", "Count", "Value");
-                if (byText && textAmount > 0)
-                {
-                    var vars = VarValues(p);
-                    int textBase = SelfHarmText.BaseAmount(textAmount, vars);
-                    int stacks = amount;
-                    amount = SelfHarmText.PowerDamage(keyword, stacks, textBase);
-                    if (_varsLogged.Add(tn))
-                        Godot.GD.Print($"[STS2 Damage] forecast {tn}: amount {stacks}, text {textAmount}, values [{string.Join(", ", vars.ConvertAll(x => $"{x.Shown}/{x.Base}"))}] -> {amount}");
-                }
-                // A power that costs Max HP at end of turn costs HP only above the new maximum, as cards do.
-                if (byText && losesMaxHp)
-                    amount = SelfHarmText.MaxHpCost(hp, maxHp, textAmount);
-                if (amount <= 0) continue;
                 string label = TextHelper.SafeGetText(() => GetProp(p, "Title")) ?? Prettify(tn);
-                // Keyword DoTs: Poison is Unblockable; Constrict and Magic Bomb deal Unpowered damage, which block
-                // absorbs. Text-detected ones follow their wording.
-                // Poison ticks at the start of the player's next turn (PoisonPower.AfterSideTurnStart), after the
-                // enemy turn; the others at the end of this one.
-                bool poison = tn == "PoisonPower";
-                bool blocks = keyword ? KeywordDotBlockable(tn) : blockable;
-                items.Add(new ForecastItem(label, ForecastKind.Dot, 1, amount, blockable: blocks, conditional: false,
-                    nextTurnStart: poison));
+                int stacks = GetInt(p, "Amount", "Stacks", "Count", "Value");
+                if (SelfDamagePowers.TryGet(tn, out var known))
+                {
+                    decimal? varBase = known.Amount == PowerAmount.DamageVar ? VarBase(p, known.VarName) : null;
+                    int dmg = SelfDamagePowers.DamageOf(known, stacks, varBase);
+                    // A damage value that can't be read (renamed in a game update?) would silently drop the power.
+                    if (known.Amount == PowerAmount.DamageVar && varBase == null && _unknownPowerLogged.Add(tn))
+                        Godot.GD.Print($"[STS2 Damage] forecast: {tn} has no readable \"{known.VarName}\" value; not counted");
+                    if (dmg > 0)
+                        items.Add(new ForecastItem(label, ForecastKind.Dot, 1, dmg, blockable: known.Blockable,
+                            conditional: false, nextTurnStart: known.Tick == PowerTick.NextTurnStart));
+                    continue;
+                }
+
+                // Not in the table: a power whose text tells the player to take damage / lose HP at the end of the turn.
+                string desc = TextHelper.SafeGetText(() => GetProp(p, "Description")) ?? "";
+                if (!SelfHarmText.TryMatch(desc, out int textAmount, out bool blockable, out bool losesMaxHp)
+                    || !Contains(desc, "end of your turn")) continue;
+                int amount = textAmount > 0 ? SelfHarmText.BaseAmount(textAmount, VarValues(p)) : stacks;
+                // A power that costs Max HP at end of turn costs HP only above the new maximum, as cards do.
+                if (losesMaxHp) amount = SelfHarmText.MaxHpCost(hp, maxHp, textAmount);
+                if (_unknownPowerLogged.Add(tn))
+                    Godot.GD.Print($"[STS2 Damage] forecast: {tn} is not in SelfDamagePowers; read from its text: amount {stacks}, text {textAmount} -> {amount}");
+                if (amount <= 0) continue;
+                items.Add(new ForecastItem(label, ForecastKind.Dot, 1, amount, blockable: blockable, conditional: false));
             }
         }
         catch { }
+    }
+
+    private static readonly HashSet<string> _unknownPowerLogged = new();
+
+    // A named dynamic value's BaseValue (DynamicVarSet's string indexer). Null when absent or unreadable.
+    private static decimal? VarBase(object model, string name)
+    {
+        try
+        {
+            object? dv = GetProp(model, "DynamicVars");
+            var indexer = dv?.GetType().GetProperty("Item", new[] { typeof(string) });
+            object? v = indexer?.GetValue(dv, new object[] { name });
+            return v != null && GetProp(v, "BaseValue") is decimal b ? b : null;
+        }
+        catch { return null; }
     }
 
     // Cards in hand that cost the player HP. Two flavors:
@@ -881,12 +883,6 @@ internal static class ForecastReader
         return (pcs != null ? (GetProp(pcs, "Hand") ?? GetProp(pcs, "CardsInHand")) : null)
             ?? GetProp(player, "Hand") ?? GetProp(player, "CardsInHand")
             ?? GetProp(cs, "CardsInHand") ?? GetProp(cs, "Hand");
-    }
-
-    private static bool MatchesAny(string s, string[] subs)
-    {
-        foreach (var k in subs) if (Contains(s, k)) return true;
-        return false;
     }
 
     private static string? GetString(object obj, params string[] names)
