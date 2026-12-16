@@ -760,8 +760,9 @@ internal static class ForecastReader
                 bool keyword = !isBuff && (MatchesAny(tn, DotKeywords) || MatchesAny(id, DotKeywords));
                 // Powers whose text tells the player to take damage / lose HP at end of turn (e.g.
                 // Disintegration: "At the end of your turn, take 6 damage.") count too, whatever their name.
-                string desc = TextHelper.SafeGetText(() => GetProp(p, "Description")) ?? "";
-                bool byText = SelfHarmText.TryMatch(desc, out int textAmount, out bool blockable, out bool losesMaxHp)
+                string plain = TextHelper.SafeGetText(() => GetProp(p, "Description")) ?? "";
+                bool byText = SelfHarmText.TryMatchPower(plain, () => PowerTooltipText(p), out string desc,
+                                  out int textAmount, out bool blockable, out bool losesMaxHp)
                               && Contains(desc, "end of your turn");
                 if (!keyword && !byText) continue;
                 int amount = GetInt(p, "Amount", "Stacks", "Count", "Value");
@@ -790,6 +791,20 @@ internal static class ForecastReader
             }
         }
         catch { }
+    }
+
+    // The text of a power's tooltip as the game shows it: PowerModel.HoverTips' first tip is the power's own, built
+    // from its smart description with Amount and its values filled in. Null when unreadable.
+    private static string? PowerTooltipText(object power)
+    {
+        try
+        {
+            if (GetProp(power, "HoverTips") is not IEnumerable tips) return null;
+            foreach (var tip in tips)
+                return tip != null && GetProp(tip, "Description") is string s ? TextHelper.StripRichTextTags(s) : null;
+        }
+        catch { }
+        return null;
     }
 
     // Cards in hand that cost the player HP. Two flavors:

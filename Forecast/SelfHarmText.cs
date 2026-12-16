@@ -46,6 +46,28 @@ internal static class SelfHarmText
         return true;
     }
 
+    // A power's self-harm clause. A power's plain description can leave the number out: Insatiable Dominion's says
+    // "At the end of your turn, take damage based on the turn count." The number is only in the tooltip the game shows
+    // (its smart description with the values filled in, "take 5 damage"), so when the plain text matches without a
+    // number the tooltip's clause is used instead, if it has one. `tooltip` is only called then. `text` is the text the
+    // result came from, for the caller's own wording checks.
+    public static bool TryMatchPower(string? plain, System.Func<string?> tooltip, out string text, out int amount,
+        out bool blockable, out bool maxHp)
+    {
+        text = plain ?? "";
+        if (!TryMatch(plain, out amount, out blockable, out maxHp)) return false;
+        if (amount > 0) return true;
+        string? tip = tooltip();
+        if (TryMatch(tip, out int a, out bool b, out bool m) && a > 0)
+        {
+            text = tip!;
+            amount = a;
+            blockable = b;
+            maxHp = m;
+        }
+        return true;
+    }
+
     // The first take/lose clause that really costs the player HP when it resolves. Two wordings match Rx but don't:
     //   - a rate, not an amount: Tank's "Take 50% more damage from enemies." (a number followed by %);
     //   - a start-of-turn trigger: Crimson Mantle's and Inferno's "At the start of your turn, lose 1 HP ...". Playing

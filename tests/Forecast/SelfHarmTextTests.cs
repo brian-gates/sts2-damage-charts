@@ -203,4 +203,43 @@ public class SelfHarmTextTests
     [Fact]
     public void PerCardInHand_UsesTheRealClause() =>
         Assert.True(SelfHarmText.PerCardInHand("Take 50% more damage. Lose 1 HP for each card in your Hand."));
+
+    // Insatiable Dominion: the plain text has no number; the tooltip ("take 5 damage") does, and Block absorbs it.
+    [Fact]
+    public void PowerWithoutNumber_TakesTheTooltipsClause()
+    {
+        Assert.True(SelfHarmText.TryMatchPower("At the end of your turn, take damage based on the turn count.",
+            () => "At the end of your turn, take 5 damage and increase the damage by one.",
+            out string text, out int a, out bool b, out bool m));
+        Assert.Equal(5, a);
+        Assert.True(b);
+        Assert.False(m);
+        Assert.Contains("end of your turn", text);
+    }
+
+    [Fact]
+    public void PowerWithNumber_DoesNotReadTheTooltip()
+    {
+        Assert.True(SelfHarmText.TryMatchPower("At the end of your turn, take 6 damage.",
+            () => throw new System.InvalidOperationException("tooltip read"), out _, out int a, out _, out _));
+        Assert.Equal(6, a);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("At the end of your turn, take damage based on the turn count.")]
+    public void PowerWithoutNumber_KeepsThePlainResultWhenTheTooltipHasNone(string? tooltip)
+    {
+        const string plain = "At the end of your turn, take damage based on the turn count.";
+        Assert.True(SelfHarmText.TryMatchPower(plain, () => tooltip, out string text, out int a, out bool b, out _));
+        Assert.Equal(0, a);
+        Assert.True(b);
+        Assert.Equal(plain, text);
+    }
+
+    [Fact]
+    public void PowerWithoutSelfHarm_IsNotMatchedByItsTooltip() =>
+        Assert.False(SelfHarmText.TryMatchPower("Whenever you lose HP, gain 1 Strength.",
+            () => "Take 5 damage.", out _, out _, out _, out _));
 }
