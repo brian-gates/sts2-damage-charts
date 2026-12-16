@@ -754,6 +754,9 @@ internal static class ForecastReader
                 {
                     decimal? varBase = known.Amount == PowerAmount.DamageVar ? VarBase(p, known.VarName) : null;
                     int dmg = SelfDamagePowers.DamageOf(known, stacks, varBase);
+                    // A damage value that can't be read (renamed in a game update?) would silently drop the power.
+                    if (known.Amount == PowerAmount.DamageVar && varBase == null && _unknownPowerLogged.Add(tn))
+                        Godot.GD.Print($"[STS2 Damage] forecast: {tn} has no readable \"{known.VarName}\" value; not counted");
                     if (dmg > 0)
                         items.Add(new ForecastItem(label, ForecastKind.Dot, 1, dmg, blockable: known.Blockable,
                             conditional: false, nextTurnStart: known.Tick == PowerTick.NextTurnStart));

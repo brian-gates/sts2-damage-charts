@@ -66,4 +66,13 @@ public class SelfDamagePowersTests
         SelfDamagePowers.TryGet("PoisonPower", out var p);
         Assert.Equal(0, SelfDamagePowers.DamageOf(p, stacks: -2, varBase: null));
     }
+
+    // The game clears the player's Block when their turn starts, so damage at the start of the next turn can't be
+    // blocked; the forecast's next-turn phase relies on every such entry being unblockable.
+    [Fact]
+    public void NextTurnStartPowers_AreUnblockable()
+    {
+        foreach (var (type, p) in SelfDamagePowers.ByType)
+            if (p.Tick == PowerTick.NextTurnStart) Assert.False(p.Blockable, type);
+    }
 }
