@@ -135,3 +135,8 @@ and copies `<server>/runs/<run_id>/fights/<index>` only when `ShareAction.Follow
 - Config lives in `STS2_DamageCharts.conf` next to the DLL in `mods/` (auto-created on first run). Chart
   position and settings are written back by `SaveConfig` when the chart is dragged.
 - Multiplayer: per-player slots throughout; the local player is found via `LocalContext.GetMe(runState)`.
+- Forecast self-damage powers come from `Forecast/SelfDamagePowers.cs`, a table mirroring each power's code (when it
+  hits, stacks or damage value, blockable), not from their text. After a game update run
+  `scripts/audit-self-damage-powers.sh`: it fails when a power that damages its owner is missing from the table (or a
+  listed one is gone). Powers not in the table are still read from their text and logged once as
+  `not in SelfDamagePowers`.

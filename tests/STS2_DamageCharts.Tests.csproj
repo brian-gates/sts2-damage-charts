@@ -22,6 +22,7 @@
     <Compile Include="../Tracking/GroupDetail.cs" Link="GroupDetail.cs" />
     <Compile Include="../Tracking/SelfKill.cs" Link="SelfKill.cs" />
     <Compile Include="../Forecast/SelfHarmText.cs" Link="SelfHarmText.cs" />
+    <Compile Include="../Forecast/SelfDamagePowers.cs" Link="SelfDamagePowers.cs" />
     <Compile Include="../Overlay/OverlayTransform.cs" Link="OverlayTransform.cs" />
     <Compile Include="../Overlay/PanelTop.cs" Link="PanelTop.cs" />
     <Compile Include="../Overlay/PanelDrag.cs" Link="PanelDrag.cs" />
