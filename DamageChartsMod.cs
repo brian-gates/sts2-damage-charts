@@ -711,7 +711,9 @@ public static class DamageChartsMod
     // AfterSideTurnEnd and removes OutbreakPower (Outbreak became a card that triggers Poison directly).
     // v0.114 adds God Byrd, Insatiable Dominion and Obsidian Vice, found by their text and hook names (bodies not
     // decompiled). Steam Eruption is left out: its AfterDeath only records the damage on the Waterfall Giant, whose own
-    // move deals it later.
+    // move deals it later. v0.115 adds Explosive Arrows and Violent Chord, found by re-running the sweep
+    // over sts2.dll v0.115.0's IL. Explosive (an enemy's death blast) is left out: its AfterDeath runs on every death,
+    // and the stamp on an enemy-held power would tag that enemy's later unattributed damage as "Explosive".
     // Patching only these (instead of every hook override, ~791 methods) avoids the metadata corruption /
     // CLR deadlock described in docs/KNOWN_ISSUES.md.
     private static readonly (string Type, string[] Methods)[] DamageSourceHooks =
@@ -730,6 +732,7 @@ public static class DamageChartsMod
         ("Powers.DemisePower", new[] { "AfterSideTurnEnd" }),
         ("Powers.DisintegrationPower", new[] { "AfterSideTurnEndLate" }),
         ("Powers.DoomPower", new[] { "AfterSideTurnEnd", "BeforeSideTurnEnd" }),
+        ("Powers.ExplosiveArrowsPower", new[] { "AfterArrowImpaled" }),
         ("Powers.FlameBarrierPower", new[] { "AfterDamageReceived" }),
         ("Powers.GalvanicPower", new[] { "AfterCardPlayed" }),
         ("Powers.GodByrdPower", new[] { "AfterPlayerTurnStart" }),
@@ -758,6 +761,7 @@ public static class DamageChartsMod
         ("Powers.TheGambitPower", new[] { "AfterDamageReceived" }),
         ("Powers.ThornsPower", new[] { "BeforeDamageReceived" }),
         ("Powers.ThunderPower", new[] { "AfterOrbEvoked" }),
+        ("Powers.ViolentChordPower", new[] { "AfterCardPlayed" }),
         ("Relics.CharonsAshes", new[] { "AfterCardExhausted" }),
         ("Relics.FestivePopper", new[] { "AfterPlayerTurnStart" }),
         ("Relics.ForgottenSoul", new[] { "AfterCardExhausted" }),
