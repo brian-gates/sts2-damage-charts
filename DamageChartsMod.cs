@@ -2276,6 +2276,10 @@ public static class DamageChartsMod
             bool localDead = _localSlot >= 0 && _localSlot < _players.Count && _players[_localSlot]?.Creature?.IsDead == true;
             bool sampled = _combatResolved;
             _combatResolved = CombatOutcome.Resolved(sampled, localDead, enemies, gone);
+            // For the fight log's last line: a death is a defeat, every enemy gone a victory, anything else unknown.
+            _fightMeta.Outcome = localDead ? FightOutcome.Defeat
+                : enemies > 0 && gone >= enemies ? FightOutcome.Victory
+                : _combatResolved ? FightOutcome.Victory : FightOutcome.Unknown;
             if (_combatResolved && !sampled)
                 GD.Print($"[STS2 Damage] combat resolved at its end ({gone}/{enemies} enemies gone, player dead={localDead})");
         }

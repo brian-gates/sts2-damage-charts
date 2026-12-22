@@ -17,15 +17,18 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
   player of the same class in a shade of it. `show_bars: false` hides it, `bars_style:
   "full"` swaps in the larger chart.
 - **Combat stats** (hotkey, default **C**): a full-screen fight screen. A sidebar shows each player's damage
-  taken | dealt as a split bar and the same per-round chart as in combat, over every round of the fight (rounds
-  off the current page dimmed; hover a player's bar for the round's breakdown, click a round to jump to it). Beside it, a 3x2 grid of
-  round cards, six rounds a page ("Rounds 7–12 of 14"; the arrows or mouse wheel turn pages, and in combat
-  it follows the newest round). Nothing scrolls. Each card has the round's taken | dealt bar, then one icon
-  row per hit: who (the player's class icon, or for an enemy the boss's map icon or the elite or monster
-  room icon), the card art, power, orb or attack icon, the target, a bar and the amount. Repeated hits merge into one row with ×N. Hover a row to see the names
-  and each hit. Card and pet hits are always named, and so is much of the damage from powers (Poison,
-  Thorns), relics and potions; the rest shows as `Unknown`. A hit your Buffer cancelled shows as its own
-  row, with the HP it saved.
+  taken | dealt as a split bar and the same per-round chart as in combat, over every round of the fight (hover a
+  player's bar for the round's breakdown and to preview that round in the log, click it to open the round there). Beside it, the
+  **combat log**: one column, a block per round from first to last, ending with how the fight ended ("Gremlin Nob
+  dies · Victory in 6 rounds"). Each round starts as one summary row: the round's taken | dealt bar, the cards
+  played (edged in the player's class colour), the enemy's hits (sword, target, amount) and how many lines it has.
+  Click it to open the round: one line per hit with who (the player's class icon, or for an enemy the boss's map
+  icon or the elite or monster room icon), the card art, power, orb or attack icon and the target, then the hit on
+  the same centre line as the totals: HP lost in red to the left, damage dealt in blue to the right. Repeated hits
+  merge into one line with ×N; hover a line to see the names and each hit. "Expand all" opens every round; the
+  wheel scrolls the log when it is taller than the screen. In combat the current round is open at the bottom.
+  Card and pet hits are always named, and so is much of the damage from powers (Poison, Thorns), relics and
+  potions; the rest shows as `Unknown`. A hit your Buffer cancelled shows as its own line, with the HP it saved.
 - **End-of-combat summary**: a compact version beside the rewards list after each fight, with potions
   used. C hides and shows it until you move on.
 - **Run recap**: the same hotkey out of combat (e.g. on the victory/death screen) opens a run-wide recap,

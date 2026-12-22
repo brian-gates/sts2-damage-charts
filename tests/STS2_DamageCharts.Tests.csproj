@@ -21,6 +21,7 @@
     <Compile Include="../Tracking/RunAggregate.cs" Link="RunAggregate.cs" />
     <Compile Include="../Tracking/GroupDetail.cs" Link="GroupDetail.cs" />
     <Compile Include="../Tracking/FightRounds.cs" Link="FightRounds.cs" />
+    <Compile Include="../Tracking/FightLog.cs" Link="FightLog.cs" />
     <Compile Include="../Tracking/RecapRows.cs" Link="RecapRows.cs" />
     <Compile Include="../Ui/GameArt.cs" Link="GameArt.cs" />
     <Compile Include="../Ui/ClassColors.cs" Link="ClassColors.cs" />

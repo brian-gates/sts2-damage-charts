@@ -258,7 +258,7 @@ internal sealed partial class DamageDetailView
     public void ScrollBy(int deltaRows)
     {
         if (deltaRows == 0) return;
-        if (WheelPage(deltaRows)) return;   // the fight screen pages its round grid instead
+        if (WheelLog(deltaRows)) return;   // the fight screen scrolls its combat log instead
         _logOffset = Math.Max(0, _logOffset + deltaRows);
         _logAtBottom = false;
     }
@@ -1546,6 +1546,7 @@ internal sealed partial class DamageDetailView
         else Th.RemoveColor(lbl, "font_shadow_color");
         lbl.Visible = true;
         if (lbl.SelfModulate != Colors.White) lbl.SelfModulate = Colors.White;   // the chart canvas fades labels this way
+        if (lbl.Rotation != 0f) lbl.Rotation = 0f;   // the combat log turns its open-round chevron
         cursor++;
         return lbl;
     }

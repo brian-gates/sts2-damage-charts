@@ -9,9 +9,10 @@ namespace STS2_DamageCharts.Charts;
 
 // The full view's two screens (the recap redesign; mockups on the "Damage Charts run recap redesign" canvas):
 //  - The fight screen, shared by the in-combat breakdown (live, follows the newest rounds) and the run recap's
-//    click-through (one stored fight): a sidebar of per-player taken|dealt split bars and a per-round chart, then
-//    a 3x2 grid of round cards, paged by six (no scrolling). Each card shows the round's split bar, then one icon
-//    row per merged hit (FightRounds): who, ability, target, bar and amount; hovering a row shows its hits.
+//    click-through (one stored fight): a sidebar of per-player taken|dealt split bars and the per-round chart, then
+//    the combat log (FightLog): one column, a collapsible block per round in order (a summary row with the round's
+//    taken|dealt split bar, the cards played and the enemy hits; open, one line per merged hit: who, ability, target
+//    and a split bar on the same centre line), ending with the outcome. Hovering a line shows its hits.
 //  - The run recap: one card per player (stat tiles, top 4 dealt and taken + "Everything else", bars sized by
 //    share of the player's total) and a per-fight chart (dealt above, taken below). Rows and fight columns have
 //    hover cards; clicking a fight opens its fight screen.
@@ -22,7 +23,14 @@ internal sealed partial class DamageDetailView
     // Set by the mod before a recap render: the run's per-fight data (hits, columns, per-source breakdown).
     public RunAggregate? Run;
 
-    private int _fightPage = -1;        // the fight screen's round page; -1 = follow the last page
+    // The combat log: which rounds are open, the first item drawn (whole-item scrolling), whether a live fight keeps
+    // the log at its bottom, and a round to scroll into view on the next render (fv index; -1 = none).
+    private readonly RoundFold _fold = new();
+    private int _logFirst, _foldCount;
+    private bool _logFollow = true, _logScrollable;
+    private int _revealRound = -1;
+    private (bool Live, int Fight) _foldKey = (false, -1);
+    private readonly List<(Rect2 R, int Round)> _chartHits = new();   // last frame's chart cells (round under the mouse)
     private int _openFight;             // recap: the fight whose screen is open (1-based); 0 = the recap itself
     private bool _screenFull;           // the last full render drew one of these screens (regions are live)
 
@@ -37,7 +45,7 @@ internal sealed partial class DamageDetailView
     private readonly List<ShareRow>[,] _recapRows = new List<ShareRow>[8, 2];
     private readonly List<SourceEntry>[,] _recapRest = new List<SourceEntry>[8, 2];
 
-    private enum Hot { Row, Source, Rest, Fight, PagePrev, PageNext, OpenFight, BackToRecap, FightPrev, FightNext, RoundCell }
+    private enum Hot { Row, Source, Rest, Fight, RoundToggle, ExpandAll, OpenFight, BackToRecap, FightPrev, FightNext, RoundCell }
     private readonly record struct HotRegion(Rect2 R, Hot Kind, int A, int B, int C);
     private readonly List<HotRegion> _hot = new();
     private Vector2 _mouse = new(-1e6f, -1e6f);
@@ -70,32 +78,54 @@ internal sealed partial class DamageDetailView
             if (!h.R.HasPoint(m)) continue;
             switch (h.Kind)
             {
-                case Hot.PagePrev: _fightPage = Math.Max(0, h.A - 1); return;
-                case Hot.PageNext: _fightPage = h.A + 1 >= h.B ? -1 : h.A + 1; return;
-                case Hot.RoundCell: _fightPage = h.A >= _pagesNow - 1 ? -1 : h.A; return;
+                case Hot.RoundToggle:
+                    _fold.Toggle(h.A);
+                    if (_fold.IsOpen(h.A) && _fv != null) _revealRound = RoundIndex(_fv, h.A);   // show the lines it opened
+                    return;
+                case Hot.ExpandAll:
+                    if (_fv != null)
+                    {
+                        var rounds = RoundNumbers(_fv);
+                        if (_fold.AllOpen(rounds)) _fold.CollapseAll(rounds); else _fold.ExpandAll(rounds);
+                    }
+                    return;
+                case Hot.RoundCell:   // a round in the per-round chart: open and highlight it in the log, and show it
+                    _fold.Open(h.A);
+                    _fold.Highlight = h.A;
+                    _revealRound = _fv != null ? RoundIndex(_fv, h.A) : -1;
+                    return;
                 case Hot.Fight:
                 case Hot.OpenFight: OpenFight(h.A); return;
                 case Hot.FightPrev: OpenFight(Math.Max(1, _openFight - 1)); return;
                 case Hot.FightNext: OpenFight(_openFight + 1); return;
-                case Hot.BackToRecap: _openFight = 0; _fightPage = -1; return;
+                case Hot.BackToRecap: _openFight = 0; return;
             }
         }
     }
 
-    // The wheel turns the fight screen's round pages (at most one per 200 ms, so a trackpad flick is one page).
-    // False when no fight screen is up (the caller scrolls the log as before).
-    private int _pageNow, _pagesNow;
-    private ulong _lastWheelPage;
-    private bool WheelPage(int delta)
+    // The wheel scrolls the combat log, two items a notch, when it is taller than its panel. False when no fight
+    // screen is up (the caller scrolls the log as before).
+    private bool WheelLog(int delta)
     {
-        if (!_screenFull || _pagesNow <= 0 || SummaryMode) return false;
+        if (!_screenFull || SummaryMode) return false;
         if (RecapMode && _openFight <= 0) return true;   // the recap has nothing to scroll
-        ulong now = Time.GetTicksMsec();
-        if (now - _lastWheelPage < 200) return true;
-        _lastWheelPage = now;
-        int next = Math.Clamp(_pageNow + Math.Sign(delta), 0, _pagesNow - 1);
-        _fightPage = next >= _pagesNow - 1 ? -1 : next;
+        if (!_logScrollable) return true;
+        _logFirst = Math.Max(0, _logFirst + 2 * Math.Sign(delta));
+        _logFollow = false;   // back at the bottom, a live log follows again (clamped on the next render)
         return true;
+    }
+
+    private static int[] RoundNumbers(FightRoundsView fv)
+    {
+        var r = new int[fv.Rounds.Count];
+        for (int i = 0; i < r.Length; i++) r[i] = fv.Rounds[i].Round;
+        return r;
+    }
+
+    private static int RoundIndex(FightRoundsView fv, int round)
+    {
+        for (int i = 0; i < fv.Rounds.Count; i++) if (fv.Rounds[i].Round == round) return i;
+        return -1;
     }
 
     private void OpenFight(int fight)
@@ -103,11 +133,15 @@ internal sealed partial class DamageDetailView
         int n = Run?.FightCount ?? 0;
         if (n <= 0) return;
         _openFight = Math.Clamp(fight, 1, n);
-        _fightPage = 0;   // a stored fight opens on its first rounds
     }
 
     // Leaving the recap (closing the view) returns it to the overview next time.
-    public void ResetScreens() { _openFight = 0; _fightPage = -1; _hoverDetail = null; _hoverKey = null; _mouse = new Vector2(-1e6f, -1e6f); }
+    public void ResetScreens()
+    {
+        _openFight = 0; _hoverDetail = null; _hoverKey = null; _mouse = new Vector2(-1e6f, -1e6f);
+        _foldKey = (false, -1);   // the next fight screen starts with fresh fold state and scroll
+        _chartHits.Clear();
+    }
 
     // The hover card for whatever the cursor is over (a round row, a source row, "Everything else", a fight
     // column), as of the last UpdateMouse. The same GroupDetail is returned while the cursor stays on one thing,
@@ -186,28 +220,47 @@ internal sealed partial class DamageDetailView
         AddHot(kind, x, y, w, h, a, b);
     }
 
-    // Taken grows left of a centre line and dealt right, each number beside the line (the mockup's split bar).
+    // The sidebar's per-player split bar: taken left of the middle, dealt right, one scale (SplitAt).
     private void SplitBar(ref int cur, ref int boxCur, ref int barCur, float x, float y, float w, float barH, long taken, long dealt,
                           long scale, float k, int size)
     {
-        // The numbers sit against the centre line; each bar starts right where its number ends and grows outward.
-        // Bar lengths share one scale (the side's room minus the widest number slot), so bars compare across rows.
-        float numW = 34f * k, gap = 5f * k;
-        float mid = x + w * 0.5f;
-        var tl = Text(ref cur, CountText(taken, 2), 0f, y - 1f * k, size, new Color(LogPalette.Taken), FontRole.Numeric);
-        var dl = Text(ref cur, CountText(dealt, 2), 0f, y - 1f * k, size, SDealt, FontRole.Numeric);
-        float tW = MeasureLabel(tl), dW = MeasureLabel(dl);
-        tl.SetPosition(new Vector2(mid - gap - tW, y - 1f * k));
-        dl.SetPosition(new Vector2(mid + gap, y - 1f * k));
-        float half = Math.Max(0f, w * 0.5f - numW - gap * 2f);
-        float tw = scale > 0 ? half * taken / scale : 0f, dw = scale > 0 ? half * dealt / scale : 0f;
-        float by = y + (16f * k - barH) * 0.5f;
-        if (tw > 0f) Box(ref boxCur, mid - gap - tW - gap - tw, by, tw, barH, STaken, default, 0f, barH * 0.5f, right: false);
-        if (dw > 0f) Box(ref boxCur, mid + gap + dW + gap, by, dw, barH, SDealt, default, 0f, barH * 0.5f, left: false);
+        float half = w * 0.5f;
+        float px = FightLog.PxPerDamage(half, half, scale, scale, SplitNumW * k, SplitGap * k);
+        SplitAt(ref cur, ref boxCur, ref barCur, x + half, half, half, y, 16f * k, barH, taken, dealt, px, size,
+            STaken, new Color(LogPalette.Taken), SDealt, SDealt, showZero: true);
+    }
+
+    private const float SplitNumW = 34f, SplitGap = 5f;
+
+    // The split bar, shared by the sidebar, the log's round summaries and its lines: a centre line at `mid` the row's
+    // height, the left value's number just left of it and its bar growing left from there, the right value the same
+    // way to the right. One px-per-damage for both sides (FightLog.PxPerDamage), so bars compare across rows; a bar
+    // never leaves its side's room. Zero values draw nothing unless showZero.
+    private void SplitAt(ref int cur, ref int boxCur, ref int barCur, float mid, float leftRoom, float rightRoom, float y, float rowH,
+                         float barH, long left, long right, float pxPer, int size, Color leftBar, Color leftNum, Color rightBar,
+                         Color rightNum, bool showZero = false)
+    {
+        float k = _fontScale, gap = SplitGap * k;
+        float cy = y + rowH * 0.5f, ly = cy - size * 0.69f * k, by = cy - barH * 0.5f;
+        if (left > 0 || showZero)
+        {
+            var l = Text(ref cur, CountText(left, 2), 0f, ly, size, leftNum, FontRole.Numeric);
+            float w = MeasureLabel(l);
+            l.SetPosition(new Vector2(mid - gap - w, ly));
+            float bw = Math.Min(left * pxPer, Math.Max(0f, leftRoom - w - 2f * gap));
+            if (bw > 0f) Box(ref boxCur, mid - gap - w - gap - bw, by, bw, barH, leftBar, default, 0f, barH * 0.5f, right: false);
+        }
+        if (right > 0 || showZero)
+        {
+            var l = Text(ref cur, CountText(right, 2), mid + gap, ly, size, rightNum, FontRole.Numeric);
+            float w = MeasureLabel(l);
+            float bw = Math.Min(right * pxPer, Math.Max(0f, rightRoom - w - 2f * gap));
+            if (bw > 0f) Box(ref boxCur, mid + gap + w + gap, by, bw, barH, rightBar, default, 0f, barH * 0.5f, left: false);
+        }
         var line = NextBar(ref barCur);
         line.Color = SLine;
-        line.SetPosition(new Vector2(mid - 0.5f * k, y + 1f * k));
-        line.SetSize(new Vector2(Math.Max(1f, k), 14f * k));
+        line.SetPosition(new Vector2(mid - 0.5f * k, y));
+        line.SetSize(new Vector2(Math.Max(1f, k), rowH));
     }
 
     // Set by the mod: each player's class icon (res://, GameArt.ClassIconPath) and, in combat, this fight's meta (for
@@ -371,13 +424,44 @@ internal sealed partial class DamageDetailView
         }
         py += p1H + 12f * k;
 
-        var page = FightRounds.Page(fv.Rounds.Count, _fightPage);   // -1 = the last page (a stored fight opens on 0)
-        _pageNow = page.Page; _pagesNow = page.Pages;
+        // ----- Combat log state: fresh per fight; a live fight keeps its newest round open and the log at the bottom -----
+        var foldKey = (live, live ? 0 : _openFight);
+        if (foldKey != _foldKey || hits.Count < _foldCount)
+        {
+            _fold.Clear();
+            _logFirst = 0; _logFollow = live; _revealRound = -1;
+            _foldKey = foldKey;
+        }
+        _foldCount = hits.Count;
+        if (live && fv.Rounds.Count > 0) _fold.Follow(fv.Rounds[^1].Round);
+        // A round hovered in the per-round chart (last frame's cells) shows open and highlighted, scrolled into view.
+        int peek = int.MinValue;
+        foreach (var (r, round) in _chartHits) if (r.HasPoint(_mouse)) { peek = round; break; }
+        if (peek != _fold.Peek && peek != int.MinValue) _revealRound = RoundIndex(fv, peek);
+        _fold.Peek = peek;
+
+        // Log geometry (layout px x k), items and the scrolled window, worked out before the chart, which dims the rounds
+        // the log isn't showing.
+        float gx = x0 + sideW + 22f * k, gw = right - gx;
+        float listTop = bodyY + 40f * k, viewH = Math.Max(FightLog.SummaryH, (bodyBottom - listTop) / k);
+        var items = FightLog.Items(fv.Rounds, _fold.IsOpen, outcome: fv.Rounds.Count > 0);
+        int lastStart = FightLog.LastStart(items, viewH);
+        if (_revealRound >= 0) { _logFirst = FightLog.Reveal(items, _logFirst, viewH, _revealRound); _revealRound = -1; }
+        else if (_logFollow) _logFirst = lastStart;
+        _logFirst = FightLog.ClampFirst(items, _logFirst, viewH);
+        _logFollow = live && _logFirst >= lastStart;
+        _logScrollable = lastStart > 0;
+        int shown = FightLog.VisibleCount(items, _logFirst, viewH);
+        var inView = new HashSet<int>();
+        for (int i = _logFirst; i < _logFirst + shown; i++) if (items[i].RoundIndex >= 0) inView.Add(fv.Rounds[items[i].RoundIndex].Round);
+
         // The per-round chart: the in-combat chart's algorithm and look (RoundChart + RoundChartPainter, full style)
-        // over every round of the fight; rounds off this page dimmed. Hover a player's cell for that round's card
-        // (as in combat), click a round to jump to its page.
+        // over every round of the fight. Rounds the log has scrolled away from are dimmed; the highlighted round gets
+        // a gold band. Hover a player's cell for that round's card (as in combat) and to preview the round in the log;
+        // click it to open the round there.
         bool legend = playerCount > 1;
         float p2H = (legend ? 200f : 170f) * k;
+        _chartHits.Clear();
         if (py + p2H <= sideBottom)
         {
             PanelBg(ref boxCur, x0, py, sideW, p2H, k);
@@ -389,62 +473,247 @@ internal sealed partial class DamageDetailView
             var pr = RoundChart.PlotRect(sideW, p2H, k, cix, ciy, false, legend);
             var plot = new ChartBox(x0 + pr.X, py + pr.Y, pr.W, pr.H);
             var rows = _chartRows;
-            int lo = page.Count > 0 ? fv.Rounds[page.First].Round : int.MinValue;
-            int hi = page.Count > 0 ? fv.Rounds[page.First + page.Count - 1].Round : int.MaxValue;
+            bool dimOut = _logScrollable;
             var layout = RoundChart.Build(rows, playerCount, plot, k, false, 0, rows.Count, RoundChart.MaxGroups,
-                i => rows[i].Round < lo || rows[i].Round > hi);
+                i => dimOut && !inView.Contains(rows[i].Round));
             RoundChartPainter.Paint(cv, layout, palette, k, layout.CellAt(_mouse.X, _mouse.Y));
             cur = cv.Cur; barCur = cv.BarCur; iconCur = cv.IconCur;
+            float hx0 = float.MaxValue, hx1 = float.MinValue;
             foreach (var c in layout.Cells)
-                AddHot(Hot.RoundCell, c.Box.X, c.Box.Y, c.Box.W, c.Box.H, PageOfRound(fv, c.Round), c.Slot, c.RowIndex);
+            {
+                AddHot(Hot.RoundCell, c.Box.X, c.Box.Y, c.Box.W, c.Box.H, c.Round, c.Slot, c.RowIndex);
+                _chartHits.Add((new Rect2(c.Box.X, c.Box.Y, c.Box.W, c.Box.H), c.Round));
+                if (_fold.IsHighlighted(c.Round)) { hx0 = Math.Min(hx0, c.Box.X); hx1 = Math.Max(hx1, c.Box.X + c.Box.W); }
+            }
+            if (hx1 > hx0)
+                Box(ref boxCur, hx0, plot.Y, hx1 - hx0, plot.H, new Color(0.94f, 0.78f, 0.37f, 0.07f), SGold, 1f, 4f * k);
         }
 
-        // ----- Round cards: 3 x 2, one page -----
-        float gx = x0 + sideW + 16f * k, gw = right - gx;
-        float footerH = 34f * k, gap = 12f * k;
-        float cardW = (gw - 2f * gap) / 3f;
-        float cardH = Math.Max(120f * k, (bodyBottom - bodyY - footerH - gap) * 0.5f);
-        if (fv.Rounds.Count == 0)
-            Text(ref cur, "No hits yet", gx, bodyY, 16, SMuted);
-        for (int i = 0; i < page.Count; i++)
+        RenderCombatLog(ref cur, ref barCur, ref iconCur, ref boxCur, fv, items, shown, gx, gw, bodyY, listTop, palette, k, live, hits, meta);
+    }
+
+    // The combat log (FightLog): header with the Expand all / Collapse all toggle, then items[_logFirst ..+shown].
+    private void RenderCombatLog(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, FightRoundsView fv,
+                                 List<LogItem> items, int shown, float gx, float gw, float bodyY, float listTop, Color[] palette,
+                                 float k, bool live, IReadOnlyList<Hit> hits, FightMeta? meta)
+    {
+        float right = gx + gw;
+        Text(ref cur, "Combat log", gx, bodyY + 4f * k, 15, SInk, FontRole.Bold);
+        if (fv.Rounds.Count == 0) { Text(ref cur, "No hits yet", gx, listTop, 16, SMuted); return; }
+        float tbw = 116f * k, tbh = 30f * k;
+        bool allOpen = _fold.AllOpen(RoundNumbers(fv));
+        Button(ref cur, ref boxCur, allOpen ? "Collapse all" : "Expand all", right - tbw, bodyY, tbw, tbh, k, Hot.ExpandAll);
+        float hintW = gw - tbw - 140f * k;
+        if (hintW > 120f * k)
+            Text(ref cur, _logScrollable ? "Click a round to open it · the wheel scrolls" : "Click a round to open it",
+                gx + 130f * k, bodyY + 7f * k, 12, SLine, width: hintW, align: HorizontalAlignment.Right);
+
+        // Columns, shared by every row so all split bars sit on one centre line: a fixed left column (chevron and
+        // round, or who / ability / target), the taken | dealt zones, then the summary's cards and enemy hits.
+        float colL = gx + 12f * k, leftColW = 140f * k;
+        float zones = Math.Clamp(gw - 24f * k - leftColW - 20f * k - 56f * k - 200f * k, 200f * k, 410f * k);
+        float tz = zones * 150f / 410f, dz = zones * 260f / 410f;
+        float mid = colL + leftColW + 10f * k + tz;
+        float stripX = mid + dz + 12f * k, linesX = right - 12f * k - 56f * k;
+        float numW = SplitNumW * k, gap = SplitGap * k;
+        float pxRound = FightLog.PxPerDamage(tz, dz, fv.MaxRoundTaken, fv.MaxRoundDealt, numW, gap);
+        var (maxL, maxR) = FightLog.LineMax(fv);
+        float pxLine = FightLog.PxPerDamage(tz, dz, maxL, maxR, numW, gap);
+
+        // Pass 1: block frames (under everything), one per round run of visible items.
+        float y = listTop;
+        int end = Math.Min(items.Count, _logFirst + shown);
+        for (int i = _logFirst; i < end;)
         {
-            int ri = page.First + i;
-            float cx = gx + (i % 3) * (cardW + gap), cy = bodyY + (i / 3) * (cardH + gap);
-            RenderRoundCard(ref cur, ref barCur, ref iconCur, ref boxCur, fv, ri, cx, cy, cardW, cardH, palette, k,
-                live && ri == fv.Rounds.Count - 1);
+            var it = items[i];
+            if (it.Kind == LogItemKind.Outcome) break;
+            int ri = it.RoundIndex, j = i;
+            float top = y, h = 0f;
+            while (j < end && items[j].RoundIndex == ri && items[j].Kind != LogItemKind.Outcome) { h += items[j].Height * k; j++; }
+            bool endsBlock = j >= items.Count || items[j].RoundIndex != ri || items[j].Kind == LogItemKind.Outcome;
+            float frameH = h - (endsBlock ? FightLog.BlockGap * k : 0f);
+            int round = fv.Rounds[ri].Round;
+            bool open = _fold.IsOpen(round) && fv.Rounds[ri].Rows.Count > 0;
+            Box(ref boxCur, gx, top, gw, frameH, open ? new Color("1a2b32") : new Color("12212a"),
+                _fold.IsHighlighted(round) ? new Color(0.94f, 0.78f, 0.37f, 0.55f) : SCardEdge, 1f, 10f * k);
+            y += h; i = j;
         }
 
-        // Footer: ‹ page label ›
-        float fy = bodyY + 2f * cardH + gap + 6f * k;
-        bool canPrev = page.Page > 0, canNext = page.Page < page.Pages - 1;
-        float bx = gx;
-        if (page.Pages > 1)
+        // Pass 2: the rows.
+        y = listTop;
+        for (int i = _logFirst; i < end; i++)
         {
-            if (canPrev) Button(ref cur, ref boxCur, "‹", bx, fy - 4f * k, 36f * k, 28f * k, k, Hot.PagePrev, page.Page, page.Pages);
-            bx += 44f * k;
+            var it = items[i];
+            float iy = y + it.Lead * k;
+            y += it.Height * k;
+            if (it.Kind == LogItemKind.Outcome)
+            {
+                int rounds = fv.Rounds[^1].Round;
+                string line = FightLog.OutcomeLine(meta?.Outcome ?? FightOutcome.Unknown, FightLog.LastFoe(hits), rounds, live);
+                Text(ref cur, line, gx, iy + 5f * k, 13, live ? SMuted : SGold, FontRole.Numeric, gw, HorizontalAlignment.Center);
+                continue;
+            }
+            var r = fv.Rounds[it.RoundIndex];
+            if (it.Kind == LogItemKind.Summary)
+                RenderRoundSummary(ref cur, ref barCur, ref iconCur, ref boxCur, r, iy, gx, gw, colL, leftColW, mid, tz, dz, stripX, linesX,
+                    pxRound, palette, k);
+            else
+            {
+                if (it.RowIndex == 0 && i > _logFirst)   // the rule between the summary and its lines
+                {
+                    var rule = NextBar(ref barCur);
+                    rule.Color = SCardEdge;
+                    rule.SetPosition(new Vector2(gx + 1f * k, iy - it.Lead * k)); rule.SetSize(new Vector2(gw - 2f * k, Math.Max(1f, k)));
+                }
+                RenderLogLine(ref cur, ref barCur, ref iconCur, ref boxCur, r, it.RoundIndex, it.RowIndex, iy, gx, gw, colL, mid, tz, dz,
+                    pxLine, palette, k);
+            }
         }
-        var pl = Text(ref cur, page.Label, bx, fy, 13, SMuted);
-        float pagerEnd = bx + MeasureLabel(pl);
-        if (page.Pages > 1 && canNext)
+    }
+
+    // A round's summary row: chevron and "Round N", the round's taken | dealt, the cards played (per player and
+    // source, edged in the player's class colour), the enemy hits (sword, target, amount) and the line count.
+    // Clicking anywhere on it opens or closes the round.
+    private void RenderRoundSummary(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, RoundSummary r, float y,
+                                    float gx, float gw, float colL, float leftColW, float mid, float tz, float dz, float stripX,
+                                    float linesX, float px, Color[] palette, float k)
+    {
+        float h = FightLog.SummaryH * k;
+        bool open = _fold.IsOpen(r.Round) && r.Rows.Count > 0, hl = _fold.IsHighlighted(r.Round);
+        if (new Rect2(gx, y, gw, h).HasPoint(_mouse)) Box(ref boxCur, gx + 1f * k, y + 1f * k, gw - 2f * k, h - 2f * k, new Color(1f, 1f, 1f, 0.04f), default, 0f, 9f * k);
+        AddHot(Hot.RoundToggle, gx, y, gw, h, r.Round);
+
+        var chev = Text(ref cur, "›", colL, y + (h - 20f * k) * 0.5f, 15, SMuted, FontRole.Bold, 12f * k, HorizontalAlignment.Center);
+        if (open) { chev.PivotOffset = new Vector2(6f * k, 10f * k); chev.Rotation = MathF.PI * 0.5f; }
+        Text(ref cur, RoundLabel(r.Round), colL + 20f * k, y + (h - 20f * k) * 0.5f, 14, hl ? SGold : SInk, FontRole.Bold, leftColW - 20f * k);
+        SplitAt(ref cur, ref boxCur, ref barCur, mid, tz, dz, y, h, 8f * k, r.Taken, r.Dealt, px, 13,
+            STaken, new Color(LogPalette.Taken), SDealt, SDealt);
+
+        Text(ref cur, RecapRows.Count(r.Rows.Count, "line"), linesX, y + (h - 18f * k) * 0.5f, 12, SLine, width: 56f * k, align: HorizontalAlignment.Right);
+
+        // Enemy hits, right-aligned before the line count; they get up to half the strip.
+        var foes = FightLog.FoeHits(r);
+        float stripEnd = linesX - 10f * k, room = stripEnd - stripX;
+        float sword = 18f * k, face = 16f * k;
+        var widths = new List<float>();
+        float foesW = 0f;
+        foreach (var f in foes)
         {
-            Button(ref cur, ref boxCur, "›", pagerEnd + 10f * k, fy - 4f * k, 36f * k, 28f * k, k, Hot.PageNext, page.Page, page.Pages);
-            pagerEnd += 46f * k;
+            float w = sword + 3f * k + face + 3f * k + (CountText(f.Amount, 2).Length * 7f + 2f) * k;
+            if (foesW + w + (widths.Count > 0 ? 10f * k : 0f) > room * 0.5f) break;
+            foesW += w + (widths.Count > 0 ? 10f * k : 0f);
+            widths.Add(w);
         }
-        float hintX = pagerEnd + 24f * k;
-        if (gx + gw - hintX > 120f * k)
-            Text(ref cur, "Hover a row for names and hits", hintX, fy, 13, SMuted, width: gx + gw - hintX, align: HorizontalAlignment.Right);
+        float fx = stripEnd - foesW, cyMid = y + h * 0.5f;
+        for (int i = 0; i < widths.Count; i++)
+        {
+            var f = foes[i];
+            Box(ref boxCur, fx, cyMid - sword * 0.5f, sword, sword, new Color("3a1d18"), SHp, 1f, 4f * k);
+            if (GameAssets.IntentAttackIcon((int)Math.Min(f.Amount, int.MaxValue)) is { } st)
+            {
+                var ic = NextIcon(ref iconCur);
+                ic.Texture = st;
+                ic.SetPosition(new Vector2(fx + 2f * k, cyMid - sword * 0.5f + 2f * k)); ic.SetSize(new Vector2(sword - 4f * k, sword - 4f * k));
+            }
+            float tx = fx + sword + 3f * k;
+            if (f.TargetSlot >= 0) PlayerBadge(ref cur, ref boxCur, ref iconCur, f.TargetSlot, tx, cyMid - face * 0.5f, face, palette);
+            else FoeBadge(ref cur, ref boxCur, ref iconCur, f.TargetName, tx, cyMid - face * 0.5f, face);
+            Text(ref cur, CountText(f.Amount, 2), tx + face + 3f * k, cyMid - 8f * k, 11, new Color(LogPalette.Taken), FontRole.Numeric);
+            fx += widths[i] + 10f * k;
+        }
+
+        // Cards, left to right, biggest first, in what's left; "+N" when some don't fit.
+        var cards = FightLog.Cards(r);
+        float cw = 22f * k, ch = 19f * k, step = cw + 6f * k;
+        float cardsEnd = stripEnd - foesW - (foesW > 0f ? 14f * k : 0f);
+        int fit = Math.Max(0, (int)((cardsEnd - stripX + 6f * k) / step));
+        int n = cards.Count <= fit ? cards.Count : Math.Max(0, fit - 1);
+        float cx = stripX;
+        for (int i = 0; i < n; i++)
+        {
+            var c = cards[i];
+            var edge = palette[Math.Clamp(c.Slot, 0, palette.Length - 1)];
+            float cy = cyMid - ch * 0.5f;
+            Box(ref boxCur, cx - 1.5f * k, cy - 1.5f * k, cw + 3f * k, ch + 3f * k, STrack, edge, 1.5f * k, 4f * k);
+            if (CardTex(c.Icon, c.Ability, c.Amount, out bool cover) is { } tex)
+            {
+                var ic = NextIcon(ref iconCur);
+                ic.Texture = tex;
+                if (cover) ic.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
+                ic.SetPosition(new Vector2(cx, cy)); ic.SetSize(new Vector2(cw, ch));
+            }
+            cx += step;
+        }
+        if (n < cards.Count && fit > 0)
+            Text(ref cur, $"+{cards.Count - n}", cx, cyMid - 9f * k, 12, SMuted, FontRole.Numeric);
+    }
+
+    // A card / source's art for the summary strip: its own (a portrait, cropped to cover), else a name lookup.
+    private Texture2D? CardTex(string? icon, string? ability, long amount, out bool cover)
+    {
+        cover = false;
+        try
+        {
+            if (icon != null && LoadTex(icon) is { } own) { cover = GameArt.IsCardPortrait(icon); return own; }
+            if (ability != null && FallbackIcon(ability, amount, false) is { } byName) return byName;
+        }
+        catch { }
+        return null;
+    }
+
+    // One line of an open round: who, ability (with ×N) and target in the left column, then the hit on the shared
+    // centre line: HP lost (and Buffer saves) to the left, damage dealt (and heals) to the right. Hover for its hits.
+    private void RenderLogLine(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, RoundSummary r, int ri, int j, float y,
+                               float gx, float gw, float colL, float mid, float tz, float dz, float px, Color[] palette, float k)
+    {
+        var row = r.Rows[j];
+        float rowH = FightLog.LineH * k;
+        var hot = new Rect2(gx + 8f * k, y, gw - 16f * k, rowH);
+        if (hot.HasPoint(_mouse)) Box(ref boxCur, hot.Position.X, y, hot.Size.X, rowH, new Color("22363f"), default, 0f, 6f * k);
+        AddHot(Hot.Row, hot.Position.X, y, hot.Size.X, rowH, ri, j);
+
+        float badge = 22f * k, small = 18f * k, cx = colL + 20f * k;
+        float by = y + (rowH - badge) * 0.5f;
+        if (row.WhoSlot >= 0) PlayerBadge(ref cur, ref boxCur, ref iconCur, row.WhoSlot, cx, by, badge, palette);
+        else FoeBadge(ref cur, ref boxCur, ref iconCur, row.WhoName, cx, by, badge);
+        cx += badge + 6f * k;
+
+        float aw = 26f * k;
+        var tex = AbilityIcon(row, out bool cover);
+        if (tex != null)
+        {
+            if (cover) Box(ref boxCur, cx - 1f * k, by - 1f * k, aw + 2f * k, badge + 2f * k, STrack, SEdge, 1f, 4f * k);
+            var ic = NextIcon(ref iconCur);
+            ic.Texture = tex;
+            if (cover) ic.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
+            ic.SetPosition(new Vector2(cx, by)); ic.SetSize(new Vector2(aw, badge));
+        }
+        else Box(ref boxCur, cx, by, aw, badge, SPanel, SEdge, 1f, 5f * k);
+        if (row.Count > 1)
+        {
+            var nl = Text(ref cur, $"×{row.Count}", cx + aw - 8f * k, by + badge - 11f * k, 10, SInk, FontRole.Bold);
+            Box(ref boxCur, cx + aw - 10f * k, by + badge - 9f * k, MeasureLabel(nl) + 4f * k, 13f * k, STrack, default, 0f, 6f * k);
+        }
+        cx += aw + 12f * k;
+
+        float ty = y + (rowH - small) * 0.5f;
+        if (row.TargetSlot >= 0) PlayerBadge(ref cur, ref boxCur, ref iconCur, row.TargetSlot, cx, ty, small, palette);
+        else if (row.TargetName != null) FoeBadge(ref cur, ref boxCur, ref iconCur, row.TargetName, cx, ty, small);
+
+        int side = FightLog.Side(row);
+        var (bar, num) = row.Kind switch
+        {
+            HitKind.Taken or HitKind.Absorbed => (STaken, new Color(LogPalette.Taken)),
+            HitKind.Buffered => (ESavedBar, new Color(LogPalette.Saved)),
+            HitKind.Healed => (EHealedBar, new Color(LogPalette.Healed)),
+            _ => (SDealt, SInk),
+        };
+        SplitAt(ref cur, ref boxCur, ref barCur, mid, tz, dz, y, rowH, 7f * k, side < 0 ? row.Amount : 0, side > 0 ? row.Amount : 0, px, 13,
+            bar, num, bar, num);
     }
 
     private int LocalSlotNow;
     private List<ChartRow> _chartRows = new();
-
-    // The page of the round grid that shows `round` (the first page at or after it).
-    private static int PageOfRound(FightRoundsView fv, int round)
-    {
-        for (int i = 0; i < fv.Rounds.Count; i++)
-            if (fv.Rounds[i].Round >= round) return i / FightRounds.PerPage;
-        return Math.Max(0, (fv.Rounds.Count - 1) / FightRounds.PerPage);
-    }
 
     // The shared chart painter's canvas over this view's pools. Translucent text (dimmed rounds, the faint value
     // labels) fades through SelfModulate, since the takeover draws its labels opaque.
@@ -481,83 +750,6 @@ internal sealed partial class DamageDetailView
             if (c.A < 0.999f) l.SelfModulate = new Color(1f, 1f, 1f, c.A);
             return width > 0f ? width : MeasureLabel(l);
         }
-    }
-
-    private void RenderRoundCard(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, FightRoundsView fv, int ri,
-                                 float x, float y, float w, float h, Color[] palette, float k, bool now)
-    {
-        var r = fv.Rounds[ri];
-        Box(ref boxCur, x, y, w, h, SCard, SCardEdge, 1f, 12f * k);
-        float p = 12f * k, ix = x + p, iw = w - 2f * p;
-        Text(ref cur, RoundLabel(r.Round), ix, y + 8f * k, 15, SInk, FontRole.Bold);
-        if (now) Text(ref cur, "Now", ix, y + 10f * k, 12, SGold, width: iw, align: HorizontalAlignment.Right);
-        SplitBar(ref cur, ref boxCur, ref barCur, ix, y + 34f * k, iw, 8f * k, r.Taken, r.Dealt, Math.Max(fv.MaxRoundDealt, fv.MaxRoundTaken), k, 13);
-
-        float rowH = 23f * k, rowGap = 2f * k, listY = y + 58f * k;
-        int capacity = (int)((y + h - p - 18f * k - listY) / (rowH + rowGap));
-        var (shown, more) = FightRounds.FitRows(r.Rows.Count, Math.Max(1, capacity));
-        float badge = 22f * k, small = 18f * k;
-        for (int i = 0; i < shown; i++)
-        {
-            var row = r.Rows[i];
-            float yy = listY + i * (rowH + rowGap), cx = ix;
-            float by = yy + (rowH - badge) * 0.5f;
-            bool hovered = new Rect2(ix - 4f * k, yy, iw + 8f * k, rowH).HasPoint(_mouse);
-            if (hovered) Box(ref boxCur, ix - 4f * k, yy, iw + 8f * k, rowH, new Color("22363f"), default, 0f, 6f * k);
-            AddHot(Hot.Row, ix - 4f * k, yy, iw + 8f * k, rowH, ri, i);
-
-            // Who
-            if (row.WhoSlot >= 0) PlayerBadge(ref cur, ref boxCur, ref iconCur, row.WhoSlot, cx, by, badge, palette);
-            else FoeBadge(ref cur, ref boxCur, ref iconCur, row.WhoName, cx, by, badge);
-            cx += badge + 6f * k;
-
-            // Ability (with ×N)
-            var tex = AbilityIcon(row, out bool cover);
-            if (tex != null)
-            {
-                if (cover) Box(ref boxCur, cx - 1f * k, by - 1f * k, badge + 2f * k, badge + 2f * k, STrack, SEdge, 1f, 4f * k);
-                var ic = NextIcon(ref iconCur);
-                ic.Texture = tex;
-                if (cover) ic.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
-                ic.SetPosition(new Vector2(cx, by)); ic.SetSize(new Vector2(badge, badge));
-            }
-            else Box(ref boxCur, cx, by, badge, badge, SPanel, SEdge, 1f, 5f * k);
-            if (row.Count > 1)
-            {
-                var n = Text(ref cur, $"×{row.Count}", cx + badge - 8f * k, by + badge - 11f * k, 10, SInk, FontRole.Bold);
-                Box(ref boxCur, cx + badge - 10f * k, by + badge - 9f * k, MeasureLabel(n) + 4f * k, 13f * k, STrack, default, 0f, 6f * k);
-            }
-            cx += badge + 12f * k;
-
-            // Target
-            float ty = yy + (rowH - small) * 0.5f;
-            if (row.TargetSlot >= 0) PlayerBadge(ref cur, ref boxCur, ref iconCur, row.TargetSlot, cx, ty, small, palette);
-            else if (row.TargetName != null) FoeBadge(ref cur, ref boxCur, ref iconCur, row.TargetName, cx, ty, small);
-            cx += small + 8f * k;
-
-            // Bar + amount at its end
-            if (!row.HasAmount) continue;
-            float amtW = 30f * k;
-            float track = Math.Max(0f, ix + iw - cx - amtW - 6f * k);
-            float bw = fv.MaxRowAmount > 0 ? Math.Max(row.Amount > 0 ? 3f * k : 0f, track * row.Amount / fv.MaxRowAmount) : 0f;
-            var barColor = row.Kind switch
-            {
-                HitKind.Taken or HitKind.Absorbed => STaken,
-                HitKind.Buffered => ESavedBar,
-                HitKind.Healed => EHealedBar,
-                _ => SDealt,
-            };
-            var amtColor = row.Kind switch
-            {
-                HitKind.Taken or HitKind.Absorbed => new Color(LogPalette.Taken),
-                HitKind.Buffered => new Color(LogPalette.Saved),
-                HitKind.Healed => new Color(LogPalette.Healed),
-                _ => SInk,
-            };
-            if (bw > 0f) Box(ref boxCur, cx, yy + (rowH - 8f * k) * 0.5f, bw, 8f * k, barColor, default, 0f, 4f * k);
-            Text(ref cur, CountText(row.Amount, 2), cx + bw + 6f * k, yy + 1f * k, 13, amtColor, FontRole.Numeric);
-        }
-        if (more > 0) Text(ref cur, $"+ {more} more", ix, y + h - p - 16f * k, 12, SMuted);
     }
 
     // ===== Run recap =====
@@ -769,8 +961,7 @@ internal sealed partial class DamageDetailView
     {
         _hot.Clear();
         _screenFull = true;
-        _pagesNow = 0;
-        _labelsNow = snap.Labels;
+                _labelsNow = snap.Labels;
         LocalSlotNow = snap.PlayerCount > 1 ? snap.LocalSlot : -1;
         _eNative = EnsureFrameStyles();
         // Mockup px (1440x810) to screen, times the UI scale; labels are sized in the same px.

@@ -89,9 +89,17 @@ doesn't reliably reach controls on these layers.
   wheel arrives through the `SuppressPrefix` input hook, not engine GUI callbacks). The takeover draws the
   screens in `DamageDetailView.Screens.cs`, sized in mockup px (1440x810) times the viewport scale:
   - the **fight screen** (in combat, live on the last page; and a recap fight's click-through): sidebar split
-    bars and the shared per-round chart (all rounds, off-page ones dimmed; rows from `FightRounds.ToChartRows`), then a 3x2 grid of round cards paged by six (no scrolling; the wheel turns pages).
-    Its model is `Tracking/FightRounds.cs` (pure): hits folded per round into icon rows keyed by
-    (kind, who, ability, target), with ×N, paging and row fitting. Badges use the game's own art, resolved at runtime by
+    bars and the shared per-round chart (all rounds; rows from `FightRounds.ToChartRows`; rounds the log has scrolled
+    away from dimmed), then the **combat log**: one column, a collapsible block per round in order, ending with the
+    outcome line (`FightMeta.Outcome`, set at combat end, never written). A round's summary row has its taken | dealt
+    split bar, the cards played (per player and source, edged in the class colour), the enemy hits and a line count;
+    open, one line per merged hit with who / ability / target and a split bar on the same centre line. Every split
+    bar (sidebar, summaries, lines) is `SplitAt`. Stored fights open collapsed; live, the newest round is open and the
+    log stays at its bottom. Hovering a chart round previews it open, clicking opens and highlights it; "Expand all" /
+    "Collapse all" in the header; the wheel scrolls whole items, and only when the log overflows. The log's model is
+    `Tracking/FightLog.cs` (pure: `RoundFold` fold state, items, windowed scrolling, summary groupings, the split
+    scale, the outcome line) over `Tracking/FightRounds.cs` (pure): hits folded per round into icon rows keyed by
+    (kind, who, ability, target), with ×N. Badges use the game's own art, resolved at runtime by
     `Ui/GameArt.cs` (pure path mapping mirroring the game's getters): a player is their class icon
     (`character_icon_<entry>`) in a ring of the class colour; an enemy (the game has no monster portraits) is the
     fight's room art, i.e. the boss's map icon (`EncounterModel.BossNodePath` + `.png`, else its `run_history` icon), the

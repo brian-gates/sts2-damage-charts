@@ -21,9 +21,10 @@ internal sealed class FightMeta
     public bool FromEvent;     // the combat was started by an event (its room is an event room)
     public string? EncounterId;    // the encounter's model id ("ENCOUNTER.KAISER_CRAB_BOSS"); art lookups only, never written
     public string? BossNodePath;   // EncounterModel.BossNodePath (a boss's map node; "<path>.png" is its picture)
+    public FightOutcome Outcome;   // decided at combat end (the fight log's last line); never written
 
     public FightMeta Clone() => new() { Floor = Floor, Name = Name, Kind = Kind, Rounds = Rounds, FromEvent = FromEvent,
-                                        EncounterId = EncounterId, BossNodePath = BossNodePath };
+                                        EncounterId = EncounterId, BossNodePath = BossNodePath, Outcome = Outcome };
 
     // RoomType / MapPointType enum names ("Monster", "Elite", "Boss"); anything else is not a fight tag.
     public static FightKind KindFromRoomType(string? roomType)
