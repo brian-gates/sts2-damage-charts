@@ -154,5 +154,32 @@ public class FightRoundsTests
         var d = FightRounds.RowDetail(v.Rounds[0].Rows[0], 1, s => "Brian");
         Assert.Equal("Attack", d.Title);
         Assert.Equal("Cultist → Brian · Round 1", d.Players[0].Label);
+        // An attack on a player is taken: only the taken side shows.
+        Assert.Equal(6, d.Players[0].TakenTotal);
+        Assert.Single(d.Players[0].Taken);
+        Assert.False(d.ShowsDealt(d.Players[0]));
+        Assert.True(d.ShowsTaken(d.Players[0]));
+    }
+
+    [Fact]
+    public void RowDetailForADealtRowHidesTheTakenSide()
+    {
+        var v = FightRounds.Build(new List<Hit> { Dealt(1, 0, "Sky Shot", "Toadpole", 23) }, 1);
+        var d = FightRounds.RowDetail(v.Rounds[0].Rows[0], 1, s => "The Fool");
+        Assert.True(d.ShowsDealt(d.Players[0]));
+        Assert.False(d.ShowsTaken(d.Players[0]));
+        Assert.Equal("Dealt", d.Players[0].DealtLabel);
+    }
+
+    [Fact]
+    public void RowDetailLabelsHealsAndCountsDroppedHits()
+    {
+        var hits = new List<Hit>();
+        for (int i = 0; i < FightRounds.HitsKept + 1; i++)
+            hits.Add(new Hit(1, HitKind.Healed, 0, "Reaper", null, 0, null, -1, 2));
+        var d = FightRounds.RowDetail(FightRounds.Build(hits, 1).Rounds[0].Rows[0], 1, s => "Brian");
+        Assert.Equal("Healed", d.Players[0].DealtLabel);
+        Assert.Equal("Heal 1", d.Players[0].Dealt[0].Name);
+        Assert.Equal("+ 1 more hit", d.Players[0].Dealt[^1].Name);
     }
 }

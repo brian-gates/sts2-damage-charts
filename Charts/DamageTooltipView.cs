@@ -152,11 +152,16 @@ internal sealed class DamageTooltipView
                 y += rowH;
             }
 
-            AmountRow(ref cur, native, "Dealt", pd.DealtTotal.ToString(), UiTheme.Cream, body, num, F(20, u), left, right, y, rowH, amtW);
-            y += rowH;
-            y = SourceRows(ref cur, ref iconCur, native, d, pd.Dealt, false, k, body, num, dim, u, indent, right, y, rowH, iconSz, gap, amtW);
+            bool showDealt = d.ShowsDealt(pd), showTaken = d.ShowsTaken(pd);
+            if (showDealt)
+            {
+                AmountRow(ref cur, native, pd.DealtLabel, pd.DealtTotal.ToString(), UiTheme.Cream, body, num, F(20, u), left, right, y, rowH, amtW);
+                y += rowH;
+                y = SourceRows(ref cur, ref iconCur, native, d, pd.Dealt, false, k, body, num, dim, u, indent, right, y, rowH, iconSz, gap, amtW);
+            }
+            if (!showTaken) continue;
 
-            y += 4f * u;
+            if (showDealt) y += 4f * u;
             float takenX = left;
             if (native && pd.TakenTotal > 0)
             {

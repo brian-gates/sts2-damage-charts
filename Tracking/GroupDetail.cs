@@ -57,6 +57,7 @@ internal sealed class PlayerDetail
     public List<DetailRow> Dealt = new();     // sorted by amount, descending (all of them; the view trims)
     public long TakenTotal;
     public List<DetailRow> Taken = new();     // empty when the taken side has no by-source breakdown
+    public string DealtLabel = "Dealt";       // the first section's heading ("Healed", "Saved by Buffer" for such rows)
 }
 
 internal sealed class GroupDetail
@@ -65,6 +66,11 @@ internal sealed class GroupDetail
     public bool ShowPct;                      // amounts read "12 (40%)"
     public int MaxRows = 5;                   // per source list, before "+ N more"
     public List<PlayerDetail> Players = new();
+    public bool HideEmptySides;               // skip a section with no total and no rows (one-sided cards)
+
+    // Whether a player's dealt / taken section is drawn.
+    public bool ShowsDealt(PlayerDetail p) => !HideEmptySides || p.DealtTotal != 0 || p.Dealt.Count > 0;
+    public bool ShowsTaken(PlayerDetail p) => !HideEmptySides || p.TakenTotal != 0 || p.Taken.Count > 0;
 }
 
 internal static class GroupDetails

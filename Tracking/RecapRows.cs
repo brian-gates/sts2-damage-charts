@@ -123,7 +123,7 @@ internal static class RecapRows
     public static GroupDetail SourceDetail(string playerLabel, bool taken, ShareRow row,
         IReadOnlyList<(int Fight, FightMeta Meta, long Amount, int Hits)> byFight, int maxFights = 6)
     {
-        var d = new GroupDetail { Title = row.Name, ShowPct = false, MaxRows = maxFights };
+        var d = new GroupDetail { Title = row.Name, ShowPct = false, MaxRows = maxFights, HideEmptySides = true };
         string side = taken ? "taken" : "dealt";
         int hits = 0;
         foreach (var f in byFight) hits += f.Hits;
@@ -145,7 +145,7 @@ internal static class RecapRows
     {
         long sum = 0;
         foreach (var e in rest) sum += e.Total;
-        var d = new GroupDetail { Title = RestName, ShowPct = true, MaxRows = maxRows };
+        var d = new GroupDetail { Title = RestName, ShowPct = true, MaxRows = maxRows, HideEmptySides = true };
         var p = new PlayerDetail { Label = $"{playerLabel} · {Count(rest.Count, "source")}" };
         var rows = new List<DetailRow>(rest.Count);
         foreach (var e in rest) rows.Add(new DetailRow(e.Name, e.Total, e.Hits, e.Icon, GroupDetails.Pct(e.Total, playerTotal)));

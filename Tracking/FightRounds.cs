@@ -214,17 +214,30 @@ internal static class FightRounds
             HitKind.Healed => "healed",
             _ => "used",
         };
-        var d = new GroupDetail { Title = title, ShowPct = false, MaxRows = HitsKept };
-        var p = new PlayerDetail { Slot = Math.Max(0, row.WhoSlot), Label = $"{line} · Round {round}" };
+        var d = new GroupDetail { Title = title, ShowPct = false, MaxRows = HitsKept, HideEmptySides = true };
+        // The label's colour is the who's: a player's own slot, else the target player's.
+        int colorSlot = row.WhoSlot >= 0 ? row.WhoSlot : Math.Max(0, row.TargetSlot);
+        var p = new PlayerDetail { Slot = colorSlot, Label = $"{line} · Round {round}" };
+        p.DealtLabel = row.Kind switch
+        {
+            HitKind.Healed => "Healed",
+            HitKind.Buffered => "Saved by Buffer",
+            HitKind.Potion => "Used",
+            _ => "Dealt",
+        };
+        var hits = new List<DetailRow>();
         if (row.HasAmount)
         {
-            p.DealtTotal = row.Amount;
+            string hit = row.Kind == HitKind.Healed ? "Heal" : "Hit";
             for (int i = 0; i < row.Hits.Count; i++)
-                p.Dealt.Add(new DetailRow($"Hit {i + 1}", row.Hits[i], 0, null, 0));
+                hits.Add(new DetailRow($"{hit} {i + 1}", row.Hits[i], 0, null, 0));
             if (row.Count > row.Hits.Count)
-                p.Dealt.Add(new DetailRow($"+ {row.Count - row.Hits.Count} more hits", row.Amount - Sum(row.Hits), 0, null, 0));
+                hits.Add(new DetailRow($"+ {RecapRows.Count(row.Count - row.Hits.Count, "more hit")}", row.Amount - Sum(row.Hits), 0, null, 0));
         }
-        else p.Dealt.Add(new DetailRow(kind, 0, row.Count, row.Icon, 0));
+        else hits.Add(new DetailRow(kind, 0, row.Count, row.Icon, 0));
+        // A hit on a player (or their pet) reads as taken, in red; everything else on the first section.
+        if (row.IsTaken) { p.TakenTotal = row.Amount; p.Taken = hits; }
+        else { p.DealtTotal = row.HasAmount ? row.Amount : row.Count; p.Dealt = hits; }
         d.Players.Add(p);
         return d;
     }

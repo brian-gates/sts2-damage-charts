@@ -186,19 +186,24 @@ internal sealed partial class DamageDetailView
     private void SplitBar(ref int cur, ref int boxCur, ref int barCur, float x, float y, float w, float barH, long taken, long dealt,
                           long scale, float k, int size)
     {
-        float numW = 34f * k, gap = 6f * k;
+        // The numbers sit against the centre line; each bar starts right where its number ends and grows outward.
+        // Bar lengths share one scale (the side's room minus the widest number slot), so bars compare across rows.
+        float numW = 34f * k, gap = 5f * k;
         float mid = x + w * 0.5f;
-        float half = Math.Max(0f, w * 0.5f - numW - gap * 1.5f);
+        var tl = Text(ref cur, CountText(taken, 2), 0f, y - 1f * k, size, new Color(LogPalette.Taken), FontRole.Numeric);
+        var dl = Text(ref cur, CountText(dealt, 2), 0f, y - 1f * k, size, SDealt, FontRole.Numeric);
+        float tW = MeasureLabel(tl), dW = MeasureLabel(dl);
+        tl.SetPosition(new Vector2(mid - gap - tW, y - 1f * k));
+        dl.SetPosition(new Vector2(mid + gap, y - 1f * k));
+        float half = Math.Max(0f, w * 0.5f - numW - gap * 2f);
         float tw = scale > 0 ? half * taken / scale : 0f, dw = scale > 0 ? half * dealt / scale : 0f;
         float by = y + (16f * k - barH) * 0.5f;
-        if (tw > 0f) Box(ref boxCur, mid - gap * 0.5f - numW - gap - tw, by, tw, barH, STaken, default, 0f, barH * 0.5f, right: false);
-        if (dw > 0f) Box(ref boxCur, mid + gap * 0.5f + numW + gap, by, dw, barH, SDealt, default, 0f, barH * 0.5f, left: false);
+        if (tw > 0f) Box(ref boxCur, mid - gap - tW - gap - tw, by, tw, barH, STaken, default, 0f, barH * 0.5f, right: false);
+        if (dw > 0f) Box(ref boxCur, mid + gap + dW + gap, by, dw, barH, SDealt, default, 0f, barH * 0.5f, left: false);
         var line = NextBar(ref barCur);
         line.Color = SLine;
         line.SetPosition(new Vector2(mid - 0.5f * k, y + 1f * k));
         line.SetSize(new Vector2(Math.Max(1f, k), 14f * k));
-        Text(ref cur, CountText(taken, 2), mid - gap * 0.5f - numW, y - 1f * k, size, new Color(LogPalette.Taken), FontRole.Numeric, numW, HorizontalAlignment.Right);
-        Text(ref cur, CountText(dealt, 2), mid + gap * 0.5f, y - 1f * k, size, SDealt, FontRole.Numeric, numW);
     }
 
     // Set by the mod: each player's class icon (res://, GameArt.ClassIconPath) and, in combat, this fight's meta (for
@@ -253,10 +258,13 @@ internal sealed partial class DamageDetailView
     {
         if (_foeTexResolved && ReferenceEquals(meta, _foeTexMeta)) return;
         _foeTexMeta = meta; _foeTexResolved = true; _foeTex = null;
-        if (meta == null) return;
         try
         {
-            foreach (var p in GameArt.EnemyIconCandidates(meta.Kind, meta.EncounterId, meta.BossNodePath))
+            // No meta (a fight stored before it was captured): the plain monster room icon, never initials if it loads.
+            var candidates = meta == null
+                ? GameArt.EnemyIconCandidates(FightKind.Unknown, null, null)
+                : GameArt.EnemyIconCandidates(meta.Kind, meta.EncounterId, meta.BossNodePath);
+            foreach (var p in candidates)
                 if (LoadTex(p) is { } t) { _foeTex = t; break; }
         }
         catch { _foeTex = null; }
@@ -390,7 +398,6 @@ internal sealed partial class DamageDetailView
                     for (int i = 0; i < nr; i++)
                         Text(ref cur, $"R{fv.Rounds[i].Round}", ix + colW * i, cy + upH + downH + 4f * k, 10, SLine, width: colW, align: HorizontalAlignment.Center);
             }
-            Text(ref cur, "Click a round to jump to it", ix, py + p2H - 26f * k, 12, SMuted);
         }
 
         // ----- Round cards: 3 x 2, one page -----
@@ -418,9 +425,15 @@ internal sealed partial class DamageDetailView
             bx += 44f * k;
         }
         var pl = Text(ref cur, page.Label, bx, fy, 13, SMuted);
+        float pagerEnd = bx + MeasureLabel(pl);
         if (page.Pages > 1 && canNext)
-            Button(ref cur, ref boxCur, "›", bx + MeasureLabel(pl) + 10f * k, fy - 4f * k, 36f * k, 28f * k, k, Hot.PageNext, page.Page, page.Pages);
-        Text(ref cur, "Hover a row for names and hits", gx, fy, 13, SMuted, width: gw, align: HorizontalAlignment.Right);
+        {
+            Button(ref cur, ref boxCur, "›", pagerEnd + 10f * k, fy - 4f * k, 36f * k, 28f * k, k, Hot.PageNext, page.Page, page.Pages);
+            pagerEnd += 46f * k;
+        }
+        float hintX = pagerEnd + 24f * k;
+        if (gx + gw - hintX > 120f * k)
+            Text(ref cur, "Hover a row for names and hits", hintX, fy, 13, SMuted, width: gx + gw - hintX, align: HorizontalAlignment.Right);
     }
 
     private int LocalSlotNow;
@@ -568,9 +581,11 @@ internal sealed partial class DamageDetailView
         float chartW = right - chartX;
         PanelBg(ref boxCur, chartX, chartY, chartW, chartH, k);
         float ix = chartX + 16f * k, iw = chartW - 32f * k;
-        Text(ref cur, "Damage per fight", ix, chartY + 10f * k, 15, SInk, FontRole.Bold);
-        Text(ref cur, "Dealt above the line, taken below · hover for numbers, click for the fight", ix, chartY + 12f * k, 12, SMuted,
-            width: iw, align: HorizontalAlignment.Right);
+        var ct = Text(ref cur, "Damage per fight", ix, chartY + 10f * k, 15, SInk, FontRole.Bold);
+        float hintX = ix + MeasureLabel(ct) + 24f * k;
+        if (ix + iw - hintX > 120f * k)
+            Text(ref cur, "Dealt above the line, taken below · hover for numbers, click for the fight", hintX, chartY + 12f * k, 12, SMuted,
+                width: ix + iw - hintX, align: HorizontalAlignment.Right);
         int n = _cols.Count;
         if (n == 0) return;
         long maxD = 0, maxT = 0;
@@ -649,7 +664,7 @@ internal sealed partial class DamageDetailView
             Text(ref cur, CountText(vals[i], 2), tx + 7f * k, cy + 18f * k, 17, STiles[i].Value, FontRole.Numeric, tw - 10f * k);
         }
         cy += th + 8f * k;
-        Text(ref cur, BlockText(ps.BlockTotal, ps.AbsorbedTotal), ix, cy, 12, SMuted);
+        Text(ref cur, BlockText(ps.BlockTotal, ps.AbsorbedTotal), ix, cy, 12, SMuted, width: iw);
         cy += 22f * k;
         if (potionsLine)
         {
