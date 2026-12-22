@@ -70,6 +70,15 @@ internal sealed class ForecastLedgerView
         if (!IsValid()) return;
         try
         {
+            // Nothing to add when no round has lost (or can lose) HP and nothing is incoming: an empty
+            // "HP lost / round" header with a lone "now" row reads as broken, so stay hidden instead.
+            var rounds = BuildRounds(r, history, localSlot, currentRound);
+            bool timeline = false;
+            foreach (var rd in rounds) if (rd.Loss > 0 || rd.Potential > 0 || rd.MaxL > 0) { timeline = true; break; }
+            bool anyItem = false;
+            foreach (var it in r.Items) if (it.Kind != ForecastKind.Hidden && it.Total > 0) { anyItem = true; break; }
+            if (!timeline && !anyItem && !r.HasHidden) { _layer.Visible = false; return; }
+
             _layer.Visible = true;
             Vector2 vp;
             try { vp = _container.GetViewportRect().Size; } catch { vp = new Vector2(1920, 1080); }
@@ -87,8 +96,7 @@ internal sealed class ForecastLedgerView
             // No title or In/Block/Loss footer: the forecast panel this hovers already shows them. The ledger
             // adds only what the panel can't: the per-round history and the itemized sources.
             // ---- Timeline: HP lost per round (frozen history + live current round) ----
-            var rounds = BuildRounds(r, history, localSlot, currentRound);
-            if (rounds.Count > 0)
+            if (timeline)
             {
                 var tl = Next(ref cur, F(11, sc), new Color(UiTheme.Cream.R, UiTheme.Cream.G, UiTheme.Cream.B, 0.55f), _bodyFont);
                 tl.Text = "HP lost / round";
@@ -120,11 +128,14 @@ internal sealed class ForecastLedgerView
                     }
                     y += barRowH;
                 }
-                y += 5f * sc;
-                var sepT = Next(ref cur, F(11, sc), new Color(UiTheme.Cream.R, UiTheme.Cream.G, UiTheme.Cream.B, 0.4f), _bodyFont);
-                sepT.Text = "─────────";
-                sepT.SetPosition(new Vector2(pad, y));
-                y += rowH;
+                if (anyItem || r.HasHidden)
+                {
+                    y += 5f * sc;
+                    var sepT = Next(ref cur, F(11, sc), new Color(UiTheme.Cream.R, UiTheme.Cream.G, UiTheme.Cream.B, 0.4f), _bodyFont);
+                    sepT.Text = "─────────";
+                    sepT.SetPosition(new Vector2(pad, y));
+                    y += rowH;
+                }
             }
 
             // ---- Current-round source breakdown ----
