@@ -1471,6 +1471,7 @@ internal sealed partial class DamageDetailView
             _icons.Add(ic);
         }
         ic.Visible = true;
+        if (ic.StretchMode != TextureRect.StretchModeEnum.KeepAspectCentered) ic.StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered;
         cursor++;
         return ic;
     }

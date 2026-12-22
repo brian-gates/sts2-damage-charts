@@ -124,6 +124,7 @@ public static class DamageChartsMod
     private static bool _combatResolved;      // this combat reached a win/loss (not abandoned); final at OnCombatEnd
     private static readonly HashSet<Creature> _escaped = new();   // enemies that fled this fight (CombatState.EscapedCreatures)
     private static FightMeta _fightMeta = new(); // this combat's floor / name / elite-boss / rounds, for the recap
+    private static string?[] _playerIcons = Array.Empty<string?>();   // per slot: the character's class icon (res://), or null
     // Per-run damage stats file (single-player and co-op; "run_stats_file": false turns it off). See RunStatsFile.cs.
     private static bool _runStatsFile = true;
     private static string _modVersion = BuildTag; // run stats "mod_version" (RunStatsFile.ModVersion); never empty
@@ -845,13 +846,28 @@ public static class DamageChartsMod
         catch { }
     }
 
+    // Each player's class icon (CharacterModel.IconTexturePath: images/ui/top_panel/character_icon_<entry>.png), when
+    // the game ships it; null entries draw the letter badge.
+    private static string?[] ClassIcons(IReadOnlyList<Player> players)
+    {
+        var icons = new string?[players.Count];
+        for (int i = 0; i < players.Count; i++)
+        {
+            try
+            {
+                string? p = GameArt.ClassIconPath(ModelIdOf(players[i].Character));
+                if (p != null && ResourceLoader.Exists(p)) icons[i] = p;
+            }
+            catch { }
+        }
+        return icons;
+    }
+
     // res://images/orbs/<entry>.png for an orb's model id ("ORB.LIGHTNING_ORB"), when the game ships it; else null.
     private static string? OrbIconPath(string? id)
     {
-        if (string.IsNullOrEmpty(id)) return null;
-        string entry = id![(id.LastIndexOf('.') + 1)..].ToLowerInvariant();
-        if (entry.Length == 0) return null;
-        string p = $"res://images/orbs/{entry}.png";
+        string? p = GameArt.OrbIconPath(id);   // OrbModel.IconPath
+        if (p == null) return null;
         try { return ResourceLoader.Exists(p) ? p : null; } catch { return null; }
     }
 
@@ -1345,6 +1361,7 @@ public static class DamageChartsMod
                         _bars?.Hide(); _forecast?.Hide(); _forecastLedger?.Hide();
                         _detail.SummaryMode = false; _detail.RecapMode = false; _detail.UiScaleMul = _uiScale;
                         _detail.Redesign = !_classicDetail;
+                        _detail.PlayerIcons = _playerIcons; _detail.LiveFight = _fightMeta;
                         _detail.SetVisible(true);
                         _detail.Render(_tracker.SourceSnapshot(), _playerColors);
                         _detail.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left));
@@ -1401,7 +1418,7 @@ public static class DamageChartsMod
                 _bars?.Hide(); _forecast?.Hide(); _forecastLedger?.Hide(); _summaryActive = false;
                 _detail.SummaryMode = false; _detail.RecapMode = true; _detail.UiScaleMul = _uiScale; _detail.SetVisible(true);
                 _detail.Redesign = !_classicDetail;
-                _detail.Run = _run;
+                _detail.Run = _run; _detail.PlayerIcons = _playerIcons;
                 _detail.Render(_run.RunSourceSnapshot(), _playerColors);
                 _detail.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left));
                 if (_detail.TakeCloseRequest()) { _recapVisible = false; _detail.RecapMode = false; _detail.SetVisible(false); }
@@ -1649,6 +1666,9 @@ public static class DamageChartsMod
             if (m.Kind == FightKind.Unknown) m.Kind = FightMeta.KindFromRoomType(InstanceGet(room, "RoomType")?.ToString());
             if (m.Kind == FightKind.Unknown)
                 m.Kind = FightMeta.KindFromRoomType(InstanceGet(InstanceGet(rs, "CurrentMapPoint"), "PointType")?.ToString());
+            // For the fight screen's enemy badge: the encounter id (a boss's run history icon) and a boss's map node.
+            m.EncounterId = ModelIdOf(enc);
+            if (m.Kind == FightKind.Boss && InstanceGet(enc, "BossNodePath") is string bnp && bnp.Length > 0) m.BossNodePath = bnp;
             string? name = enc != null ? TextHelper.SafeGetText(() => InstanceGet(enc, "Title")) : null;
             if (!GroupDetails.LooksLikeLocKey(name)) m.Name = name!.Trim();
             // An event's fight: the combat room names its parent event, or the base room is the event room.
@@ -1696,6 +1716,7 @@ public static class DamageChartsMod
             if (!isMe && ClassRepeats(_players, i) && PlayerName(_players[i]) is { } who) name = $"{name} · {who}";
             labels[i] = isMe && _players.Count > 1 ? $"{name} (You)" : name;
         }
+        _playerIcons = ClassIcons(_players);
 
         _summaryActive = false; // a new fight clears any lingering end-of-combat summary
         _summaryAvailable = false;

@@ -22,6 +22,7 @@
     <Compile Include="../Tracking/GroupDetail.cs" Link="GroupDetail.cs" />
     <Compile Include="../Tracking/FightRounds.cs" Link="FightRounds.cs" />
     <Compile Include="../Tracking/RecapRows.cs" Link="RecapRows.cs" />
+    <Compile Include="../Ui/GameArt.cs" Link="GameArt.cs" />
     <Compile Include="../Tracking/SelfKill.cs" Link="SelfKill.cs" />
     <Compile Include="../Forecast/SelfHarmText.cs" Link="SelfHarmText.cs" />
     <Compile Include="../Forecast/SelfDamagePowers.cs" Link="SelfDamagePowers.cs" />

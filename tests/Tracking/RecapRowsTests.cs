@@ -46,6 +46,48 @@ public class RecapRowsTests
     }
 
     [Fact]
+    public void SoloCardListsTopEightAndIsSizedToItsContent()
+    {
+        // 3 dealt sources, 1 taken source: 4 lines at the tallest row height, nowhere near the 600 px available.
+        var (top, rowH, h) = RecapRows.FitCards(1, new[] { 3 }, new[] { 1 }, false, 600f);
+        Assert.Equal(8, top);
+        Assert.Equal(RecapRows.RowMax, rowH);
+        Assert.Equal(RecapRows.CardBase + 4 * RecapRows.RowMax, h);
+    }
+
+    [Fact]
+    public void FourPlayersListTopFourAndShrinkBeforeFolding()
+    {
+        var many = new[] { 20, 20, 20, 20 };
+        var (top, rowH, h) = RecapRows.FitCards(4, many, many, true, 450f);
+        Assert.Equal(4, top);                                           // 5 + 5 lines
+        Assert.True(rowH < RecapRows.RowMax && rowH >= RecapRows.RowMin);
+        Assert.True(h <= 450.5f);
+    }
+
+    [Fact]
+    public void FoldsMoreWhenEvenSmallRowsDoNotFit()
+    {
+        var many = new[] { 20 };
+        var (top, rowH, _) = RecapRows.FitCards(1, many, many, false, 188f + 10 * 22f);
+        Assert.Equal(4, top);                                           // 5 + 5 lines at 22 px
+        Assert.Equal(RecapRows.RowMin, rowH);
+    }
+
+    [Theory]
+    [InlineData(0, 4, 1)]
+    [InlineData(5, 4, 5)]
+    [InlineData(6, 4, 5)]
+    [InlineData(3, 8, 3)]
+    public void LinesCountTheRestRow(int count, int top, int want) => Assert.Equal(want, RecapRows.Lines(count, top));
+
+    [Theory]
+    [InlineData(1, "1 fight")]
+    [InlineData(0, "0 fights")]
+    [InlineData(14, "14 fights")]
+    public void CountPluralizes(long n, string want) => Assert.Equal(want, RecapRows.Count(n, "fight"));
+
+    [Fact]
     public void BarWidthKeepsAFloorForTinySharesAndNoneForZero()
     {
         Assert.Equal(50f, RecapRows.BarWidth(0.5, 100f, 2f));

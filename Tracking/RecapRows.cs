@@ -53,6 +53,42 @@ internal static class RecapRows
         return rows;
     }
 
+    // ----- Player card sizing (mockup px) -----
+    // A card is its fixed parts (badge row, tiles, block line, two list headings, padding) plus one line per source
+    // row and a potions line when anyone used one. Cards are sized to their content, never stretched.
+    public const float CardBase = 188f, PotionsLine = 20f, RowMax = 28f, RowMin = 22f;
+
+    // Lines a list of `count` sources takes with `top` shown: all of them when at most one would fold, else top + the
+    // "Everything else" row; an empty list still shows its "—" line.
+    public static int Lines(int count, int top) => Math.Max(1, count <= top + 1 ? count : top + 1);
+
+    // How many sources each card lists and how tall rows and cards are: top 8 with one or two players (wider cards
+    // have room), top 4 with more, fewer only when even RowMin rows would not fit `available`. Every card gets the
+    // tallest card's height so they line up.
+    public static (int Top, float RowH, float Height) FitCards(int players, int[] dealtCounts, int[] takenCounts,
+                                                                bool anyPotions, float available)
+    {
+        int prefer = players <= 2 ? 8 : TopSources;
+        float fixedH = CardBase + (anyPotions ? PotionsLine : 0f);
+        (int, float, float) last = default;
+        for (int top = prefer; top >= 2; top--)
+        {
+            int lines = 0;
+            for (int s = 0; s < players; s++)
+            {
+                int d = s < dealtCounts.Length ? dealtCounts[s] : 0, t = s < takenCounts.Length ? takenCounts[s] : 0;
+                lines = Math.Max(lines, Lines(d, top) + Lines(t, top));
+            }
+            float rowH = Math.Clamp((available - fixedH) / Math.Max(1, lines), RowMin, RowMax);
+            last = (top, rowH, fixedH + lines * rowH);
+            if (last.Item3 <= available + 0.5f) return last;
+        }
+        return last;
+    }
+
+    // "1 fight", "3 fights" (regular English plurals only).
+    public static string Count(long n, string noun) => n == 1 ? $"{n} {noun}" : $"{n} {noun}s";
+
     public static double Share(long part, long total) => total > 0 ? Math.Clamp((double)part / total, 0.0, 1.0) : 0.0;
 
     // A bar's filled width for a share, never thinner than `min` for a non-zero amount (the site's 1% floor).
@@ -92,7 +128,7 @@ internal static class RecapRows
         int hits = 0;
         foreach (var f in byFight) hits += f.Hits;
         string label = $"{playerLabel} · {row.Pct}% of {side}";
-        if (hits > 0) label += $" · {hits} hits";
+        if (hits > 0) label += $" · {Count(hits, "hit")}";
         var p = new PlayerDetail { Label = label };
         var sorted = new List<(int Fight, FightMeta Meta, long Amount, int Hits)>(byFight);
         sorted.Sort((a, b) => a.Amount != b.Amount ? b.Amount.CompareTo(a.Amount) : a.Fight.CompareTo(b.Fight));
@@ -110,7 +146,7 @@ internal static class RecapRows
         long sum = 0;
         foreach (var e in rest) sum += e.Total;
         var d = new GroupDetail { Title = RestName, ShowPct = true, MaxRows = maxRows };
-        var p = new PlayerDetail { Label = $"{playerLabel} · {rest.Count} sources" };
+        var p = new PlayerDetail { Label = $"{playerLabel} · {Count(rest.Count, "source")}" };
         var rows = new List<DetailRow>(rest.Count);
         foreach (var e in rest) rows.Add(new DetailRow(e.Name, e.Total, e.Hits, e.Icon, GroupDetails.Pct(e.Total, playerTotal)));
         if (taken) { p.TakenTotal = sum; p.Taken = rows; }
@@ -123,7 +159,7 @@ internal static class RecapRows
     public static GroupDetail FightDetail(FightColumn col, string[] labels, int playerCount)
     {
         string title = FightLabel(col.Fight, col.Meta);
-        if (col.Meta.Rounds > 0) title += $"{GroupDetails.Sep}{col.Meta.Rounds} rounds";
+        if (col.Meta.Rounds > 0) title += $"{GroupDetails.Sep}{Count(col.Meta.Rounds, "round")}";
         var d = new GroupDetail { Title = title, ShowPct = false, MaxRows = 0 };
         for (int s = 0; s < playerCount; s++)
         {
