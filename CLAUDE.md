@@ -79,11 +79,23 @@ each `Tick`. Mouse interaction is poll-based (`UpdateMouse`/`TakeClick`/`TryGetH
 doesn't reliably reach controls on these layers.
 - `DamageChartView` — always-on draggable compact chart (position persisted as a viewport fraction).
 - `DamageDetailView` — the hotkey-toggled breakdown. Two modes: a **full-screen takeover** when
-  interactive (dim backdrop, wide columns, scrollable log via wheel/drag — wheel arrives through the
-  `SuppressPrefix` input hook, not engine GUI callbacks), and a compact click-through **summary** over
-  the rewards screen. Sized dynamically from the viewport per mode.
-- `DamageTooltipView` — hover popup near the cursor for a chart group: a round of the compact chart or of
-  the full view's per-round chart, or a fight of the recap's per-fight chart. It draws a `GroupDetail`
+  interactive, and a compact click-through **summary** over the rewards screen (with its scrollable log;
+  wheel arrives through the `SuppressPrefix` input hook, not engine GUI callbacks). The takeover draws the
+  screens in `DamageDetailView.Screens.cs`, sized in mockup px (1440x810) times the viewport scale:
+  - the **fight screen** (in combat, live on the last page; and a recap fight's click-through): sidebar split
+    bars and per-round chart, then a 3x2 grid of round cards paged by six (no scrolling; the wheel turns pages).
+    Its model is `Tracking/FightRounds.cs` (pure): hits folded per round into icon rows keyed by
+    (kind, who, ability, target), with ×N, paging and row fitting. Enemies have no portraits in the game, so an
+    enemy is a dark-red square with its initials, and a plain monster attack uses the attack-intent icon.
+  - the **run recap**: player cards and a per-fight chart, from `Tracking/RecapRows.cs` (pure: top 4 +
+    "Everything else", share bars, the chart split, hover-card details). The mod passes `Run` (the
+    `RunAggregate`), which now also keeps each fight's raw hits (`FightHits`), run-wide hit counts and
+    potions, and `SourceByFight` for a source row's hover card.
+  Hover regions and click targets are recorded while drawing (`_hot`) and read by `UpdateMouse`/`TryGetHover`;
+  the mod shows the hover card via `ShowDetailTips`. `classic_detail: true` falls back to the old layout E
+  (`RenderFull`: sidebar + scrolling round-card log).
+- `DamageTooltipView` — hover popup near the cursor for a chart group: a round of the compact chart, or
+  any `GroupDetail` the full view hands it (a round row, a recap source row or fight). It draws a `GroupDetail`
   (`Tracking/GroupDetail.cs`, pure: the model, per-round/per-fight builders and the group hit-test). Per-fight
   detail comes from `RunAggregate.FightDetail`, which keeps each fight's by-source breakdown plus a
   `FightMeta` (floor, encounter name, Elite/Boss, rounds) captured best-effort at combat start.

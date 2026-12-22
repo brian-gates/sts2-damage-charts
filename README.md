@@ -14,18 +14,24 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
 - **Damage Out | In / Round**: a small always-on chart stacked above the forecast, damage dealt vs taken
   for the last 8 rounds; hover a round for its breakdown. `show_bars: false` hides it, `bars_style:
   "full"` swaps in the larger chart.
-- **Combat stats** (hotkey, default **C**): a full-screen breakdown of damage **dealt** and **taken**
-  **by source**, a per-round chart (hover a round for each player's damage by source that round), the run so far, potions used, and a scrollable combat log (mouse
-  wheel, trackpad or scrollbar). Card and pet hits are always named, and so is much of the damage from
-  powers (Poison, Thorns), relics and potions; the rest shows as `Unknown`.
-  A hit your Buffer cancelled shows as its own highlighted line, such as `Cultist → you  24 (Buffer)`, with the HP it saved.
+- **Combat stats** (hotkey, default **C**): a full-screen fight screen. A sidebar shows each player's damage
+  taken | dealt as a split bar and a per-round chart (click a round to jump to it). Beside it, a 3x2 grid of
+  round cards, six rounds a page ("Rounds 7–12 of 14"; the arrows or mouse wheel turn pages, and in combat
+  it follows the newest round). Nothing scrolls. Each card has the round's taken | dealt bar, then one icon
+  row per hit: who (the player's class badge or the enemy's initials), the card, power or attack icon,
+  the target, a bar and the amount. Repeated hits merge into one row with ×N. Hover a row to see the names
+  and each hit. Card and pet hits are always named, and so is much of the damage from powers (Poison,
+  Thorns), relics and potions; the rest shows as `Unknown`. A hit your Buffer cancelled shows as its own
+  row, with the HP it saved.
 - **End-of-combat summary**: a compact version beside the rewards list after each fight, with potions
   used. C hides and shows it until you move on.
-- **Run recap**: the same hotkey out of combat (e.g. on the victory/death screen) opens a run-wide recap
-  of dealt / taken / healed / block (plus absorbed, when a pet like Wuppy or Osty took hits for you), by
-  source and per fight. Hover a fight in the recap's chart for its
-  floor, encounter (Elite/Boss tagged), rounds, and each player's top damage dealt and taken sources,
-  healing and block.
+- **Run recap**: the same hotkey out of combat (e.g. on the victory/death screen) opens a run-wide recap,
+  laid out like Spire Sync's run page. Each player gets a card with dealt / taken / healed / saved tiles,
+  block (plus absorbed, when a pet like Wuppy or Osty took hits for you), potions used, and their top 4
+  sources dealt and taken plus an "Everything else" row. Each bar shows that source's share of the
+  player's total. Below that, a per-fight chart shows dealt above the line and taken below, with boss
+  and elite fights marked. Hover a source row, "Everything else" or a fight for details. Click a fight
+  to open its fight screen (with arrows to the previous and next fight).
 - **Share** (victory and death screens): a Share button that makes the run public on
   [Spire Sync](https://spiresync.app/) and copies its link. Works with Spire Sync 0.3.3 or later,
   running and signed in; otherwise the button says what to do (open Spire Sync, or sign in to it). The
@@ -161,6 +167,8 @@ After the first publish, subscribe in-client and verify the overlay loads in a r
 - `summary_on_combat_end`: set `false` to skip the end-of-combat summary.
 - `run_recap`: set `false` to disable the out-of-combat run recap (the hotkey then only toggles the
   in-combat breakdown).
+- `classic_detail`: set `true` to use the pre-1.8 full view (source columns plus a scrolling combat log)
+  for combat stats and the recap, instead of the fight screen and player cards.
 - `show_bars`: **default `true`.** Set `false` to hide the always-on Damage Out | In / Round chart.
 - `bars_style`: `"compact"` (default), the small chart above the forecast, or `"full"` for the larger one.
 - `bars_anchor`: `"forecast"` (default) stacks the chart above the forecast; dragging it switches to
