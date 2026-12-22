@@ -112,6 +112,7 @@ public static class DamageChartsMod
     private static bool _summaryAvailable;    // post-combat moment (until the map opens): the hotkey toggles the summary
     private static bool _rewardsSeen;         // the rewards list has been on top during this post-combat moment
     private static bool _summaryOnEnd = true; // config
+    private static bool _classicDetail;       // config "classic_detail": the pre-1.8 full view instead of the fight screen / recap cards
     private static bool _recapVisible;        // on-demand run recap takeover showing (out of combat)
     private static bool _recapEnabled = true; // config
     private static float _uiScale = 1f;       // config: extra font/spacing multiplier for the takeover
@@ -301,6 +302,7 @@ public static class DamageChartsMod
             _fcAnchorPlayer = !(root.TryGetProperty("forecast_anchor", out var fan) && fan.ValueKind == JsonValueKind.String && fan.GetString() == "free");
             if (root.TryGetProperty("forecast_debug", out var fdb) && fdb.ValueKind == JsonValueKind.True) ForecastReader.Debug = true;
             if (root.TryGetProperty("summary_on_combat_end", out var su) && su.ValueKind == JsonValueKind.False) _summaryOnEnd = false;
+            _classicDetail = root.TryGetProperty("classic_detail", out var cd) && cd.ValueKind == JsonValueKind.True;
             if (root.TryGetProperty("run_recap", out var rr) && rr.ValueKind == JsonValueKind.False) _recapEnabled = false;
             if (root.TryGetProperty("ui_scale", out var us) && us.ValueKind == JsonValueKind.Number && us.TryGetSingle(out float uss)) _uiScale = Math.Clamp(uss, 0.5f, 4f);
             if (root.TryGetProperty("source_hooks", out var shk) && shk.ValueKind == JsonValueKind.False) _sourceHooks = false;
@@ -333,6 +335,7 @@ public static class DamageChartsMod
                 ["hotkey"] = _hotkeySpec,
                 ["show_bars"] = _showBars,
                 ["summary_on_combat_end"] = _summaryOnEnd,
+                ["classic_detail"] = _classicDetail,
                 ["pos_x_frac"] = (float)Math.Round(pos.X, 4),
                 ["pos_y_frac"] = (float)Math.Round(pos.Y, 4),
                 ["forecast"] = _showForecast,
@@ -1341,11 +1344,12 @@ public static class DamageChartsMod
                         // Full-screen breakdown is up: it takes over; hide the compact bars.
                         _bars?.Hide(); _forecast?.Hide(); _forecastLedger?.Hide();
                         _detail.SummaryMode = false; _detail.RecapMode = false; _detail.UiScaleMul = _uiScale;
+                        _detail.Redesign = !_classicDetail;
                         _detail.SetVisible(true);
                         _detail.Render(_tracker.SourceSnapshot(), _playerColors);
                         _detail.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left));
                         if (_detail.TakeCloseRequest()) { _detailVisible = false; _detail.SetVisible(false); } // ✕ clicked
-                        else ShowDetailCloseTip();
+                        else ShowDetailTips();
 
                     }
                     else if (IsFightEndingNow())
@@ -1396,10 +1400,12 @@ public static class DamageChartsMod
                 // so it can appear on top of the game's end screen.
                 _bars?.Hide(); _forecast?.Hide(); _forecastLedger?.Hide(); _summaryActive = false;
                 _detail.SummaryMode = false; _detail.RecapMode = true; _detail.UiScaleMul = _uiScale; _detail.SetVisible(true);
+                _detail.Redesign = !_classicDetail;
+                _detail.Run = _run;
                 _detail.Render(_run.RunSourceSnapshot(), _playerColors);
                 _detail.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left));
                 if (_detail.TakeCloseRequest()) { _recapVisible = false; _detail.RecapMode = false; _detail.SetVisible(false); }
-                else ShowDetailCloseTip();
+                else ShowDetailTips();
             }
             else if (_summaryActive && _detail != null)
             {
@@ -1592,6 +1598,24 @@ public static class DamageChartsMod
         string title = $"Close ({hotkey})";
         if (_closeTip == null || _closeTip.Title != title) _closeTip = new GroupDetail { Title = title, MaxRows = 0 };
         return _closeTip;
+    }
+
+    // The full view's hover card (a round row, a recap source row or fight column), else the close button's tip.
+    private static void ShowDetailTips()
+    {
+        if (_detail == null || _tooltip == null || !_detail.Visible) return;
+        try
+        {
+            if (!_detail.CloseHovered && _detail.TryGetHover(out var gd))
+            {
+                _tooltip.UiScaleMul = _uiScale;
+                _tooltip.Render(gd, _playerColors, RootMouse());
+                _tipShown = true;
+                return;
+            }
+        }
+        catch (Exception ex) { ErrorLog.Once("detail hover", ex); }
+        ShowDetailCloseTip();
     }
 
     // Hover tooltip for the breakdown's close/back button ("Close (C)"); a failure just leaves it hidden.

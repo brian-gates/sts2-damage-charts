@@ -21,7 +21,7 @@ namespace STS2_DamageCharts.Charts;
 // numeric variant for totals), the hover-tip panel for the summary, the main menu's dark_blur backstop
 // for the takeover, the scrollbar art from scenes/ui/scrollbar.tscn, and an icon on every source row.
 // Each piece falls back to the original look on its own when its asset is missing.
-internal sealed class DamageDetailView
+internal sealed partial class DamageDetailView
 {
     private const float SummaryWidth = 480f;
     private const float SummaryHeight = 540f;
@@ -125,6 +125,9 @@ internal sealed class DamageDetailView
     // When true, the full-screen takeover is the run recap (titled "Run Recap"; fight dividers between the
     // fights' round cards). Only meaningful when !SummaryMode.
     public bool RecapMode;
+    // The redesigned fight screen and recap (DamageDetailView.Screens.cs); false = the original layout E (config
+    // "classic_detail").
+    public bool Redesign = true;
     // Display string for the toggle key, shown in the close button's hover tip (set by the mod from config).
     public string HotkeyHint = "C";
 
@@ -255,6 +258,7 @@ internal sealed class DamageDetailView
     public void ScrollBy(int deltaRows)
     {
         if (deltaRows == 0) return;
+        if (WheelPage(deltaRows)) return;   // the fight screen pages its round grid instead
         _logOffset = Math.Max(0, _logOffset + deltaRows);
         _logAtBottom = false;
     }
@@ -273,6 +277,7 @@ internal sealed class DamageDetailView
             _btnHovered = overClose;
             _btnPressed = overClose && leftDown;
             if (leftDown && !_leftLast && overClose) _closeRequested = true;
+            ScreenMouse(m, leftDown && !_leftLast && !overClose);
             // The scrollbar is draggable in summary mode too: the summary's input catcher covers the panel,
             // so a click on the track never reaches the rewards screen underneath.
             bool overTrackX = m.X >= _sbHitL && m.X <= _sbHitR;
@@ -318,7 +323,7 @@ internal sealed class DamageDetailView
     public bool CloseHovered => Visible && _btnHovered && _closeRect.Size.X > 0f;
     public void SetVisible(bool v)
     {
-        if (v && !_panelVisible) { _btnShow = 0f; _btnHover = 0f; _btnPress = 0f; _btnHovered = false; _btnPressed = false; _blurT = 0f; }
+        if (v && !_panelVisible) { _btnShow = 0f; _btnHover = 0f; _btnPress = 0f; _btnHovered = false; _btnPressed = false; _blurT = 0f; ResetScreens(); }
         _panelVisible = v;
         if (!IsValid()) return;
         _layer.Visible = v;   // the input catcher lives on the layer (except the summary under the top bar)
@@ -560,7 +565,10 @@ internal sealed class DamageDetailView
             int cur = 0, barCur = 0, iconCur = 0, boxCur = 0;
             _frameCur = 0;
 
-            if (full)
+            _screenFull = false;
+            if (full && Redesign)
+                RenderScreens(ref cur, ref barCur, ref iconCur, ref boxCur, snap, palette, top);
+            else if (full)
             {
                 RenderFull(ref cur, ref barCur, ref iconCur, ref boxCur, snap, ps, palette, top, pad,
                     (recap ? "Run Recap" : "Combat Stats") + who);
