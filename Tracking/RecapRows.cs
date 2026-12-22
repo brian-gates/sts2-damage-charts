@@ -1,0 +1,152 @@
+using System;
+using System.Collections.Generic;
+
+namespace STS2_DamageCharts.Tracking;
+
+// Pure model behind the run recap's player cards and per-fight chart (layout of spiresync.app's run page):
+// each player's top sources as share-of-total rows with one "Everything else" row folding the rest, and the
+// per-fight dealt-above / taken-below columns. Compiled straight into the unit tests.
+
+// One source row of a player card. Share is the source's part of the player's total (0..1) and sizes the bar;
+// Pct is the same, rounded. IsRest marks the "Everything else" row (Rest holds what it folds).
+internal readonly record struct ShareRow(string Name, long Amount, string? Icon, double Share, int Pct, int Hits, bool IsRest);
+
+// One fight's column: per-player dealt and taken, and what the fight was (for the Elite / Boss markers).
+internal sealed class FightColumn
+{
+    public int Fight;                       // 1-based
+    public FightMeta Meta = new();
+    public long[] Dealt = Array.Empty<long>();
+    public long[] Taken = Array.Empty<long>();
+}
+
+// Where the chart's centre line sits and how tall each side may grow: one damage per pixel on both sides, the
+// line placed where the biggest dealt bar and the biggest taken bar meet (as spiresync.app's chartSplit).
+internal readonly record struct ChartSplit(float DealtH, float TakenH, double PxPerDamage);
+
+internal static class RecapRows
+{
+    public const int TopSources = 4;
+    public const string RestName = "Everything else";
+
+    // The top `top` sources of a list sorted by amount, then one "Everything else" row for the rest. A list with
+    // just one source past `top` shows it instead (folding a single source helps no one). `rest` gets the
+    // folded sources (empty when nothing was folded).
+    public static List<ShareRow> Top(IReadOnlyList<SourceEntry> sorted, long total, int top, out List<SourceEntry> rest)
+    {
+        rest = new List<SourceEntry>();
+        top = Math.Max(1, top);
+        var rows = new List<ShareRow>(Math.Min(sorted.Count, top + 1));
+        bool fold = sorted.Count > top + 1;
+        int shown = fold ? top : sorted.Count;
+        for (int i = 0; i < shown; i++)
+        {
+            var e = sorted[i];
+            rows.Add(new ShareRow(e.Name, e.Total, e.Icon, Share(e.Total, total), GroupDetails.Pct(e.Total, total), e.Hits, false));
+        }
+        if (fold)
+        {
+            long sum = 0;
+            for (int i = top; i < sorted.Count; i++) { rest.Add(sorted[i]); sum += sorted[i].Total; }
+            rows.Add(new ShareRow(RestName, sum, null, Share(sum, total), GroupDetails.Pct(sum, total), 0, true));
+        }
+        return rows;
+    }
+
+    public static double Share(long part, long total) => total > 0 ? Math.Clamp((double)part / total, 0.0, 1.0) : 0.0;
+
+    // A bar's filled width for a share, never thinner than `min` for a non-zero amount (the site's 1% floor).
+    public static float BarWidth(double share, float track, float min)
+    {
+        if (share <= 0 || track <= 0f) return 0f;
+        return Math.Clamp((float)(share * track), Math.Min(min, track), track);
+    }
+
+    public static ChartSplit Split(long maxDealt, long maxTaken, float height)
+    {
+        maxDealt = Math.Max(0, maxDealt);
+        maxTaken = Math.Max(0, maxTaken);
+        height = Math.Max(0f, height);
+        long sum = maxDealt + maxTaken;
+        if (sum <= 0) return new ChartSplit(height, 0f, 0.0);
+        double px = height / sum;
+        float dealtH = (float)(maxDealt * px);
+        return new ChartSplit(dealtH, height - dealtH, px);
+    }
+
+    // Which column the x falls in (columns `colW` wide from `left`), or -1 outside them.
+    public static int ColumnAt(float x, float left, float colW, int count)
+    {
+        if (count <= 0 || colW <= 0f || x < left) return -1;
+        int i = (int)((x - left) / colW);
+        return i < count ? i : -1;
+    }
+
+    // The hover card for one source row of a player card: its total and hits over the run, then the fights it
+    // did the most in ("F31 · Boss · Queen"), each with its amount.
+    public static GroupDetail SourceDetail(string playerLabel, bool taken, ShareRow row,
+        IReadOnlyList<(int Fight, FightMeta Meta, long Amount, int Hits)> byFight, int maxFights = 6)
+    {
+        var d = new GroupDetail { Title = row.Name, ShowPct = false, MaxRows = maxFights };
+        string side = taken ? "taken" : "dealt";
+        int hits = 0;
+        foreach (var f in byFight) hits += f.Hits;
+        string label = $"{playerLabel} · {row.Pct}% of {side}";
+        if (hits > 0) label += $" · {hits} hits";
+        var p = new PlayerDetail { Label = label };
+        var sorted = new List<(int Fight, FightMeta Meta, long Amount, int Hits)>(byFight);
+        sorted.Sort((a, b) => a.Amount != b.Amount ? b.Amount.CompareTo(a.Amount) : a.Fight.CompareTo(b.Fight));
+        var list = new List<DetailRow>(sorted.Count);
+        foreach (var f in sorted) list.Add(new DetailRow(FightLabel(f.Fight, f.Meta), f.Amount, f.Hits, null, 0));
+        if (taken) { p.TakenTotal = row.Amount; p.Taken = list; }
+        else { p.DealtTotal = row.Amount; p.Dealt = list; }
+        d.Players.Add(p);
+        return d;
+    }
+
+    // The hover card for an "Everything else" row: every folded source with its amount and share.
+    public static GroupDetail RestDetail(string playerLabel, bool taken, IReadOnlyList<SourceEntry> rest, long playerTotal, int maxRows = 10)
+    {
+        long sum = 0;
+        foreach (var e in rest) sum += e.Total;
+        var d = new GroupDetail { Title = RestName, ShowPct = true, MaxRows = maxRows };
+        var p = new PlayerDetail { Label = $"{playerLabel} · {rest.Count} sources" };
+        var rows = new List<DetailRow>(rest.Count);
+        foreach (var e in rest) rows.Add(new DetailRow(e.Name, e.Total, e.Hits, e.Icon, GroupDetails.Pct(e.Total, playerTotal)));
+        if (taken) { p.TakenTotal = sum; p.Taken = rows; }
+        else { p.DealtTotal = sum; p.Dealt = rows; }
+        d.Players.Add(p);
+        return d;
+    }
+
+    // The hover card for a fight column: what the fight was, then each player's dealt and taken.
+    public static GroupDetail FightDetail(FightColumn col, string[] labels, int playerCount)
+    {
+        string title = FightLabel(col.Fight, col.Meta);
+        if (col.Meta.Rounds > 0) title += $"{GroupDetails.Sep}{col.Meta.Rounds} rounds";
+        var d = new GroupDetail { Title = title, ShowPct = false, MaxRows = 0 };
+        for (int s = 0; s < playerCount; s++)
+        {
+            d.Players.Add(new PlayerDetail
+            {
+                Slot = s,
+                Label = playerCount > 1 ? GroupDetails.PlayerLabel(labels, s) : "",
+                DealtTotal = s < col.Dealt.Length ? col.Dealt[s] : 0,
+                TakenTotal = s < col.Taken.Length ? col.Taken[s] : 0,
+            });
+        }
+        return d;
+    }
+
+    // "F31 · Boss · Queen", "F7 · Cultist", "Fight 3" when the floor is unknown.
+    public static string FightLabel(int fight, FightMeta? meta)
+    {
+        string head = meta != null && meta.Floor > 0 ? $"F{meta.Floor}" : $"Fight {fight}";
+        string kind = meta?.Kind switch { FightKind.Boss => "Boss", FightKind.Elite => "Elite", _ => "" };
+        string name = meta != null && !GroupDetails.LooksLikeLocKey(meta.Name) ? meta.Name!.Trim() : "";
+        var parts = new List<string> { head };
+        if (kind.Length > 0) parts.Add(kind);
+        if (name.Length > 0) parts.Add(name);
+        return string.Join(GroupDetails.Sep, parts);
+    }
+}
