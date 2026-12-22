@@ -206,8 +206,9 @@ internal static class ForecastReader
     //   RippleBasin    BeforeSideTurnEnd (per its text): gain DynamicVars.Block if no Attack was played this
     //                 turn, checked in the combat history (CardPlayStartedEntry.HappenedThisTurn); unreadable = 0.
     //   FeelNoPainPower AfterCardExhausted: GainBlock(Amount, Unpowered) per card of yours exhausted. At end
-    //                 of turn CombatManager.DoTurnEnd exhausts every Ethereal card in hand (Dazed, ...) that
-    //                 has no turn-end-in-hand effect (those resolve separately), so each one is Amount Block.
+    //                 of turn CombatManager.DoTurnEnd exhausts every Ethereal card in hand (Dazed, ...): plain
+    //                 ones directly, ones with a turn-end-in-hand effect after it resolves
+    //                 (ResolveTurnEndCardEffects), so each one is Amount Block.
     //                 Hook.ShouldEtherealTrigger has no overrides in v0.115.0, so it is taken as true.
     private static int ReadEndTurnBlock(CombatState cs, Player mePlayer, Creature me, int currentBlock)
     {
@@ -258,16 +259,15 @@ internal static class ForecastReader
         return total;
     }
 
-    // Cards in hand that will exhaust through Ethereal when the turn ends: Ethereal keyword and no
-    // turn-end-in-hand effect (CombatManager.DoTurnEnd). A card whose keywords can't be read doesn't count.
+    // Cards in hand that will exhaust through Ethereal when the turn ends (CombatManager.DoTurnEnd and
+    // ResolveTurnEndCardEffects): every card with the Ethereal keyword. Unreadable keywords don't count.
     private static int EtherealExhaustsAtTurnEnd(CombatState cs, Player mePlayer)
     {
         if (FindHand(mePlayer, cs) is not { } hand || GetProp(hand, "Cards") is not IEnumerable cards) return 0;
         int n = 0;
         foreach (var card in cards)
         {
-            if (card == null || GetProp(card, "HasTurnEndInHandEffect") is true) continue;
-            if (GetProp(card, "Keywords") is not IEnumerable keywords) continue;
+            if (card == null || GetProp(card, "Keywords") is not IEnumerable keywords) continue;
             foreach (var k in keywords)
                 if (k?.ToString() == "Ethereal") { n++; break; }
         }
