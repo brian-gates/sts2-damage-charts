@@ -2476,16 +2476,22 @@ public static class DamageChartsMod
         return false;
     }
 
-    // Class color for each player; a second, third... player on the same class gets a lighter, then
-    // darker, shade so their bars stay distinguishable. Falls back to the seat palette if the game
-    // doesn't provide a color.
+    // Class color for each player: the website's class colours (Ui/ClassColors, so a player is the same colour in
+    // the mod and on Spire Sync), else the character's own name colour (the Fool, modded characters), else the seat
+    // palette. A second, third... player on the same class gets a lighter, then darker, shade so their bars stay
+    // distinguishable.
     internal static Color[] PlayerColors(IReadOnlyList<Player> players)
     {
         var colors = new Color[Math.Max(1, players.Count)];
         for (int i = 0; i < players.Count; i++)
         {
             Color c = UiTheme.Players[i % UiTheme.Players.Length];
-            try { if (players[i].Character is { } ch) c = ch.NameColor; } catch { }
+            try
+            {
+                if (players[i].Character is { } ch)
+                    c = ClassColors.Hex(ModelIdOf(ch)) is { } hex ? new Color(hex) : ch.NameColor;
+            }
+            catch { }
             int repeat = 0;
             for (int j = 0; j < i; j++) if (SameClass(players[i], players[j])) repeat++;
             colors[i] = ShadeFor(c, repeat);

@@ -78,12 +78,18 @@ The views never touch tracker internals.
 each `Tick`. Mouse interaction is poll-based (`UpdateMouse`/`TakeClick`/`TryGetHover`) because GUI input
 doesn't reliably reach controls on these layers.
 - `DamageChartView` — always-on draggable compact chart (position persisted as a viewport fraction).
+- The per-round chart itself is shared: `Charts/RoundChart.cs` (pure, tested) lays it out (cells per player per round,
+  70% bars stacked by source, taken below on one damage-per-pixel scale via `ChartScale`, peak gridlines, round
+  numbers, hit cells) and `Charts/RoundChartPainter.cs` draws it through an `IRoundChartCanvas` over each view's
+  pools. `DamageChartView` and the fight screen's sidebar both use it; change the look there, not in a view.
+  Player colours come from `PlayerColors`: the website's class colours (`Ui/ClassColors.cs`), else the character's
+  `NameColor`, else the seat palette, shaded for a repeated class; taken is `UiTheme.Red` (#FF5555).
 - `DamageDetailView` — the hotkey-toggled breakdown. Two modes: a **full-screen takeover** when
   interactive, and a compact click-through **summary** over the rewards screen (with its scrollable log;
   wheel arrives through the `SuppressPrefix` input hook, not engine GUI callbacks). The takeover draws the
   screens in `DamageDetailView.Screens.cs`, sized in mockup px (1440x810) times the viewport scale:
   - the **fight screen** (in combat, live on the last page; and a recap fight's click-through): sidebar split
-    bars and per-round chart, then a 3x2 grid of round cards paged by six (no scrolling; the wheel turns pages).
+    bars and the shared per-round chart (all rounds, off-page ones dimmed; rows from `FightRounds.ToChartRows`), then a 3x2 grid of round cards paged by six (no scrolling; the wheel turns pages).
     Its model is `Tracking/FightRounds.cs` (pure): hits folded per round into icon rows keyed by
     (kind, who, ability, target), with ×N, paging and row fitting. Badges use the game's own art, resolved at runtime by
     `Ui/GameArt.cs` (pure path mapping mirroring the game's getters): a player is their class icon

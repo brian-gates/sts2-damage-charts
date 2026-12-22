@@ -1472,6 +1472,7 @@ internal sealed partial class DamageDetailView
         }
         ic.Visible = true;
         if (ic.StretchMode != TextureRect.StretchModeEnum.KeepAspectCentered) ic.StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered;
+        if (ic.Modulate != Colors.White) ic.Modulate = Colors.White;
         cursor++;
         return ic;
     }
@@ -1544,6 +1545,7 @@ internal sealed partial class DamageDetailView
         }
         else Th.RemoveColor(lbl, "font_shadow_color");
         lbl.Visible = true;
+        if (lbl.SelfModulate != Colors.White) lbl.SelfModulate = Colors.White;   // the chart canvas fades labels this way
         cursor++;
         return lbl;
     }

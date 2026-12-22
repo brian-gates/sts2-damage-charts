@@ -143,6 +143,44 @@ internal static class FightRounds
         }
     }
 
+    // The fight's hits as per-round chart rows, the same rows DamageTracker.Snapshot() builds live: every round from
+    // the first to the last (empty ones included), per player the dealt total with one segment per dealt hit (source,
+    // amount, icon) and the taken total (HitKind.Taken only).
+    public static List<ChartRow> ToChartRows(IReadOnlyList<Hit> hits, int playerCount)
+    {
+        playerCount = Math.Max(1, playerCount);
+        var rows = new List<ChartRow>();
+        if (hits.Count == 0) return rows;
+        int minR = int.MaxValue, maxR = int.MinValue;
+        foreach (var h in hits)
+        {
+            if (h.Kind is not (HitKind.Dealt or HitKind.Taken)) continue;
+            minR = Math.Min(minR, h.Round); maxR = Math.Max(maxR, h.Round);
+        }
+        if (minR > maxR) return rows;
+        var byRound = new Dictionary<int, ChartRow>();
+        for (int r = minR; r <= maxR; r++)
+        {
+            var segs = new List<DealtSeg>[playerCount];
+            for (int s = 0; s < playerCount; s++) segs[s] = new List<DealtSeg>();
+            var row = new ChartRow(r, new int[playerCount], new int[playerCount], segs);
+            rows.Add(row);
+            byRound[r] = row;
+        }
+        foreach (var h in hits)
+        {
+            if (h.Slot < 0 || h.Slot >= playerCount || !byRound.TryGetValue(h.Round, out var row)) continue;
+            int amount = (int)Math.Clamp(h.Amount, 0, int.MaxValue);
+            if (h.Kind == HitKind.Dealt)
+            {
+                row.Dealt[h.Slot] += amount;
+                row.DealtSegs[h.Slot].Add(new DealtSeg(amount, h.Icon, h.Source ?? "Unknown"));
+            }
+            else if (h.Kind == HitKind.Taken) row.Taken[h.Slot] += amount;
+        }
+        return rows;
+    }
+
     // One page of the round grid. page < 0 (or past the end) = the last page, which a live fight follows.
     public static RoundPage Page(int roundCount, int page, int perPage = PerPage)
     {

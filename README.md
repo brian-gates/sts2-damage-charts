@@ -12,10 +12,13 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
   HP bar previews the loss. Reads **Safe** when nothing can hurt you and pulses when the turn can kill
   you; when a Lizard Tail or Fairy in a Bottle would revive you, it names it instead of pulsing. Hover it for the per-round HP-lost history and an itemized list of sources.
 - **Damage Out | In / Round**: a small always-on chart stacked above the forecast, damage dealt vs taken
-  for the last 8 rounds; hover a round for its breakdown. `show_bars: false` hides it, `bars_style:
+  for the last 8 rounds; hover a player's bar for that round's breakdown. Players are drawn in the website's class
+  colours (Ironclad, Silent, Defect, Regent, Necrobinder; other characters keep the game's own colour), a second
+  player of the same class in a shade of it. `show_bars: false` hides it, `bars_style:
   "full"` swaps in the larger chart.
 - **Combat stats** (hotkey, default **C**): a full-screen fight screen. A sidebar shows each player's damage
-  taken | dealt as a split bar and a per-round chart (click a round to jump to it). Beside it, a 3x2 grid of
+  taken | dealt as a split bar and the same per-round chart as in combat, over every round of the fight (rounds
+  off the current page dimmed; hover a player's bar for the round's breakdown, click a round to jump to it). Beside it, a 3x2 grid of
   round cards, six rounds a page ("Rounds 7–12 of 14"; the arrows or mouse wheel turn pages, and in combat
   it follows the newest round). Nothing scrolls. Each card has the round's taken | dealt bar, then one icon
   row per hit: who (the player's class icon, or for an enemy the boss's map icon or the elite or monster

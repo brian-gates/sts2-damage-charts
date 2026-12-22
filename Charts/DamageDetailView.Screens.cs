@@ -37,7 +37,7 @@ internal sealed partial class DamageDetailView
     private readonly List<ShareRow>[,] _recapRows = new List<ShareRow>[8, 2];
     private readonly List<SourceEntry>[,] _recapRest = new List<SourceEntry>[8, 2];
 
-    private enum Hot { Row, Source, Rest, Fight, PagePrev, PageNext, OpenFight, BackToRecap, FightPrev, FightNext, RoundBar }
+    private enum Hot { Row, Source, Rest, Fight, PagePrev, PageNext, OpenFight, BackToRecap, FightPrev, FightNext, RoundCell }
     private readonly record struct HotRegion(Rect2 R, Hot Kind, int A, int B, int C);
     private readonly List<HotRegion> _hot = new();
     private Vector2 _mouse = new(-1e6f, -1e6f);
@@ -45,7 +45,8 @@ internal sealed partial class DamageDetailView
     private (Hot, int, int, int)? _hoverKey;
 
     private static readonly Color SPanel = new("18262d"), SEdge = new("3b5560"), SInk = new("f3e9d2"), SMuted = new("a9b8b8");
-    private static readonly Color SGold = new("f0c75e"), SHp = new("ff8a7d"), SDealt = new("7fc4ef"), STaken = new("ef6a62");
+    private static readonly Color SGold = new("f0c75e"), SHp = new("ff8a7d"), SDealt = new("7fc4ef");
+    private static Color STaken => RoundChartPainter.TakenColor;   // #FF5555, the per-round chart's taken red
     private static readonly Color STrack = new("0a1115"), SCard = new("12222a"), SCardEdge = new("24363d"), SLine = new("6f8488");
     private static readonly Color SFoe = new("4a2620"), SBossTint = new(0.94f, 0.78f, 0.37f, 0.08f), SRestBar = new("4a5f66");
     private static readonly (string Label, Color Bg, Color Value)[] STiles =
@@ -71,7 +72,7 @@ internal sealed partial class DamageDetailView
             {
                 case Hot.PagePrev: _fightPage = Math.Max(0, h.A - 1); return;
                 case Hot.PageNext: _fightPage = h.A + 1 >= h.B ? -1 : h.A + 1; return;
-                case Hot.RoundBar: _fightPage = h.A >= h.B - 1 ? -1 : h.A; return;
+                case Hot.RoundCell: _fightPage = h.A >= _pagesNow - 1 ? -1 : h.A; return;
                 case Hot.Fight:
                 case Hot.OpenFight: OpenFight(h.A); return;
                 case Hot.FightPrev: OpenFight(Math.Max(1, _openFight - 1)); return;
@@ -118,7 +119,7 @@ internal sealed partial class DamageDetailView
         for (int i = _hot.Count - 1; i >= 0; i--)
         {
             var h = _hot[i];
-            if (h.Kind is not (Hot.Row or Hot.Source or Hot.Rest or Hot.Fight) || !h.R.HasPoint(_mouse)) continue;
+            if (h.Kind is not (Hot.Row or Hot.Source or Hot.Rest or Hot.Fight or Hot.RoundCell) || !h.R.HasPoint(_mouse)) continue;
             var key = (h.Kind, h.A, h.B, h.C);
             if (_hoverKey != key || _hoverDetail == null)
             {
@@ -146,6 +147,9 @@ internal sealed partial class DamageDetailView
                 case Hot.Rest when _recapRest[h.A, h.B] is { } rest && _recapSnap != null:
                     var ps = _recapSnap.PerPlayer[h.A];
                     return RecapRows.RestDetail(PlayerName(h.A), h.B == 1, rest, h.B == 1 ? ps.TakenTotal : ps.DealtTotal);
+                case Hot.RoundCell when h.C >= 0 && h.C < _chartRows.Count:
+                    // The in-combat chart's card for this player's round.
+                    return GroupDetails.ForRound(_chartRows[h.C], _labelsNow, Math.Max(1, _fvPlayers), h.B, showPct: false, maxRows: 8);
                 case Hot.Fight when h.A - 1 < _cols.Count && Run != null:
                     return RecapRows.FightDetail(_cols[h.A - 1], Run.Labels, Run.PlayerCount);
             }
@@ -316,6 +320,7 @@ internal sealed partial class DamageDetailView
         if (!ReferenceEquals(hits, _fvSource) || hits.Count != _fvCount || playerCount != _fvPlayers || _fv == null)
         {
             _fv = FightRounds.Build(hits, playerCount);
+            _chartRows = FightRounds.ToChartRows(hits, playerCount);
             _fvSource = hits; _fvCount = hits.Count; _fvPlayers = playerCount;
             _hoverKey = null;
         }
@@ -368,36 +373,30 @@ internal sealed partial class DamageDetailView
 
         var page = FightRounds.Page(fv.Rounds.Count, _fightPage);   // -1 = the last page (a stored fight opens on 0)
         _pageNow = page.Page; _pagesNow = page.Pages;
-        float p2H = 176f * k;
+        // The per-round chart: the in-combat chart's algorithm and look (RoundChart + RoundChartPainter, full style)
+        // over every round of the fight; rounds off this page dimmed. Hover a player's cell for that round's card
+        // (as in combat), click a round to jump to its page.
+        bool legend = playerCount > 1;
+        float p2H = (legend ? 200f : 170f) * k;
         if (py + p2H <= sideBottom)
         {
             PanelBg(ref boxCur, x0, py, sideW, p2H, k);
-            Text(ref cur, "Damage per round", ix, py + 10f * k, 15, SInk, FontRole.Bold);
-            int nr = fv.Rounds.Count;
-            if (nr > 0)
-            {
-                float cy = py + 40f * k, upH = 70f * k, downH = 34f * k;
-                float colW = iw / nr, barW = Math.Clamp(colW * 0.55f, 2f * k, 14f * k);
-                for (int i = 0; i < nr; i++)
-                {
-                    var r = fv.Rounds[i];
-                    float cx = ix + colW * i + (colW - barW) * 0.5f;
-                    float dh = fv.MaxRoundDealt > 0 ? upH * r.Dealt / fv.MaxRoundDealt : 0f;
-                    float th = fv.MaxRoundTaken > 0 ? downH * r.Taken / fv.MaxRoundTaken : 0f;
-                    bool onPage = i >= page.First && i < page.First + page.Count;
-                    var dc = onPage ? SDealt : SDealt.Darkened(0.45f);
-                    var tc = onPage ? STaken : STaken.Darkened(0.45f);
-                    if (dh > 0f) Box(ref boxCur, cx, cy + upH - dh, barW, dh, dc, default, 0f, 2f * k, true, true);
-                    if (th > 0f) Box(ref boxCur, cx, cy + upH + 1f * k, barW, th, tc, default, 0f, 2f * k, true, true);
-                    AddHot(Hot.RoundBar, ix + colW * i, cy, colW, upH + downH, i / FightRounds.PerPage, page.Pages);
-                }
-                var axis = NextBar(ref barCur);
-                axis.Color = SLine;
-                axis.SetPosition(new Vector2(ix, cy + upH)); axis.SetSize(new Vector2(iw, Math.Max(1f, k)));
-                if (nr <= 12)
-                    for (int i = 0; i < nr; i++)
-                        Text(ref cur, $"R{fv.Rounds[i].Round}", ix + colW * i, cy + upH + downH + 4f * k, 10, SLine, width: colW, align: HorizontalAlignment.Center);
-            }
+            float cix = 6f * k, ciy = 5f * k;
+            var cv = new ChartCanvas(this, cur, barCur, iconCur);
+            RoundChartPainter.Title(cv, x0 + 8f * k + cix, py + 4f * k + ciy, false, _eNative,
+                playerCount == 1 ? palette[0] : UiTheme.Cream);
+            if (legend) RoundChartPainter.Legend(cv, _labelsNow, playerCount, palette, x0 + 8f * k + cix, py + 20f * k + ciy, sideW - 16f * k - 2f * cix, k);
+            var pr = RoundChart.PlotRect(sideW, p2H, k, cix, ciy, false, legend);
+            var plot = new ChartBox(x0 + pr.X, py + pr.Y, pr.W, pr.H);
+            var rows = _chartRows;
+            int lo = page.Count > 0 ? fv.Rounds[page.First].Round : int.MinValue;
+            int hi = page.Count > 0 ? fv.Rounds[page.First + page.Count - 1].Round : int.MaxValue;
+            var layout = RoundChart.Build(rows, playerCount, plot, k, false, 0, rows.Count, RoundChart.MaxGroups,
+                i => rows[i].Round < lo || rows[i].Round > hi);
+            RoundChartPainter.Paint(cv, layout, palette, k, layout.CellAt(_mouse.X, _mouse.Y));
+            cur = cv.Cur; barCur = cv.BarCur; iconCur = cv.IconCur;
+            foreach (var c in layout.Cells)
+                AddHot(Hot.RoundCell, c.Box.X, c.Box.Y, c.Box.W, c.Box.H, PageOfRound(fv, c.Round), c.Slot, c.RowIndex);
         }
 
         // ----- Round cards: 3 x 2, one page -----
@@ -437,6 +436,52 @@ internal sealed partial class DamageDetailView
     }
 
     private int LocalSlotNow;
+    private List<ChartRow> _chartRows = new();
+
+    // The page of the round grid that shows `round` (the first page at or after it).
+    private static int PageOfRound(FightRoundsView fv, int round)
+    {
+        for (int i = 0; i < fv.Rounds.Count; i++)
+            if (fv.Rounds[i].Round >= round) return i / FightRounds.PerPage;
+        return Math.Max(0, (fv.Rounds.Count - 1) / FightRounds.PerPage);
+    }
+
+    // The shared chart painter's canvas over this view's pools. Translucent text (dimmed rounds, the faint value
+    // labels) fades through SelfModulate, since the takeover draws its labels opaque.
+    private sealed class ChartCanvas : IRoundChartCanvas
+    {
+        private readonly DamageDetailView _v;
+        public int Cur, BarCur, IconCur;
+        public ChartCanvas(DamageDetailView v, int cur, int barCur, int iconCur) { _v = v; Cur = cur; BarCur = barCur; IconCur = iconCur; }
+
+        public void Rect(ChartBox b, Color c, bool under)
+        {
+            var r = _v.NextBar(ref BarCur);
+            r.Color = c;
+            r.SetPosition(new Vector2(b.X, b.Y));
+            r.SetSize(new Vector2(b.W, b.H));
+        }
+
+        public void Icon(ChartBox b, string path, float alpha)
+        {
+            var tex = _v.LoadTex(path);
+            if (tex == null) return;
+            var ic = _v.NextIcon(ref IconCur);
+            ic.Texture = tex;
+            if (GameArt.IsCardPortrait(path)) ic.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
+            ic.Modulate = new Color(1f, 1f, 1f, alpha);
+            ic.SetPosition(new Vector2(b.X, b.Y));
+            ic.SetSize(new Vector2(b.W, b.H));
+        }
+
+        public float Text(string text, float x, float y, int size, Color c, ChartText role, float width = 0f, bool center = false)
+        {
+            var fr = role == ChartText.Legend ? FontRole.Bold : FontRole.Numeric;
+            var l = _v.Text(ref Cur, text, x, y, size, c, fr, width, center ? HorizontalAlignment.Center : HorizontalAlignment.Left);
+            if (c.A < 0.999f) l.SelfModulate = new Color(1f, 1f, 1f, c.A);
+            return width > 0f ? width : MeasureLabel(l);
+        }
+    }
 
     private void RenderRoundCard(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, FightRoundsView fv, int ri,
                                  float x, float y, float w, float h, Color[] palette, float k, bool now)

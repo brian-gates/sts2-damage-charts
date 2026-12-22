@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using Xunit;
 using STS2_DamageCharts.Tracking;
@@ -134,6 +135,26 @@ public class FightRoundsTests
     [InlineData("  clownsh0es", "C")]
     [InlineData("™", "?")]
     public void PlayerInitial(string label, string want) => Assert.Equal(want, FightRounds.Initial(label));
+
+    [Fact]
+    public void ToChartRowsMatchesTheLiveChartRows()
+    {
+        var hits = new List<Hit>
+        {
+            Dealt(1, 0, "Shiv", "Nob", 4, "shiv.png"), Dealt(1, 0, "Shiv", "Nob", 4, "shiv.png"), Taken(1, 1, "Nob", 9),
+            new(1, HitKind.Absorbed, 1, "Nob", null, -1, "Osty", 1, 5),   // a pet's loss is not the player's taken
+            Dealt(3, 1, "Bash", "Nob", 8),
+        };
+        var rows = FightRounds.ToChartRows(hits, 2);
+        Assert.Equal(new[] { 1, 2, 3 }, rows.Select(r => r.Round).ToArray());   // round 2 kept, empty
+        Assert.Equal(8, rows[0].Dealt[0]);
+        Assert.Equal(2, rows[0].DealtSegs[0].Count);
+        Assert.Equal("shiv.png", rows[0].DealtSegs[0][0].Icon);
+        Assert.Equal(9, rows[0].Taken[1]);
+        Assert.Equal(0, rows[1].Dealt[0] + rows[1].Dealt[1]);
+        Assert.Equal(8, rows[2].Dealt[1]);
+        Assert.Empty(FightRounds.ToChartRows(new List<Hit>(), 1));
+    }
 
     [Fact]
     public void RowDetailNamesWhoTargetAndEachHit()

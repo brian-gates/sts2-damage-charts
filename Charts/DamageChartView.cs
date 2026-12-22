@@ -19,15 +19,10 @@ internal sealed class DamageChartView
     private const float BaseWidth = 340f;
     private const float BaseHeight = 168f;
     private const float BaseMargin = 14f;
-    private const int MaxGroups = 6;
     // Compact: the always-on strip. Forecast-panel width, no axis labels; source icons only on segments big
     // enough to hold one (solo fights; co-op cells are too narrow). Hover still breaks it down.
     private const float CompactWidth = 216f;
     private const float CompactHeight = 92f;
-    private const int CompactMaxGroups = 8;
-    private const float BaseMaxIcon = 34f;
-    private const float CompactMaxIcon = 18f;
-    private const float CompactMinIcon = 9f;
     private const float ChartFrameAlpha = 0.92f; // always-on: let a sliver of the fight show through
 
     private readonly OverlayMount _mount;
@@ -263,7 +258,7 @@ internal sealed class DamageChartView
             float sc = _baseSc * _effMul;
             _w = (Compact ? CompactWidth : BaseWidth) * sc; _h = (Compact ? CompactHeight : BaseHeight) * sc;
             float margin = BaseMargin * sc;
-            int maxGroups = Compact ? CompactMaxGroups : MaxGroups;
+            int maxGroups = Compact ? RoundChart.CompactMaxGroups : RoundChart.MaxGroups;
 
             _container.SetSize(new Vector2(_w, _h));
             _bg.SetSize(new Vector2(_w, _h));
@@ -286,8 +281,6 @@ internal sealed class DamageChartView
             }
             // Native: keep content clear of the frame's bevelled border (the flat look needs no inset).
             float ix = _native ? 6f * sc : 0f, iy = _native ? 5f * sc : 0f;
-            var numFont = _native ? GameAssets.NumericFont : null;
-            var boldFont = _native ? GameAssets.KreonBold : null;
 
             if (!_posFracInit)
             {
@@ -306,50 +299,9 @@ internal sealed class DamageChartView
             float py = Math.Clamp(_posFrac.Y * _vp.Y, inset, Math.Max(inset, _vp.Y - _h));
             _container.SetPosition(new Vector2(px, py));
 
-            int titleSize = Compact ? 12 : 15;
-            if (_native) NativeLook.Style(_title, F(titleSize, sc), UiTheme.Gold, numFont, 0);
-            else { NativeLook.Reset(_title); UiTheme.Apply(_title, F(titleSize - 1, sc), new Color(UiTheme.Cream.R, UiTheme.Cream.G, UiTheme.Cream.B, 0.85f)); }
-            _title.SetPosition(Compact ? new Vector2(14 * sc + ix, 2 * sc + iy) : new Vector2(8 * sc + ix, 4 * sc + iy));
-
-            int labelCur = 0, barCur = 0, iconCur = 0, gridCur = 0;
-            float maxIcon = (Compact ? CompactMaxIcon : BaseMaxIcon) * sc;
-            float minIconBox = (Compact ? CompactMinIcon : 10f) * sc;
-
-            // Title reads "Damage Out | In / Round", with Out and In in their bar colours as the legend.
-            {
-                var titleColor = _native ? UiTheme.Gold : new Color(UiTheme.Cream.R, UiTheme.Cream.G, UiTheme.Cream.B, 0.85f);
-                var dim = new Color(UiTheme.Cream.R, UiTheme.Cream.G, UiTheme.Cream.B, 0.55f);
-                var outColor = snap.PlayerCount == 1 ? palette[0] : UiTheme.Cream;
-                int ts = _native ? F(titleSize, sc) : F(titleSize - 1, sc);
-                float tx = _title.Position.X + _title.GetMinimumSize().X;
-                foreach (var (text, color) in new[] { (" Out", outColor), (" | ", dim), ("In", UiTheme.Red), (" / Round", titleColor) })
-                {
-                    var part = NextLabel(ref labelCur, ts, color, numFont);
-                    Th.Text(part, text);
-                    part.SetPosition(new Vector2(tx, _title.Position.Y));
-                    tx += part.GetMinimumSize().X;
-                }
-            }
-
-            float plotTop = (Compact ? 20 : 26) * sc + iy;
-            if (snap.PlayerCount > 1 && !Compact)
-            {
-                float lx = 8 * sc + ix;
-                for (int s = 0; s < snap.PlayerCount && s < palette.Length; s++)
-                {
-                    var lbl = NextLabel(ref labelCur, F(11, sc), palette[s], boldFont);
-                    Th.Text(lbl, "■ " + (s < snap.Labels.Length ? snap.Labels[s] : $"P{s + 1}"));
-                    lbl.SetPosition(new Vector2(lx, 20 * sc + iy));
-                    lx += Math.Min(100 * sc, lbl.Text.Length * 6f * sc + 14 * sc);
-                }
-                plotTop = 40 * sc + iy;
-            }
-
-            // Left gutter for Y-axis values (compact has no axis labels, just the frame inset).
-            float plotLeft = (Compact ? 14 : 30) * sc + ix, plotRight = _w - 8 * sc - ix;
-            float plotBottom = _h - (Compact ? 20 : 18) * sc - iy;
-            float plotW = plotRight - plotLeft, plotH = plotBottom - plotTop;
-
+            // Title, legend, gridlines, bars and round numbers: the shared per-round chart (RoundChart layout,
+            // RoundChartPainter look), the same as the fight screen's sidebar chart. The legacy _title node stays hidden.
+            _title.Visible = false;
             int total = snap.Rows.Count;
             if (total == 0)
             {
@@ -358,102 +310,23 @@ internal sealed class DamageChartView
                 _mount.Visible = false;
                 return;
             }
+            var cv = new Canvas(this, sc);
+            var outColor = snap.PlayerCount == 1 ? palette[0] : UiTheme.Cream;
+            RoundChartPainter.Title(cv, (Compact ? 14 : 8) * sc + ix, (Compact ? 2 : 4) * sc + iy, Compact, _native, outColor);
+            bool legend = snap.PlayerCount > 1 && !Compact;
+            if (legend) RoundChartPainter.Legend(cv, snap.Labels, snap.PlayerCount, palette, 8 * sc + ix, 20 * sc + iy, _w - 16 * sc - 2 * ix, sc);
 
+            var plot = RoundChart.PlotRect(_w, _h, sc, ix, iy, Compact, legend);
             int start = Math.Max(0, total - maxGroups);
-            int groups = total - start;
-
-            // Dealt rises above a baseline and taken hangs below it, at one damage per pixel on both sides
-            // (ChartScale.Baseline), like the round cards' bars and the Spire Sync fight page.
-            long maxDealt = 0, maxTaken = 0;
-            for (int i = start; i < total; i++)
-                for (int s = 0; s < snap.PlayerCount; s++)
-                {
-                    maxDealt = Math.Max(maxDealt, snap.Rows[i].Dealt[s]);
-                    maxTaken = Math.Max(maxTaken, snap.Rows[i].Taken[s]);
-                }
-            float baseY = ChartScale.Baseline(maxDealt, maxTaken, plotTop, plotH);
-            float perDmg = ChartScale.PerDamage(maxDealt, maxTaken, plotH);
-
-            // Gridlines: the baseline, and faint lines at the peaks, with the peak values in the left gutter.
-            var axisColor = new Color(UiTheme.Cream.R, UiTheme.Cream.G, UiTheme.Cream.B, 0.55f);
-            foreach (var (yLine, value, strong) in new[] { (baseY, 0L, true), (plotTop, maxDealt, false), (plotBottom, maxTaken, false) })
+            var layout = RoundChart.Build(snap.Rows, snap.PlayerCount, plot, sc, Compact, start, total - start, maxGroups);
+            foreach (var c in layout.Cells) _cellRects.Add((new Rect2(c.Box.X, c.Box.Y, c.Box.W, c.Box.H), c.Round, c.Slot));
+            ChartCell? hover = null;
+            if (!IsDragging)
             {
-                if (!strong && value <= 0) continue;
-                var gl = NextGrid(ref gridCur);
-                gl.Color = new Color(1f, 1f, 1f, strong ? 0.22f : 0.10f);
-                gl.SetPosition(new Vector2(plotLeft, yLine));
-                gl.SetSize(new Vector2(plotW, Math.Max(1f, sc)));
-                if (Compact || strong) continue;
-                var vl = NextLabel(ref labelCur, F(13, sc), axisColor, numFont);
-                Th.Text(vl, value.ToString());
-                vl.SetPosition(new Vector2(3 * sc + ix, yLine - 7 * sc));
+                try { var m = _container.GetLocalMousePosition(); hover = layout.CellAt(m.X, m.Y); } catch { }
             }
-
-            // Constant bar width regardless of round count: size each round group to the chart's capacity
-            // (MaxGroups), left-aligned, so a single early round isn't stretched across the whole plot.
-            float groupW = plotW / maxGroups;
-            float cellW = groupW / snap.PlayerCount;
-
-            for (int gi = 0; gi < groups; gi++)
-            {
-                var row = snap.Rows[start + gi];
-                float groupX = plotLeft + gi * groupW;
-
-                for (int s = 0; s < snap.PlayerCount; s++)
-                {
-                    var c = palette[Math.Min(s, palette.Length - 1)];
-                    float cellX = groupX + s * cellW;
-                    float dealtW = cellW * 0.7f;
-                    float dealtX = cellX + cellW * 0.15f;
-
-                    _cellRects.Add((new Rect2(cellX, plotTop, cellW, plotH), row.Round, s));
-
-                    var agg = GroupDetails.AggregateBySource(row.DealtSegs[s]);
-                    float yTop = baseY;
-                    foreach (var a in agg)
-                    {
-                        float bh = perDmg * a.Sum;
-                        if (bh < 0.5f) continue;
-                        var bar = NextBar(ref barCur);
-                        bar.Color = new Color(c.R, c.G, c.B, 0.95f);
-                        bar.SetPosition(new Vector2(dealtX, yTop - bh));
-                        bar.SetSize(new Vector2(dealtW, Math.Max(bh - 1f, 1f)));
-
-                        if (a.Icon != null && bh >= minIconBox && dealtW >= (Compact ? minIconBox : 14 * sc))
-                        {
-                            var tex = _native ? NativeLook.Icon(a.Icon) : LoadTex(a.Icon);
-                            float isz = Math.Min(Math.Min(dealtW - 2f, bh - 2f), maxIcon);
-                            if (tex != null && isz >= minIconBox - 2f)
-                            {
-                                var ic = NextIcon(ref iconCur);
-                                ic.Texture = tex;
-                                ic.SetSize(new Vector2(isz, isz));
-                                ic.SetPosition(new Vector2(dealtX + (dealtW - isz) * 0.5f, yTop - bh + (bh - isz) * 0.5f));
-                            }
-                        }
-                        if (!Compact && a.Count > 1 && bh >= 13 * sc && dealtW >= 16 * sc)
-                        {
-                            var xn = NextLabel(ref labelCur, F(11, sc), UiTheme.Cream, numFont, onBar: true);
-                            Th.Text(xn, $"x{a.Count}");
-                            xn.SetPosition(new Vector2(dealtX + dealtW - 16 * sc, yTop - bh + 1 * sc));
-                        }
-                        yTop -= bh;
-                    }
-
-                    float th = perDmg * row.Taken[s];
-                    if (th > 0.5f)
-                    {
-                        var tb = NextBar(ref barCur);
-                        tb.Color = UiTheme.Red;
-                        tb.SetPosition(new Vector2(dealtX, baseY + 1f));
-                        tb.SetSize(new Vector2(dealtW, Math.Max(th - 1f, 1f)));
-                    }
-                }
-
-                var rl = NextLabel(ref labelCur, F(Compact ? 11 : 13, sc), new Color(UiTheme.Cream.R, UiTheme.Cream.G, UiTheme.Cream.B, 0.6f), numFont);
-                Th.Text(rl, row.Round.ToString());
-                rl.SetPosition(new Vector2(groupX + groupW * 0.5f - 4 * sc, plotBottom + (Compact ? 1 : 3) * sc));
-            }
+            RoundChartPainter.Paint(cv, layout, palette, sc, hover);
+            int labelCur = cv.LabelCur, barCur = cv.BarCur, iconCur = cv.IconCur, gridCur = cv.GridCur;
 
             LayoutGrip(sc, ix, iy);
             HideRest(_labels, labelCur);
@@ -492,6 +365,50 @@ internal sealed class DamageChartView
 
     private static int F(int baseSize, float sc) => Math.Max(7, (int)Math.Round(baseSize * sc));
 
+    // The shared chart painter's canvas over this view's pools (grid layer under the bar layer, icons above).
+    private sealed class Canvas : IRoundChartCanvas
+    {
+        private readonly DamageChartView _v;
+        private readonly float _sc;
+        public int LabelCur, BarCur, IconCur, GridCur;
+        public Canvas(DamageChartView v, float sc) { _v = v; _sc = sc; }
+
+        public void Rect(ChartBox b, Color c, bool under)
+        {
+            var r = under ? _v.NextGrid(ref GridCur) : _v.NextBar(ref BarCur);
+            r.Color = c;
+            r.SetPosition(new Vector2(b.X, b.Y));
+            r.SetSize(new Vector2(b.W, b.H));
+        }
+
+        public void Icon(ChartBox b, string path, float alpha)
+        {
+            var tex = _v._native ? NativeLook.Icon(path) : _v.LoadTex(path);
+            if (tex == null) return;
+            var ic = _v.NextIcon(ref IconCur);
+            ic.Texture = tex;
+            ic.Modulate = new Color(1f, 1f, 1f, alpha);
+            ic.SetPosition(new Vector2(b.X, b.Y));
+            ic.SetSize(new Vector2(b.W, b.H));
+        }
+
+        public float Text(string text, float x, float y, int size, Color c, ChartText role, float width = 0f, bool center = false)
+        {
+            Font? font = !_v._native ? null : role == ChartText.Legend ? GameAssets.KreonBold : GameAssets.NumericFont;
+            var lbl = _v.NextLabel(ref LabelCur, F(size, _sc), c, font, onBar: role == ChartText.OnBar);
+            Th.Text(lbl, text);
+            lbl.SetPosition(new Vector2(x, y));
+            if (width > 0f)
+            {
+                lbl.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                lbl.HorizontalAlignment = center ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+                lbl.SetSize(new Vector2(width, 0f));
+                return width;
+            }
+            return lbl.GetMinimumSize().X;
+        }
+    }
+
     // nativeFont/onBar only matter in native mode: the game's font for this role (null keeps UiTheme's) and
     // whether the text sits on a coloured bar (keeps a dark outline there; panel text uses the hover-tip shadow).
     private Label NextLabel(ref int cursor, int fontSize, Color color, Font? nativeFont = null, bool onBar = false)
@@ -501,6 +418,10 @@ internal sealed class DamageChartView
         else { lbl = UiTheme.MakeLabel(fontSize, color); _container.AddChild(lbl); _labels.Add(lbl); _container.MoveChild(_grip, _container.GetChildCount() - 1); }
         if (_native) NativeLook.Style(lbl, fontSize, color, nativeFont, onBar ? 4 : 0);
         else { NativeLook.Reset(lbl); UiTheme.Apply(lbl, fontSize, color); }
+        // A pooled label may have been a bounded / centred one last frame.
+        if (lbl.TextOverrunBehavior != TextServer.OverrunBehavior.NoTrimming) lbl.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
+        if (lbl.HorizontalAlignment != HorizontalAlignment.Left) lbl.HorizontalAlignment = HorizontalAlignment.Left;
+        lbl.Size = Vector2.Zero;
         lbl.Visible = true;
         cursor++;
         return lbl;
