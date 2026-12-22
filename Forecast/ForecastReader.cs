@@ -205,17 +205,29 @@ internal static class ForecastReader
     //   FrostOrb       BeforeTurnEndOrbTrigger: GainBlock(PassiveVal, Focus included) per passive trigger
     //   RippleBasin    BeforeSideTurnEnd (per its text): gain DynamicVars.Block if no Attack was played this
     //                 turn, checked in the combat history (CardPlayStartedEntry.HappenedThisTurn); unreadable = 0.
+    //   FeelNoPainPower AfterCardExhausted: GainBlock(Amount, Unpowered) per card of yours exhausted. At end
+    //                 of turn CombatManager.DoTurnEnd exhausts every Ethereal card in hand (Dazed, ...): plain
+    //                 ones directly, ones with a turn-end-in-hand effect after it resolves
+    //                 (ResolveTurnEndCardEffects), so each one is Amount Block.
+    //                 Hook.ShouldEtherealTrigger has no overrides in v0.115.0, so it is taken as true.
     private static int ReadEndTurnBlock(CombatState cs, Player mePlayer, Creature me, int currentBlock)
     {
         int total = 0;
+        int feelNoPain = 0;
         try
         {
             if (GetProp(me, "Powers") is IEnumerable powers)
                 foreach (var p in powers)
-                    if (p != null && p.GetType().Name == "PlatingPower")
-                        total += Math.Max(0, GetInt(p, "Amount"));
+                {
+                    if (p == null) continue;
+                    string pn = p.GetType().Name;
+                    if (pn == "PlatingPower") total += Math.Max(0, GetInt(p, "Amount"));
+                    else if (pn == "FeelNoPainPower") feelNoPain += Math.Max(0, GetInt(p, "Amount"));
+                }
         }
         catch { }
+        if (feelNoPain > 0)
+            try { total += feelNoPain * EtherealExhaustsAtTurnEnd(cs, mePlayer); } catch { }
         try
         {
             if (GetProp(mePlayer, "Relics") is IEnumerable relics)
@@ -245,6 +257,21 @@ internal static class ForecastReader
         catch { }
         try { total += FrostOrbBlock(cs, mePlayer); } catch { }
         return total;
+    }
+
+    // Cards in hand that will exhaust through Ethereal when the turn ends (CombatManager.DoTurnEnd and
+    // ResolveTurnEndCardEffects): every card with the Ethereal keyword. Unreadable keywords don't count.
+    private static int EtherealExhaustsAtTurnEnd(CombatState cs, Player mePlayer)
+    {
+        if (FindHand(mePlayer, cs) is not { } hand || GetProp(hand, "Cards") is not IEnumerable cards) return 0;
+        int n = 0;
+        foreach (var card in cards)
+        {
+            if (card == null || GetProp(card, "Keywords") is not IEnumerable keywords) continue;
+            foreach (var k in keywords)
+                if (k?.ToString() == "Ethereal") { n++; break; }
+        }
+        return n;
     }
 
     // An ally's Hibernate (HibernatePower, removed at the start of their next turn) makes their Frost orbs'
