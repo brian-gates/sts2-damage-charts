@@ -85,10 +85,17 @@ doesn't reliably reach controls on these layers.
   - the **fight screen** (in combat, live on the last page; and a recap fight's click-through): sidebar split
     bars and per-round chart, then a 3x2 grid of round cards paged by six (no scrolling; the wheel turns pages).
     Its model is `Tracking/FightRounds.cs` (pure): hits folded per round into icon rows keyed by
-    (kind, who, ability, target), with ×N, paging and row fitting. Enemies have no portraits in the game, so an
-    enemy is a dark-red square with its initials, and a plain monster attack uses the attack-intent icon.
-  - the **run recap**: player cards and a per-fight chart, from `Tracking/RecapRows.cs` (pure: top 4 +
-    "Everything else", share bars, the chart split, hover-card details). The mod passes `Run` (the
+    (kind, who, ability, target), with ×N, paging and row fitting. Badges use the game's own art, resolved at runtime by
+    `Ui/GameArt.cs` (pure path mapping mirroring the game's getters): a player is their class icon
+    (`character_icon_<entry>`) in a ring of the class colour; an enemy (the game has no monster portraits) is the
+    fight's room art, i.e. the boss's map icon (`EncounterModel.BossNodePath` + `.png`, else its `run_history` icon), the
+    elite or the monster room icon; card sources show their portrait cropped to cover, a plain monster attack the
+    attack intent. Every lookup falls back to the drawn badge (letter circle, initials square). `FightMeta` carries
+    `EncounterId`/`BossNodePath` for this (never written to the runs file).
+  - the **run recap**: player cards sized to their content (`RecapRows.FitCards`: top 8 sources with one or two
+    players, top 4 with more, fewer only when space runs out) and a per-fight chart below them (boss / elite icons
+    as markers), from `Tracking/RecapRows.cs` (pure: top N + "Everything else", share bars, the chart split,
+    hover-card details). The mod passes `Run` (the
     `RunAggregate`), which now also keeps each fight's raw hits (`FightHits`), run-wide hit counts and
     potions, and `SourceByFight` for a source row's hover card.
   Hover regions and click targets are recorded while drawing (`_hot`) and read by `UpdateMouse`/`TryGetHover`;
