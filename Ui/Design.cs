@@ -29,6 +29,8 @@ internal static partial class Design
         // Supporting tokens (shades of the core ones, for structure only; never carry meaning).
         public const string Axis = "6f8488";        // the split bars' centre line, faint hints
         public const string Rule = "24363d";        // card / block borders, dividers
+        public const string SlotPassed = "4b6470";  // the act chart: a dashed slot for a floor passed without a fight
+        public const string SlotAhead = "2f444c";   // the act chart: a dashed slot for a floor still ahead (fainter)
         public const string Raised = "1a2b32";      // an open log block
         public const string Hover = "22363f";       // a hovered row
         public const string Inset = "0a1115";       // badge interiors, dark insets
@@ -94,6 +96,12 @@ internal static partial class Design
         public const float Width = 3f;
         public const float MinBar = 6f;
         public static bool Fits(float w, float h, float scale) => Math.Min(w, h) >= MinBar * Math.Max(1f, scale) - 0.01f;
+    }
+
+    // The act chart's dashed slots (S5): dashes Dash px long with Gap px between, Width px thick, scaled.
+    public static class Dashes
+    {
+        public const float Dash = 3f, Gap = 2f, Width = 1f;
     }
 
     public static class Space

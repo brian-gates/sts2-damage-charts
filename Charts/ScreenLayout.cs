@@ -17,6 +17,13 @@ internal readonly record struct FightScreenPlan(
 
 internal readonly record struct RecapPlan(float K, Box Title, Box Subtitle, Box[] Cards, Box Chart);
 
+// The recap's act chart (S5): "Act N · damage per floor" with "floor 4 of 17" on the right, one slot per floor of the
+// act (all the same width, whatever the number of fights), the centre line across them, a floor number (or the
+// boss / elite marker) under each slot, and a footnote. Ghost is each slot's dashed placeholder, on the line.
+internal readonly record struct ActChartPlan(
+    float K, Box Title, Box Caption, Box Plot, float LineY, double PxPerDamage, Box[] Slots, Box[] Ghosts, Box[] Labels,
+    int LabelEvery, Box Note);
+
 internal static class ScreenLayout
 {
     // The screens' scale: mockup px (1440x810) to the window, times ui_scale.
@@ -100,7 +107,7 @@ internal static class ScreenLayout
     }
 
     // The run recap at scale k (RecapK): the title row, the player cards (RecapRows.FitCards' height, side by side,
-    // centred, at most a width per card), and the per-fight chart under them, right of the back button.
+    // centred, at most a width per card), and the act chart under them, right of the back button.
     public static RecapPlan Recap(float vpW, float vpH, float uiScale, int players, float cardsH, float k)
     {
         float top = Top(vpH);
@@ -125,6 +132,51 @@ internal static class ScreenLayout
         float chartX = Math.Max(m, back.Right) + gap;   // clear of the back button, whatever its own scale
         var chart = new Box(chartX, chartY, right - chartX, chartH);
         return new RecapPlan(k, title, sub, cards, chart);
+    }
+
+    public const float ActSlotGap = 2f;           // layout px between floor slots
+    public const float GhostShare = 0.6f;         // a dashed slot's width, as a share of the slot (the mockup's 60%)
+    public const float NoFightLine = 0.7f;        // with no fight yet, the centre line sits this far down the plot
+
+    // The act chart inside the recap's chart panel at scale k, for `floors` floors and the act's biggest dealt / taken
+    // fight (one damage per pixel on both sides, RecapRows.Split).
+    public static ActChartPlan ActChart(Box chart, float k, int floors, long maxDealt, long maxTaken)
+    {
+        floors = Math.Max(1, floors);
+        float pad = Design.Space.L * k, ix = chart.X + pad, iw = Math.Max(0f, chart.W - 2f * pad);
+        float y = chart.Y + Design.Space.M * k * 0.8f;
+        float headH = LineH(Design.Type.Heading) * k, smallH = LineH(Design.Type.Small) * k;
+        float capW = Math.Min(iw * 0.4f, 16f * Design.Type.Small * 0.6f * k);   // "floor 17 of 17"
+        var title = new Box(ix, y, Math.Max(0f, iw - capW - Design.Space.M * k), headH);
+        var caption = new Box(ix + iw - capW, y + (headH - smallH) * 0.5f, capW, smallH);
+
+        float plotY = title.Bottom + Design.Space.S * k;
+        float noteY = chart.Bottom - Design.Space.S * k - smallH;
+        float labelH = smallH;
+        float plotH = Math.Max(0f, noteY - Design.Space.XS * k - labelH - Design.Space.XS * k - plotY);
+        var plot = new Box(ix, plotY, iw, plotH);
+        var split = RecapRows.Split(maxDealt, maxTaken, plotH);
+        float lineY = maxDealt + maxTaken > 0 ? plotY + split.DealtH : plotY + plotH * NoFightLine;
+
+        float gap = ActSlotGap * k;
+        float slotW = Math.Max(0f, (iw - gap * (floors - 1)) / floors);
+        var slots = new Box[floors];
+        var ghosts = new Box[floors];
+        var labels = new Box[floors];
+        float ghostH = Math.Min(Design.Space.S * k + Design.Space.XS * k * 0.5f, Math.Max(0f, lineY - plotY));
+        for (int i = 0; i < floors; i++)
+        {
+            float x = ix + i * (slotW + gap);
+            slots[i] = new Box(x, plotY, slotW, plotH);
+            float gw = slotW * GhostShare;
+            ghosts[i] = new Box(x + (slotW - gw) * 0.5f, lineY - ghostH, gw, ghostH);
+            labels[i] = new Box(x, plotY + plotH + Design.Space.XS * k, slotW, labelH);
+        }
+        // Two-digit floor numbers need room; when slots are narrower, every other floor is labelled.
+        float need = 2f * Design.Type.Small * 0.6f * k;
+        int every = slotW >= need ? 1 : (int)Math.Ceiling(need / Math.Max(0.01f, slotW + gap));
+        var note = new Box(ix, noteY, iw, smallH);
+        return new ActChartPlan(k, title, caption, plot, lineY, split.PxPerDamage, slots, ghosts, labels, Math.Max(1, every), note);
     }
 
     // The height the recap's cards may take at scale k (RecapRows.FitCards' `available`, layout px).

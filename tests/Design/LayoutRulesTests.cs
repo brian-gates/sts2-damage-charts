@@ -285,6 +285,64 @@ public class LayoutRulesTests
         TextRoom(at, "title", p.Title, Design.Type.Title, k);
     }
 
+    // ===== S5: the recap's act chart (one slot per floor of the act) =====
+
+    public static IEnumerable<object[]> ActCases()
+    {
+        foreach (var w in Windows())
+            foreach (var (floors, maxD, maxT) in new[] { (17, 40L, 15L), (17, 0L, 0L), (17, 300L, 120L), (15, 95L, 60L), (19, 12L, 400L) })
+                yield return new object[] { w[0], w[1], w[2], floors, maxD, maxT };
+    }
+
+    [Theory]
+    [MemberData(nameof(ActCases))]
+    public void ActChartFitsItsPanel(float vw, float vh, float ui, int floors, long maxDealt, long maxTaken)
+    {
+        foreach (int players in new[] { 1, 4 })
+        {
+            var counts = Enumerable.Repeat(14, players).ToArray();
+            float k = ScreenLayout.RecapK(vw, vh, ui, RecapRows.FitCards(players, counts, counts, true, 0f).Height);
+            var fit = RecapRows.FitCards(players, counts, counts, true, ScreenLayout.RecapCardsRoom(vh, k));
+            var chart = ScreenLayout.Recap(vw, vh, ui, players, fit.Height * k, k).Chart;
+            var p = ScreenLayout.ActChart(chart, k, floors, maxDealt, maxTaken);
+            string at = $"S5 act chart {vw}x{vh} ui {ui} {players}p {floors} floors {maxDealt}/{maxTaken}";
+
+            AllInside(at, chart, ("title", p.Title), ("caption", p.Caption), ("plot", p.Plot), ("note", p.Note));
+            NoOverlaps(at, ("title", p.Title), ("caption", p.Caption), ("plot", p.Plot), ("note", p.Note));
+            TextRoom(at, "title", p.Title, Design.Type.Heading, k);
+            TextRoom(at, "caption", p.Caption, Design.Type.Small, k);
+            TextRoom(at, "note", p.Note, Design.Type.Small, k);
+            Assert.True(p.Caption.W >= "floor 17 of 17".Length * Design.Type.Small * 0.6f * k - Eps, $"T3 {at}: caption too narrow");
+
+            // One slot per floor, all the same width whatever the number of fights, side by side across the plot.
+            Assert.Equal(floors, p.Slots.Length);
+            float w0 = p.Slots[0].W;
+            Assert.True(w0 > 0f, $"{at}: empty slots");
+            for (int i = 0; i < floors; i++)
+            {
+                Assert.Equal(w0, p.Slots[i].W, 3);
+                AllInside(at, p.Plot, ($"slot {i + 1}", p.Slots[i]));
+                AllInside(at, p.Slots[i], ($"ghost {i + 1}", p.Ghosts[i]));
+                AllInside(at, chart, ($"label {i + 1}", p.Labels[i]));
+                Assert.True(p.Labels[i].Y >= p.Plot.Bottom - Eps && p.Labels[i].Bottom <= p.Note.Y + Eps, $"G2 {at}: label {i + 1} leaves its row");
+                Assert.True(Math.Abs(p.Ghosts[i].Bottom - p.LineY) < 0.01f, $"{at}: ghost {i + 1} doesn't stand on the line");
+                if (i > 0) Assert.False(Overlaps(p.Slots[i - 1], p.Slots[i]), $"G2 {at}: slots {i} and {i + 1} overlap");
+            }
+            Assert.True(p.Slots[^1].Right <= p.Plot.Right + Eps && p.Slots[^1].Right >= p.Plot.Right - 1f, $"{at}: slots don't span the plot");
+            Assert.True(p.LineY >= p.Plot.Y - Eps && p.LineY <= p.Plot.Bottom + Eps, $"{at}: centre line outside the plot");
+            // One damage per pixel on both sides: the biggest bars end at the plot's edges.
+            if (maxDealt + maxTaken > 0)
+            {
+                Assert.Equal(p.Plot.Y, (float)(p.LineY - maxDealt * p.PxPerDamage), 2);
+                Assert.Equal(p.Plot.Bottom, (float)(p.LineY + maxTaken * p.PxPerDamage), 2);
+            }
+            // Floor numbers that aren't skipped fit two digits; skipped ones leave every LabelEvery-th.
+            Assert.True(p.Labels[0].H >= SummaryLayout.LineH(Design.Type.Small) * k - Eps, $"T3 {at}: floor labels too short");
+            Assert.True(p.Labels[0].W * p.LabelEvery + (p.LabelEvery - 1) * ScreenLayout.ActSlotGap * k >= 2f * Design.Type.Small * 0.6f * k - Eps,
+                $"T3 {at}: labelled floors too close");
+        }
+    }
+
     // ===== S1 / S4: the per-round chart =====
 
     private static ChartRow Row(int round, int players, int dealt, int taken)

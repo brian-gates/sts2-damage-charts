@@ -15,6 +15,8 @@ internal enum FightKind { Unknown, Normal, Elite, Boss }
 internal sealed class FightMeta
 {
     public int Floor;          // run-wide floor number (IRunState.TotalFloor); 0 = unknown
+    public int Act = -1;       // the act's index (RunState.CurrentActIndex, 0-based); -1 = unknown
+    public int ActFloor;       // the floor within the act (MapPointHistory of the act, 1-based); 0 = unknown
     public string? Name;       // encounter title, else the enemies' names; null = unknown
     public FightKind Kind;     // from the encounter's / room's RoomType
     public int Rounds;         // highest round number reached; 0 = unknown
@@ -23,7 +25,7 @@ internal sealed class FightMeta
     public string? BossNodePath;   // EncounterModel.BossNodePath (a boss's map node; "<path>.png" is its picture)
     public FightOutcome Outcome;   // decided at combat end (the fight log's last line); never written
 
-    public FightMeta Clone() => new() { Floor = Floor, Name = Name, Kind = Kind, Rounds = Rounds, FromEvent = FromEvent,
+    public FightMeta Clone() => new() { Floor = Floor, Act = Act, ActFloor = ActFloor, Name = Name, Kind = Kind, Rounds = Rounds, FromEvent = FromEvent,
                                         EncounterId = EncounterId, BossNodePath = BossNodePath, Outcome = Outcome };
 
     // RoomType / MapPointType enum names ("Monster", "Elite", "Boss"); anything else is not a fight tag.
