@@ -71,6 +71,74 @@ public class DesignRulesTests
     // Older views still carrying colour literals (C1-C3): may only go down. Empty: every file uses Design tokens.
     private static readonly Dictionary<string, int> LegacyColors = new();
 
+    // C2: every taken bar is striped. Bars are filled in Charts/ and Forecast/ only by setting a ColorRect's Color or
+    // a StyleBox's BgColor; a fill that can be taken (any variable) must come from TakenFill.Paint, which stripes the
+    // taken red (or uses the small-bar red), and no fill names the solid Taken token directly.
+    private static readonly Regex FillAssign = new(@"(\.Color|\bBgColor)\s*=\s*(?<v>[^;}]+)", RegexOptions.Compiled);
+
+    // The assigned value up to the first comma outside parentheses (object initializers list several).
+    private static string FillValue(string v)
+    {
+        int depth = 0;
+        for (int i = 0; i < v.Length; i++)
+        {
+            if (v[i] == '(') depth++;
+            else if (v[i] == ')') depth--;
+            else if (v[i] == ',' && depth == 0) return v[..i].Trim();
+        }
+        return v.Trim();
+    }
+    private static readonly Regex TokenFill = new(@"^(Design\.\w+|Design\.Alpha\(Design\.\w+,\s*[0-9.]+f\)|S[A-Z]\w*)$", RegexOptions.Compiled);
+    private static readonly HashSet<string> FillExceptions = new()
+    {
+        "Forecast/DamageForecastView.cs: tex != null ? Design.Inset : c.Ring",   // the chip's class ring, not a bar
+    };
+
+    [Fact]
+    public void TakenBarsAreStriped()
+    {
+        var bad = new List<string>();
+        foreach (var f in Sources().Where(p => p.StartsWith("Charts/") || p.StartsWith("Forecast/")))
+        {
+            var lines = Code(f).Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+                foreach (Match m in FillAssign.Matches(lines[i]))
+                {
+                    string v = FillValue(m.Groups["v"].Value);
+                    if (v.Contains("TakenFill.Paint(")) continue;
+                    if (TokenFill.IsMatch(v) && !Regex.IsMatch(v, @"\bDesign\.Taken\b|\bSTaken\b|\bETaken\b")) continue;
+                    // A variable painted a few lines up (the Box primitives: bg = TakenFill.Paint(...); ... BgColor = bg).
+                    if (Regex.IsMatch(v, @"^\w+$") && lines.Skip(Math.Max(0, i - 15)).Take(Math.Min(i, 15))
+                            .Any(l => Regex.IsMatch(l, $@"\b{v}\s*=\s*TakenFill\.Paint\("))) continue;
+                    if (FillExceptions.Contains($"{f}: {v}")) continue;
+                    bad.Add($"{f}:{i + 1}: {lines[i].Trim()}");
+                }
+        }
+        Assert.True(bad.Count == 0, "C2: bar fills must go through TakenFill.Paint (taken is always striped)\n" + string.Join("\n", bad));
+    }
+
+    [Fact]
+    public void TheTakenStripeIsTheApprovedOne()
+    {
+        Assert.Equal(("ff5555", "5a1f22"), (Design.Hex.Taken, Design.Hex.TakenDark));
+        Assert.Equal(3f, Design.Stripe.Width);
+        // Too small for stripes under 6 px on the short side (scaled), and then the darker solid red, which is
+        // neither the stripe red nor Ironclad's class red.
+        Assert.True(Design.Stripe.Fits(40, 6, 1f));
+        Assert.False(Design.Stripe.Fits(40, 5, 1f));
+        Assert.False(Design.Stripe.Fits(5, 40, 1f));
+        Assert.False(Design.Stripe.Fits(40, 10, 2f));
+        Assert.True(Design.Stripe.Fits(40, 12, 2f));
+        Assert.NotEqual(Design.Hex.Taken, Design.Hex.TakenSmall);
+        Assert.True(LogPaletteContrast(Design.Hex.TakenSmall, "ec6a5e") > 1.3, "the small-bar red must differ from Ironclad's");
+        // The shader carries no colour of its own: both stripe colours come from the tokens.
+        string fill = Code("Ui/TakenFill.cs");
+        Assert.Contains("Design.Taken)", fill);
+        Assert.Contains("Design.TakenDark)", fill);
+    }
+
+    private static double LogPaletteContrast(string a, string b) => STS2_DamageCharts.Charts.LogPalette.Contrast(a, b);
+
     [Fact]
     public void ColoursAreDesignTokens()
     {

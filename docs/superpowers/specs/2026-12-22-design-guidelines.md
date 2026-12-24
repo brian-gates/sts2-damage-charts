@@ -31,7 +31,8 @@ Every colour comes from one token file, `Ui/Design.cs`. There are no hex values 
 | `Ink` | #FFF6E2 | body text, the numbers for damage dealt |
 | `Muted` | #A9B8B8 | secondary text, counts, axis labels |
 | `Gold` | #EFC851 | titles, headings, the highlight band |
-| `Taken` | #FF5555 | bars for damage taken or by enemies |
+| `Taken` / `TakenDark` | #FF5555 / #5A1F22 | bars for damage taken or by enemies, always striped: 135°, 3 px each, scaled (`TakenFill`) |
+| `TakenSmall` | #B8383A | a taken bar under 6 px (scaled) on its short side, too small for stripes: solid darker red |
 | `TakenText` | #FF8A80 | numbers for damage taken (contrast 4.5:1 on panels) |
 | `Dealt` | #7FC4EF | bars for damage dealt by players, when no player colour applies |
 | `Healed` | #9FE39B | heals |
@@ -40,7 +41,12 @@ Every colour comes from one token file, `Ui/Design.cs`. There are no hex values 
 | `Class(id)` | ClassColors, with shades for players of the same class | anything that identifies a player |
 
 - **C1.** A player is always the same colour on every surface. Use `Class(id)`. Seat colours (`UiTheme.Players`) are used only when a character has no class colour. **static + audit**
-- **C2.** Red means damage taken, and nothing else. Gold means heading or highlight, and nothing else. **review**
+- **C2.** Red means damage taken, and nothing else. Gold means heading or highlight, and nothing else. Damage dealt is
+  the player's solid class colour (Ironclad keeps #EC6A5E); damage taken is always the striped red fill
+  (`Ui/TakenFill.cs`), on every bar: split bars, the per-round chart, the summary's Taken column, the recap, the
+  forecast's incoming rows and its HP-loss segment. Solid red is only for text (`TakenText`) and the lethal border, so
+  Ironclad's dealt never reads as taken. **static** (`TakenBarsAreStriped`: every bar fill in Charts/ and Forecast/
+  goes through `TakenFill.Paint`) **+ review**
 - **C3.** Every text colour reaches 4.5:1 contrast on the panel it is drawn on. **static** (extends LogPaletteTests)
 
 ## 2. Type
@@ -107,7 +113,7 @@ code they check is pure: `Charts/SummaryLayout.cs` (S3), `Charts/CombatLogLayout
 `Charts/RoundChart.cs` (S1 and the fight screen's chart) and `Forecast/ForecastLayout.cs` (S7 panel and hover). Every layout test runs at 1280×720, 1920×1080 and
 3840×2160, at ui_scale 1 and 1.5, solo and with 2 or 4 players, plus a 40-round fight for the log.
 
-Met and enforced by tests: C (no colour literal outside `Ui/Design*.cs`), C3 (text tokens on every panel token), T1
+Met and enforced by tests: C (no colour literal outside `Ui/Design*.cs`), C2 (taken bars are striped), C3 (text tokens on every panel token), T1
 (every font-size helper floors at Small), T3 (nothing shrinks text to fit), R1 (no "→" in drawn text), L1, B6, G2 and
 G3 for S2-S5, S7 and the chart, B2/B3 for the shared log (and the S7 hover, which draws its rows with the log's
 `Charts/LogRowPainter.cs`), B4 for the summary's columns.
