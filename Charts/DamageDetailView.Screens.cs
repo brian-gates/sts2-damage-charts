@@ -14,7 +14,7 @@ namespace STS2_DamageCharts.Charts;
 //    taken|dealt split bar, the cards played and the enemy hits; open, one line per merged hit: who, ability, target
 //    and a split bar on the same centre line), ending with the outcome. Hovering a line shows its hits.
 //  - The run recap: one card per player (stat tiles, top 4 dealt and taken + "Everything else", bars sized by
-//    share of the player's total) and a per-fight chart (dealt above, taken below). Rows and fight columns have
+//    share of the player's total) and the act chart (one slot per floor; fights dealt above, taken below). Rows and fights have
 //    hover cards; clicking a fight opens its fight screen.
 // Sizes are the mockup's px (1440x810) times k; labels take sizes in the same px (_fontScale = k while drawing).
 // Hover and click regions are recorded while drawing and read by UpdateMouse / TryGetHover.
@@ -438,7 +438,7 @@ internal sealed partial class DamageDetailView
         int players = Math.Clamp(snap.PlayerCount, 1, 8);
 
         // Cards are sized to their content (RecapRows.FitCards): top 8 sources with one or two players, top 4 with
-        // more, and the per-fight chart sits right below them (ScreenLayout.Recap).
+        // more, and the act chart sits right below them (ScreenLayout.Recap).
         var dc = new int[players]; var tc = new int[players];
         bool anyPotions = false;
         for (int s = 0; s < players && s < snap.PerPlayer.Length; s++)
@@ -485,67 +485,115 @@ internal sealed partial class DamageDetailView
         }
         float chartY = R.Chart.Y, chartH = R.Chart.H;
 
-        // ----- Damage per fight (clear of the back button at the bottom left) -----
-        float chartX = R.Chart.X, chartW = R.Chart.W;
-        PanelBg(ref boxCur, chartX, chartY, chartW, chartH, k);
-        float ix = chartX + 16f * k, iw = chartW - 32f * k;
-        var ct = Text(ref cur, "Damage per fight", ix, chartY + 10f * k, Design.Type.Heading, SInk, FontRole.Bold);
-        float hintX = ix + MeasureLabel(ct) + 24f * k;
-        if (ix + iw - hintX > 120f * k)
-            Text(ref cur, "Dealt above the line, taken below · hover for numbers, click for the fight", hintX, chartY + 12f * k, Design.Type.Small, SMuted,
-                width: ix + iw - hintX, align: HorizontalAlignment.Right);
-        int n = _cols.Count;
-        if (n == 0) return;
+        // ----- Damage per floor of the act (clear of the back button at the bottom left) -----
+        PanelBg(ref boxCur, R.Chart.X, chartY, R.Chart.W, chartH, k);
+        RenderActChart(ref cur, ref barCur, ref iconCur, ref boxCur, R.Chart, players, palette, k);
+    }
+
+    // The act being viewed: set by the mod each frame from the run state (ActChart.Resolve fills gaps).
+    public ActInfo Act { get; set; } = new(0, 1, 0, false);
+
+    // One slot per floor of the act (ScreenLayout.ActChart): a fight's floor gets its players' bars on the centre line
+    // (dealt above in the class colour, taken below, striped), the boss / elite marker under it, and the fight's hover
+    // card and click; a floor passed without a fight and a floor ahead get a dashed slot (ahead fainter).
+    private void RenderActChart(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, STS2_DamageCharts.Share.Box chart, int players,
+                                Color[] palette, float k)
+    {
+        var act = ActChart.Resolve(Act, _cols);
+        var (kinds, fightAt) = ActChart.Slots(act, _cols);
         long maxD = 0, maxT = 0;
-        foreach (var c in _cols)
+        foreach (int j in fightAt)
+        {
+            if (j < 0) continue;
+            var c = _cols[j];
             for (int s = 0; s < players; s++)
             {
                 if (s < c.Dealt.Length) maxD = Math.Max(maxD, c.Dealt[s]);
                 if (s < c.Taken.Length) maxT = Math.Max(maxT, c.Taken[s]);
             }
-        float plotY = chartY + 38f * k, plotH = chartH - 38f * k - 26f * k;
-        var split = RecapRows.Split(maxD, maxT, plotH);
-        float lineY = plotY + split.DealtH;
-        float colW = Math.Min(iw / n, 56f * k);   // left-aligned: a short run doesn't stretch one fight across the chart
-        float barW = Math.Clamp((colW - 4f * k) / players - 2f * k, 1.5f * k, 14f * k);
-        for (int i = 0; i < n; i++)
+        }
+        var P = ScreenLayout.ActChart(chart, k, act.Floors, maxD, maxT);
+        Text(ref cur, ActChart.Title(act), P.Title.X, P.Title.Y, Design.Type.Heading, SInk, FontRole.Bold, P.Title.W);
+        Text(ref cur, ActChart.Caption(act), P.Caption.X, P.Caption.Y, Design.Type.Small, SMuted, width: P.Caption.W,
+            align: HorizontalAlignment.Right);
+        Text(ref cur, "Dashed: floors without a fight and floors still ahead · hover for numbers, click for the fight",
+            P.Note.X, P.Note.Y, Design.Type.Small, SMuted, width: P.Note.W);
+
+        for (int i = 0; i < P.Slots.Length; i++)
         {
-            var c = _cols[i];
-            float colX = ix + colW * i;
-            bool hovered = new Rect2(colX, plotY, colW, plotH + 20f * k).HasPoint(_mouse);
-            if (c.Meta.Kind == FightKind.Boss) Box(ref boxCur, colX, plotY, colW, plotH + 18f * k, SBossTint, default, 0f, 4f * k);
-            if (hovered) Box(ref boxCur, colX, plotY, colW, plotH + 18f * k, Design.Alpha(Colors.White, 0.06f), default, 0f, 4f * k);
-            float groupBars = players * barW + (players - 1) * 2f * k;
-            float bx = colX + (colW - groupBars) * 0.5f;
-            for (int s = 0; s < players; s++)
+            var slot = P.Slots[i];
+            var lb = P.Labels[i];
+            int floor = i + 1;
+            if (kinds[i] == FloorSlot.Fight && fightAt[i] >= 0)
             {
-                float dh = (float)((s < c.Dealt.Length ? c.Dealt[s] : 0) * split.PxPerDamage);
-                float th = (float)((s < c.Taken.Length ? c.Taken[s] : 0) * split.PxPerDamage);
-                var pc = palette[Math.Clamp(s, 0, palette.Length - 1)];
-                if (dh > 0.5f) Box(ref boxCur, bx, lineY - dh, barW, dh, pc, default, 0f, 2f * k, true, true);
-                if (th > 0.5f) Box(ref boxCur, bx, lineY + 1f * k, barW, th, STaken, default, 0f, 2f * k, true, true);
-                bx += barW + 2f * k;
-            }
-            var marker = c.Meta.Kind is FightKind.Boss or FightKind.Elite ? MarkerTex(c.Meta) : null;
-            if (marker != null)
-            {
-                float ms = Math.Min(16f * k, Math.Max(8f * k, colW));
-                var ic = NextIcon(ref iconCur);
-                ic.Texture = marker;
-                ic.SetPosition(new Vector2(colX + (colW - ms) * 0.5f, plotY + plotH + 2f * k)); ic.SetSize(new Vector2(ms, ms));
+                var c = _cols[fightAt[i]];
+                var hot = new Rect2(slot.X, slot.Y, slot.W, lb.Bottom - slot.Y);
+                if (c.Meta.Kind == FightKind.Boss) Box(ref boxCur, slot.X, slot.Y, slot.W, slot.H, SBossTint, default, 0f, Design.Space.XS * k);
+                if (hot.HasPoint(_mouse)) Box(ref boxCur, slot.X, slot.Y, slot.W, slot.H, Design.Hover, default, 0f, Design.Space.XS * k);
+                float pg = Math.Max(1f, ScreenLayout.ActSlotGap * k);
+                float barW = Math.Max(1f, Math.Min((slot.W * ScreenLayout.GhostShare - pg * (players - 1)) / players, Design.Icon.Small * k));
+                float group = players * barW + (players - 1) * pg, bx = slot.X + (slot.W - group) * 0.5f;
+                for (int s = 0; s < players; s++)
+                {
+                    float dh = (float)((s < c.Dealt.Length ? c.Dealt[s] : 0) * P.PxPerDamage);
+                    float th = (float)((s < c.Taken.Length ? c.Taken[s] : 0) * P.PxPerDamage);
+                    var pc = palette[Math.Clamp(s, 0, palette.Length - 1)];
+                    if (dh > 0.5f) Box(ref boxCur, bx, P.LineY - dh, barW, dh, pc, default, 0f, Design.Space.XS * k * 0.5f, true, true);
+                    if (th > 0.5f) Box(ref boxCur, bx, P.LineY + Math.Max(1f, k), barW, th, STaken, default, 0f, Design.Space.XS * k * 0.5f, true, true);
+                    bx += barW + pg;
+                }
+                var marker = c.Meta.Kind is FightKind.Boss or FightKind.Elite ? MarkerTex(c.Meta) : null;
+                if (marker != null)
+                {
+                    float ms = Math.Min(Design.Icon.Small * k, Math.Min(lb.W, lb.H + Design.Space.XS * k));
+                    var ic = NextIcon(ref iconCur);
+                    ic.Texture = marker;
+                    ic.SetPosition(new Vector2(lb.X + (lb.W - ms) * 0.5f, lb.Y)); ic.SetSize(new Vector2(ms, ms));
+                }
+                else FloorLabel(ref cur, lb, floor, act, c.Meta.Kind, P.LabelEvery, true);
+                AddHot(Hot.Fight, hot.Position.X, hot.Position.Y, hot.Size.X, hot.Size.Y, c.Fight);
             }
             else
             {
-                string label = c.Meta.Kind switch { FightKind.Boss => "B", FightKind.Elite => "E", _ => c.Meta.Floor > 0 ? c.Meta.Floor.ToString() : c.Fight.ToString() };
-                var lc = c.Meta.Kind switch { FightKind.Boss => SGold, FightKind.Elite => SHp, _ => SLine };
-                if (colW >= 14f * k || c.Meta.Kind != FightKind.Normal)
-                    Text(ref cur, label, colX, plotY + plotH + 4f * k, Design.Type.Small, lc, FontRole.Bold, colW, HorizontalAlignment.Center);
+                DashedSlot(ref barCur, P.Ghosts[i], kinds[i] == FloorSlot.Ahead ? Design.SlotAhead : Design.SlotPassed, k);
+                FloorLabel(ref cur, lb, floor, act, FightKind.Unknown, P.LabelEvery, false);
             }
-            AddHot(Hot.Fight, colX, plotY, colW, plotH + 20f * k, c.Fight);
         }
         var axis = NextBar(ref barCur);
         axis.Color = SLine;
-        axis.SetPosition(new Vector2(ix, lineY)); axis.SetSize(new Vector2(iw, Math.Max(1f, k)));
+        axis.SetPosition(new Vector2(P.Plot.X, P.LineY)); axis.SetSize(new Vector2(P.Plot.W, Math.Max(1f, k)));
+    }
+
+    // A floor's number under its slot: gold for the floor reached, faint for floors ahead; elites "E" and bosses "B"
+    // when their marker art is missing. With narrow slots only every LabelEvery-th floor (and the current one).
+    private void FloorLabel(ref int cur, STS2_DamageCharts.Share.Box lb, int floor, ActInfo act, FightKind kind, int every, bool fight)
+    {
+        bool current = floor == act.Floor;
+        if (!current && kind == FightKind.Unknown && (floor - 1) % every != 0 && floor != act.Floors) return;
+        string text = kind switch { FightKind.Boss => "B", FightKind.Elite => "E", _ => floor.ToString() };
+        var color = current ? SGold : floor > act.Floor ? Design.SlotPassed : kind == FightKind.Elite ? SHp : SMuted;
+        Text(ref cur, text, lb.X, lb.Y, Design.Type.Small, color, fight ? FontRole.Bold : FontRole.Body, lb.W, HorizontalAlignment.Center);
+    }
+
+    // A dashed placeholder: the top and both sides of the box (open at the bottom, standing on the centre line).
+    private void DashedSlot(ref int barCur, STS2_DamageCharts.Share.Box g, Color color, float k)
+    {
+        if (g.IsEmpty) return;
+        float dash = Design.Dashes.Dash * k, gap = Design.Dashes.Gap * k, t = Math.Max(1f, Design.Dashes.Width * k);
+        for (float x = g.X; x < g.Right; x += dash + gap) Dash(ref barCur, x, g.Y, Math.Min(dash, g.Right - x), t, color);
+        for (float y = g.Y; y < g.Bottom; y += dash + gap)
+        {
+            float h = Math.Min(dash, g.Bottom - y);
+            Dash(ref barCur, g.X, y, t, h, color);
+            Dash(ref barCur, g.Right - t, y, t, h, color);
+        }
+    }
+
+    private void Dash(ref int barCur, float x, float y, float w, float h, Color color)
+    {
+        var r = NextBar(ref barCur);
+        r.Color = TakenFill.Paint(r, color, w, h, _fontScale);
+        r.SetPosition(new Vector2(x, y)); r.SetSize(new Vector2(w, h));
     }
 
     private int _recapTop = RecapRows.TopSources;
