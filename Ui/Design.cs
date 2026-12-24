@@ -69,6 +69,7 @@ internal static partial class Design
     // Type roles (T): the only font sizes.
     public static class Type
     {
+        public const int Display = 28;   // bold: one headline number (the incoming forecast's predicted loss)
         public const int Title = 16;     // bold, gold: a panel / screen title
         public const int Heading = 13;   // bold, gold: a section ("Combat log", "Dealt")
         public const int Body = 12;      // regular, ink: rows, numbers

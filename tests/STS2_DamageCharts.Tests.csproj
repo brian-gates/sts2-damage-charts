@@ -14,6 +14,7 @@
     <Compile Include="../Forecast/DamageForecast.cs" Link="DamageForecast.cs" />
     <Compile Include="../Forecast/ForecastLedger.cs" Link="ForecastLedger.cs" />
     <Compile Include="../Forecast/ForecastChange.cs" Link="ForecastChange.cs" />
+    <Compile Include="../Forecast/ForecastLayout.cs" Link="ForecastLayout.cs" />
     <Compile Include="../Forecast/ForecastCheck.cs" Link="ForecastCheck.cs" />
     <Compile Include="../Tracking/DamageTracker.cs" Link="DamageTracker.cs" />
     <Compile Include="../Tracking/Hit.cs" Link="Hit.cs" />

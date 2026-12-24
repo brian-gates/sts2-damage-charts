@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Xunit;
 using STS2_DamageCharts.Charts;
+using STS2_DamageCharts.Forecast;
 using STS2_DamageCharts.Share;
 using STS2_DamageCharts.Tracking;
 using STS2_DamageCharts.Ui;
@@ -326,5 +327,91 @@ public class LayoutRulesTests
         var groups = L.Cells.Select(c => c.Box).OrderBy(b => b.X).ToList();
         for (int i = 1; i < groups.Count; i++)
             Assert.True(groups[i].X >= groups[i - 1].X + groups[i - 1].W - Eps, $"G2 {at}: chart cells overlap");
+    }
+
+    // ===== S7: the incoming forecast (panel and hover) =====
+
+    // Solo: a few attacks and Block; co-op: more rows (ally Tank, Lift, Hibernate) and a Changed line.
+    public static IEnumerable<object[]> ForecastCases()
+    {
+        foreach (var w in Windows())
+            foreach (var (inc, prev, coop) in new[] { (2, 1, false), (4, 5, true), (12, 12, true) })
+                yield return new object[] { w[0], w[1], w[2], inc, prev, coop };
+    }
+
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void ForecastPanelFitsAndNothingOverlaps(float vw, float vh, float ui)
+    {
+        foreach (var (chip, revive) in new[] { (false, false), (true, false), (true, true) })
+        {
+            var p = ForecastLayout.Panel(vw, vh, ui, chip, revive);
+            string at = $"forecast panel {vw}x{vh} ui {ui} chip {chip} revive {revive}";
+            AllInside(at, p.Frame, ("number", p.Number), ("unit", p.Unit), ("bar", p.Bar), ("chip", p.Chip), ("revive", p.Revive));
+            AllInside(at, p.Chip, ("chip text", p.ChipText), ("ring", p.ChipRing), ("art", p.ChipArt));
+            NoOverlaps(at, ("number", p.Number), ("unit", p.Unit), ("bar", p.Bar), ("chip", p.Chip), ("revive", p.Revive));
+            NoOverlaps(at, ("chip text", p.ChipText), ("ring", p.ChipRing), ("art", p.ChipArt));
+            TextRoom(at, "number", p.Number, Design.Type.Display, p.Scale);
+            TextRoom(at, "unit", p.Unit, Design.Type.Heading, p.Scale);
+            if (chip) TextRoom(at, "chip text", p.ChipText, Design.Type.Body, p.Scale);
+            if (revive) TextRoom(at, "revive", p.Revive, Design.Type.Small, p.Scale);
+            if (chip) Assert.Equal(Design.Icon.Small * p.Scale, p.ChipRing.W, 3);
+            // A range with "+?" fits the number box at Display size: "99–99 +?".
+            Assert.True(p.Number.W >= 8 * ForecastLayout.Px(Design.Type.Display, p.Scale) * 0.6f - Eps, $"T3 {at}: number too narrow");
+            var window = new Box(0, 0, vw, vh);
+            foreach (var anchor in new Box?[] { null, new Box(vw * 0.2f, vh * 0.5f, 120, 200), new Box(vw - 60, vh - 80, 60, 80) })
+                AllInside(at, window, ("placed", ForecastLayout.PlacePanel(p.Frame, anchor, null, vw, vh, p.Scale)));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(ForecastCases))]
+    public void ForecastHoverIsOneLogRoundInsideTheWindow(float vw, float vh, float ui, int incoming, int prevented, bool coop)
+    {
+        var p = ForecastLayout.Hover(vw, vh, ui, incoming, prevented, changed: coop);
+        string at = $"forecast hover {vw}x{vh} ui {ui} rows {incoming}/{prevented}";
+        var window = new Box(0, 0, vw, vh);
+        foreach (var (mx, my) in new[] { (vw * 0.5f, vh * 0.5f), (vw - 4, vh - 4), (4f, 4f) })
+            AllInside(at, window, ("placed", ForecastLayout.PlaceHover(p.Frame, mx, my, vw, vh, p.Scale)));
+        Assert.True(p.Columns.Wide, $"{at}: the hover's log columns should be the wide ones");
+
+        var parts = new List<(string, Box)>
+        {
+            ("title", p.Title), ("legend", p.Legend), ("changed", p.Changed), ("incoming label", p.IncomingLabel),
+            ("incoming more", p.IncomingMore), ("prevented label", p.PreventedLabel), ("prevented more", p.PreventedMore), ("total", p.Total),
+        };
+        for (int i = 0; i < p.Incoming.Count; i++) parts.Add(($"incoming {i}", p.Incoming[i]));
+        for (int i = 0; i < p.Prevented.Count; i++) parts.Add(($"prevented {i}", p.Prevented[i]));
+        AllInside(at, p.Frame, parts.ToArray());
+        NoOverlaps(at, parts.ToArray());
+        if (coop)
+        {
+            AllInside(at, p.Changed, ("changed label", p.ChangedLabel), ("ring", p.ChangedRing), ("art", p.ChangedArt), ("text", p.ChangedText));
+            NoOverlaps(at, ("changed label", p.ChangedLabel), ("ring", p.ChangedRing), ("art", p.ChangedArt), ("text", p.ChangedText));
+            TextRoom(at, "changed text", p.ChangedText, Design.Type.Body, p.Scale);
+        }
+        TextRoom(at, "title", p.Title, Design.Type.Title, p.Scale);
+        TextRoom(at, "legend", p.Legend, Design.Type.Small, p.Scale);
+        TextRoom(at, "total label", p.TotalLabel, Design.Type.Heading, p.Scale);
+        TextRoom(at, "total HP", p.TotalHp, Design.Type.Body, p.Scale);
+        AllInside(at, p.Total, ("total label", p.TotalLabel), ("total HP", p.TotalHp));
+        Assert.True(p.TotalLabel.Right <= p.Columns.Mid - p.Columns.TakenRoom + Eps, $"G2 {at}: 'You lose' runs into the split");
+
+        // Every row is a combat-log line: icons in the left column, the note right of the dealt room, inside the row.
+        foreach (var row in p.Incoming.Concat(p.Prevented))
+        {
+            var note = p.Note(row);
+            float med = Design.Icon.Medium * p.Scale;
+            var who = new Box(p.Columns.WhoX, row.Y, med, med);
+            var target = new Box(p.Columns.TargetX, row.Y, Design.Icon.Small * p.Scale, Design.Icon.Small * p.Scale);
+            AllInside(at, row, ("who", who), ("target", target), ("note", note));
+            Assert.True(target.Right <= p.Columns.LeftEnd + Eps, $"G2 {at}: icons run into the split");
+            Assert.True(note.X >= p.Columns.Mid + p.Columns.DealtRoom - Eps, $"G2 {at}: the note overlaps the split");
+            Assert.True(row.H >= ForecastLayout.Line(Design.Type.Body, p.Scale) + ForecastLayout.Line(Design.Type.Small, p.Scale) * 0.9f,
+                $"T3 {at}: a row can't hold its label over its tag");
+            TextRoom(at, "note", note with { H = ForecastLayout.Line(Design.Type.Body, p.Scale) }, Design.Type.Body, p.Scale);
+        }
+        Assert.Equal(incoming > p.IncomingShown, !p.IncomingMore.IsEmpty);
+        Assert.Equal(prevented > p.PreventedShown, !p.PreventedMore.IsEmpty);
     }
 }
