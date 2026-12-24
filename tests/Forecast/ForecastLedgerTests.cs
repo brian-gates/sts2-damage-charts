@@ -63,6 +63,7 @@ public class ForecastLedgerTests
         Assert.Equal("block:hibernate:1", cause.Key);
         Assert.Equal(Defect, cause.WhoSlot);
         Assert.Equal("Clownsh0es", cause.WhoName);
+        Assert.Equal("Clownsh0es played Hibernate: 16 to 10", ForecastChangeTracker.Describe(cause, change.Value, Me, Name));
         Assert.Equal(1f, t.ChipAlpha(1000 + ForecastChangeTracker.ChipMs - 1, 4));
         Assert.Equal(0f, t.ChipAlpha(1000 + ForecastChangeTracker.ChipMs + ForecastChangeTracker.FadeMs, 4));
         Assert.Equal(0f, t.ChipAlpha(1001, 5));                                       // the turn ended
@@ -142,6 +143,28 @@ public class ForecastLedgerTests
     }
 
     [Fact]
+    public void OstyWuppyAndBeatingRemnantAreCreditedAndBalance()
+    {
+        var hits = new List<ForecastItem> { new("Smash", ForecastKind.Attack, 2, 9, true, false) };
+        var osty = ForecastLedger.Build(DamageForecast.Compute(new ForecastInputs(40, 80, 3, 6, false, hits, ostyHp: 6)), Me, Name);
+        var po = osty.Prevented.ToDictionary(r => r.Key, r => r.Amount);
+        Assert.Equal(3, po[ForecastLedger.OwnBlockKey]);
+        Assert.True(po["osty"] > 0);
+        Balanced(osty);
+
+        var wuppy = ForecastLedger.Build(DamageForecast.Compute(new ForecastInputs(40, 80, 0, 0, false, hits, wuppyHp: 5)), Me, Name);
+        Assert.True(wuppy.Prevented.Single(r => r.Key == "wuppy").Amount > 0);
+        Balanced(wuppy);
+
+        var big = new List<ForecastItem> { new("Crush", ForecastKind.Attack, 1, 30, true, false) };
+        var remnant = ForecastLedger.Build(DamageForecast.Compute(
+            new ForecastInputs(60, 80, 0, 0, false, big, turnHpLossLimit: 20)), Me, Name);
+        Assert.Equal(20, remnant.MinLoss);
+        Assert.Equal(10, remnant.Prevented.Single(r => r.Key == "remnant").Amount);
+        Balanced(remnant);
+    }
+
+    [Fact]
     public void ConditionalAndHiddenRowsStayOutOfTheTotalsAndRegenIsANote()
     {
         var items = new List<ForecastItem>
@@ -178,11 +201,13 @@ public class ForecastLedgerTests
         var c = t.Observe(Ledger(9), 2, 10)!.Value;   // played a Defend: own Block 5 -> 9
         Assert.Equal((16, 12), (c.OldLoss, c.NewLoss));
         Assert.Equal(ForecastLedger.OwnBlockKey, c.Cause!.Value.Key);
+        Assert.Equal("Your Block: 16 to 12", ForecastChangeTracker.Describe(c.Cause.Value, c, Me, Name));
         // An enemy's attack going up (Strength) is named as the attack row.
         var stronger = NobTurn();
         stronger[0] = new ForecastItem("Rush", ForecastKind.Attack, 1, 13, true, false, reductions: new[] { Tank(4) });
         var up = t.Observe(Ledger(9, items: stronger), 2, 20)!.Value;
         Assert.True(up.Delta > 0);
         Assert.Equal("atk:Rush", up.Cause!.Value.Key);
+        Assert.Equal("Rush's attack: 12 to 15", ForecastChangeTracker.Describe(up.Cause.Value, up, Me, Name));
     }
 }

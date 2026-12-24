@@ -59,6 +59,8 @@ public class DesignRulesTests
         "Charts/CombatLogView.cs", "Charts/CombatLogLayout.cs", "Charts/SummaryLayout.cs", "Charts/ScreenLayout.cs",
         "Charts/DamageDetailView.Screens.cs", "Charts/RoundChartPainter.cs", "Charts/RoundChart.cs", "Charts/LogPalette.cs",
         "Ui/UiTheme.cs", "Ui/ClassColors.cs", "Tracking/FightLog.cs", "Charts/DamageDetailView.cs",
+        "Charts/LogRowPainter.cs", "Forecast/DamageForecastView.cs", "Forecast/ForecastLedgerView.cs", "Forecast/ForecastLayout.cs",
+        "Forecast/ForecastLedger.cs", "Forecast/ForecastChange.cs", "Forecast/ForecastArt.cs",
     };
 
     private static readonly Regex ColorLiteral = new(
@@ -105,7 +107,7 @@ public class DesignRulesTests
         Assert.Equal("12222a", Design.Hex.Panel);
         Assert.Equal("1d2f36", Design.Hex.Track);
         Assert.Equal("3b5560", Design.Hex.Edge);
-        Assert.Equal((16, 13, 12, 10), (Design.Type.Title, Design.Type.Heading, Design.Type.Body, Design.Type.Small));
+        Assert.Equal((28, 16, 13, 12, 10), (Design.Type.Display, Design.Type.Title, Design.Type.Heading, Design.Type.Body, Design.Type.Small));
         Assert.Equal((16f, 20f, 28f), (Design.Icon.Small, Design.Icon.Medium, Design.Icon.Large));
         Assert.Equal((4f, 8f, 12f, 16f, 12f), (Design.Space.XS, Design.Space.S, Design.Space.M, Design.Space.L, Design.Space.PanelPad));
     }

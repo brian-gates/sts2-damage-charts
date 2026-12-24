@@ -103,6 +103,9 @@ public static class DamageChartsMod
     private static DamageForecastView? _forecast;
     private static ForecastLedgerView? _forecastLedger;
     private static ForecastResult? _frozenForecast;  // last planning-phase value, held during the enemy turn
+    private static readonly ForecastChangeTracker _fcChange = new();   // what last moved the forecast (chip, hover's Changed line)
+    private static readonly ForecastPeople _fcPeople = new();
+    private static string[]? _fcLabels;
     private static ForecastInputs? _frozenInputs;    // the inputs _frozenForecast was computed from
     private static long _fcPlanningFrame = -1;       // the frame UpdateForecast last computed a planning-phase value
     // Checks each frozen forecast against the HP really lost by the next round, for the run stats file.
@@ -1522,6 +1525,13 @@ public static class DamageChartsMod
         catch { _anchorHitbox = null; return null; }
     }
 
+    // A player's name for the forecast hover, from the tracker's labels (cached; see UpdateForecast).
+    private static string ForecastName(int slot)
+    {
+        _fcLabels ??= _tracker.Snapshot().Labels;
+        return GroupDetails.PlayerLabel(_fcLabels, slot);
+    }
+
     private static void UpdateForecast(CombatState cs)
     {
         try
@@ -1543,14 +1553,31 @@ public static class DamageChartsMod
             if (_forecastLedger != null) _forecastLedger.UiScaleMul = _uiScale;
             _forecast.AnchorToPlayer = _fcAnchorPlayer;
             _forecast.AnchorRect = _fcAnchorPlayer ? LocalPlayerHitboxRect() : null;
-            _forecast.Render(r);
+            // The hover's model and what changed it (pure: ForecastLedger, ForecastChangeTracker).
+            if (_frame % 120 == 0) _fcLabels = null;   // names: refetched every couple of seconds, not every tick
+            _fcPeople.LocalSlot = _localSlot;
+            _fcPeople.Icons = _playerIcons;
+            _fcPeople.Colors = _playerColors;
+            _fcPeople.Name = ForecastName;
+            var ledger = ForecastLedger.Build(r, _localSlot, ForecastName);
+            long nowMs = (long)Time.GetTicksMsec();
+            var change = _fcChange.Observe(ledger, cs.RoundNumber, nowMs);
+            DamageForecastView.Chip? chip = null;
+            if (change is { Cause: { } cause } ch)
+            {
+                var art = ForecastIcons.For(cause.Art, cause.Label, out bool cover);
+                int who = cause.WhoSlot;
+                chip = new DamageForecastView.Chip(ch.Delta, _fcPeople.Icon(who), who >= 0 ? _fcPeople.Color(who) : Design.TakenText,
+                    art, cover, _fcChange.ChipAlpha(nowMs, cs.RoundNumber));
+            }
+            _forecast.Render(r, chip);
             if (_forecast.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left)))
             {
                 _fcAnchorPlayer = _forecast.AnchorToPlayer;   // a drag undocks it
                 SaveConfig();
             }
-            if (!_forecast.IsDragging && _forecast.IsHovered() && _forecast.LastResult is { } last)
-                _forecastLedger?.Render(last, _tracker.Snapshot(), _localSlot, cs.RoundNumber, RootMouse());
+            if (!_forecast.IsDragging && _forecast.IsHovered())
+                _forecastLedger?.Render(ledger, change, cs.RoundNumber, _fcPeople, RootMouse());
             else _forecastLedger?.Hide();
             Perf.Stop("fc.render", pr);
             if (ForecastReader.Debug)
@@ -1727,6 +1754,8 @@ public static class DamageChartsMod
         _allEnemiesDeadFrames = 0;
         _frozenForecast = null;
         _frozenInputs = null;
+        _fcChange.Reset();
+        _fcLabels = null;
         _fcPlanningFrame = -1;
         _forecastCheck.BeginFight();
         _localSlot = localSlot;
