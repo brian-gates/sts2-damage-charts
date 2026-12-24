@@ -25,6 +25,7 @@
     <Compile Include="../Tracking/RecapRows.cs" Link="RecapRows.cs" />
     <Compile Include="../Ui/GameArt.cs" Link="GameArt.cs" />
     <Compile Include="../Ui/ClassColors.cs" Link="ClassColors.cs" />
+    <Compile Include="../Ui/Design.cs" Link="Design.cs" />
     <Compile Include="../Charts/RoundChart.cs" Link="RoundChart.cs" />
     <Compile Include="../Tracking/SelfKill.cs" Link="SelfKill.cs" />
     <Compile Include="../Forecast/SelfHarmText.cs" Link="SelfHarmText.cs" />
@@ -35,7 +36,7 @@
     <Compile Include="../Charts/ChartScale.cs" Link="ChartScale.cs" />
     <Compile Include="../Charts/LogLayout.cs" Link="LogLayout.cs" />
     <Compile Include="../Charts/LogPalette.cs" Link="LogPalette.cs" />
-    <Compile Include="../Charts/RoundCards.cs" Link="RoundCards.cs" />
+    <Compile Include="../Charts/ClassicLayout.cs" Link="ClassicLayout.cs" />
     <Compile Include="../Forecast/IntentRules.cs" Link="IntentRules.cs" />
     <Compile Include="../Stats/RunId.cs" Link="RunId.cs" />
     <Compile Include="../Stats/RunStatsFile.cs" Link="RunStatsFile.cs" />

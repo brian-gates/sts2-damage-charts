@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using STS2_DamageCharts.Ui;
 
 namespace STS2_DamageCharts.Tracking;
 
@@ -72,8 +73,10 @@ internal sealed class RoundFold
 
 internal static class FightLog
 {
-    // Layout px (the fight screen's mockup px; the view multiplies by its scale).
-    public const float SummaryH = 40f, LineH = 23f, LineGap = 2f, BlockTop = 4f, BlockBottom = 8f, BlockGap = 6f, OutcomeH = 28f;
+    // Layout px (the surface's own px at ui_scale 1; the view multiplies by its scale), from the Design tokens: a summary
+    // row is a large icon plus padding, a line a medium icon plus a hairline of room, gaps are spacing steps.
+    public const float SummaryH = Design.Icon.Large + Design.Space.M, LineH = Design.Icon.Medium + Design.Space.XS, LineGap = 0f;
+    public const float BlockTop = Design.Space.XS, BlockBottom = Design.Space.S, BlockGap = Design.Space.S, OutcomeH = Design.Icon.Large;
 
     // The log as drawn: per round its summary, and when open one line per row; then the outcome line.
     public static List<LogItem> Items(IReadOnlyList<RoundSummary> rounds, Func<int, bool> isOpen, bool outcome)

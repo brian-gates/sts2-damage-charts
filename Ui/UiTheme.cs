@@ -10,20 +10,18 @@ namespace STS2_DamageCharts.Ui;
 // plus a resolution scale helper, so the overlay reads as native and adapts to any window size.
 internal static class UiTheme
 {
-    // StsColors-matching palette (hex values lifted from the game's StsColors).
-    public static readonly Color Cream = Html("FFF6E2");   // primary text
-    public static readonly Color Gold = Html("EFC851");    // headers / highlights
-    public static readonly Color BrandGold = Html("F2B632"); // the mod's brand gold (the Share button's face)
-    public static readonly Color Red = Html("FF5555");     // taken / incoming
-    public static readonly Color Saved = Html("87CEEB");   // HP a Buffer saved (StsColors blue), set apart from taken red
-    public static readonly Color Gray = new(0.75f, 0.75f, 0.75f);
-    public static readonly Color Border = new(0.55f, 0.60f, 0.72f, 0.30f);
-    public static readonly Color Outline = new(0f, 0f, 0f, 0.85f);
+    // StsColors-matching palette: names for Design tokens (Ui/Design.cs holds every colour value).
+    public static readonly Color Cream = Design.Ink;         // primary text
+    public static readonly Color Gold = Design.Gold;         // headers / highlights
+    public static readonly Color BrandGold = Design.BrandGold; // the mod's brand gold (the Share button's face)
+    public static readonly Color Red = Design.Taken;         // taken / incoming
+    public static readonly Color Saved = Design.Seats[0];    // HP a Buffer saved (StsColors blue), set apart from taken red
+    public static readonly Color Gray = Design.Gray;
+    public static readonly Color Border = Design.Border;
+    public static readonly Color Outline = Design.Outline;
 
-    // Per-player bar palette (player 0 ~ game blue, then orange/purple/green).
-    public static readonly Color[] Players = { Html("87CEEB"), Html("FFA518"), Html("EE82EE"), Html("7FFF00") };
-
-    private static Color Html(string hex) { try { return new Color(hex); } catch { return Colors.White; } }
+    // Seat palette: only for a character with no class colour (Design.Class).
+    public static readonly Color[] Players = Design.Seats;
 
     public static float Scale(Vector2 viewport)
     {
@@ -33,7 +31,7 @@ internal static class UiTheme
 
     public static StyleBoxFlat PanelStyle(float bgAlpha, float scale)
     {
-        var sb = new StyleBoxFlat { BgColor = new Color(0.04f, 0.05f, 0.08f, bgAlpha), BorderColor = Border };
+        var sb = new StyleBoxFlat { BgColor = Design.Alpha(Design.Backdrop, bgAlpha), BorderColor = Border };
         sb.SetCornerRadiusAll((int)Math.Round(6 * scale));
         sb.SetBorderWidthAll(1);
         sb.SetContentMarginAll(6 * scale);
@@ -80,7 +78,7 @@ internal static class UiTheme
             try
             {
                 var sb = (StyleBoxTexture)nat.Duplicate();
-                sb.ModulateColor = new Color(0.04f, 0.05f, 0.08f, Math.Max(bgAlpha, 0.82f));
+                sb.ModulateColor = Design.Alpha(Design.Backdrop, Math.Max(bgAlpha, 0.82f));
                 return sb;
             }
             catch { }

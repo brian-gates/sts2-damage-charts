@@ -140,6 +140,30 @@ internal static class RecapRows
         return d;
     }
 
+    // The end-of-combat summary's hover card for one source row (its name is ellipsized in the column): the source in
+    // full, its share of the side and its hits. taken null = a potion row (no amount, just "Used ×N").
+    public static GroupDetail SummarySourceDetail(string playerLabel, bool? taken, SourceEntry e, long sideTotal)
+    {
+        var d = new GroupDetail { Title = e.Name, ShowPct = false, MaxRows = 1, HideEmptySides = true };
+        var p = new PlayerDetail { Label = playerLabel };
+        if (taken == null)
+        {
+            p.DealtLabel = "Used";
+            p.Dealt = new List<DetailRow> { new(e.Name, e.Total, 0, e.Icon, 0) };
+            p.DealtTotal = e.Total;
+        }
+        else
+        {
+            int pct = sideTotal > 0 ? (int)Math.Round(100.0 * e.Total / sideTotal) : 0;
+            string name = e.Hits > 0 ? $"{pct}% of {(taken.Value ? "taken" : "dealt")} · {Count(e.Hits, "hit")}" : $"{pct}% of {(taken.Value ? "taken" : "dealt")}";
+            var row = new List<DetailRow> { new(name, e.Total, e.Hits, e.Icon, pct) };
+            if (taken.Value) { p.Taken = row; p.TakenTotal = e.Total; }
+            else { p.Dealt = row; p.DealtTotal = e.Total; }
+        }
+        d.Players.Add(p);
+        return d;
+    }
+
     // The hover card for an "Everything else" row: every folded source with its amount and share.
     public static GroupDetail RestDetail(string playerLabel, bool taken, IReadOnlyList<SourceEntry> rest, long playerTotal, int maxRows = 10)
     {

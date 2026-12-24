@@ -1447,7 +1447,7 @@ public static class DamageChartsMod
                     _detail.Render(_tracker.SourceSnapshot(), _playerColors);
                     _detail.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left));
                     if (_detail.TakeCloseRequest()) { _summaryActive = false; _detail.SetVisible(false); } // ✕ clicked
-                    else { ShowDetailCloseTip(); _summaryOnScreen = true; }
+                    else { ShowDetailTips(); _summaryOnScreen = true; }   // log lines and source rows have hover cards
                 }
             }
 
