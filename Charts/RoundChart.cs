@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using STS2_DamageCharts.Tracking;
+using STS2_DamageCharts.Ui;
 
 namespace STS2_DamageCharts.Charts;
 
@@ -49,15 +50,26 @@ internal sealed class RoundChartLayout
 internal static class RoundChart
 {
     public const int MaxGroups = 6, CompactMaxGroups = 8;
-    public const float BaseMaxIcon = 34f, CompactMaxIcon = 18f, BaseMinIcon = 10f, CompactMinIcon = 9f;
     public const float DimAlpha = 0.35f;
+    public const float Gutter = 30f;   // the full style's peak-value gutter, left of the plot
+
+    // R3: a source icon is drawn at one of the icon sizes, the largest that fits its segment (Large / Medium / Small in
+    // the full style, Small only in the compact strip), or not at all.
+    public static float IconFor(float barW, float barH, float sc, bool compact)
+    {
+        float room = Math.Min(barW, barH) - 2f;
+        if (!compact && room >= Design.Icon.Large * sc) return Design.Icon.Large * sc;
+        if (!compact && room >= Design.Icon.Medium * sc) return Design.Icon.Medium * sc;
+        if (room >= Design.Icon.Small * sc) return Design.Icon.Small * sc;
+        return 0f;
+    }
 
     // The plot inside a w x h chart: below the title (and the co-op legend row in the full style), right of the
     // value gutter (full style), above the round numbers. ix / iy: the frame's inset.
     public static ChartBox PlotRect(float w, float h, float sc, float ix, float iy, bool compact, bool legend)
     {
         float top = (compact ? 20f : legend ? 40f : 26f) * sc + iy;
-        float left = (compact ? 14f : 30f) * sc + ix, right = w - 8f * sc - ix;
+        float left = (compact ? 14f : Gutter) * sc + ix, right = w - 8f * sc - ix;
         float bottom = h - (compact ? 20f : 18f) * sc - iy;
         return new ChartBox(left, top, Math.Max(0f, right - left), Math.Max(0f, bottom - top));
     }
@@ -96,8 +108,6 @@ internal static class RoundChart
         if (L.MaxDealt > 0) L.Grid.Add(new ChartGrid(top, L.MaxDealt, false));
         if (L.MaxTaken > 0) L.Grid.Add(new ChartGrid(bottom, L.MaxTaken, false));
 
-        float maxIcon = (compact ? CompactMaxIcon : BaseMaxIcon) * sc;
-        float minIconBox = (compact ? CompactMinIcon : BaseMinIcon) * sc;
         float groupW = plot.W / capacity, cellW = groupW / playerCount;
         int every = LabelEvery(groupW, sc);
 
@@ -123,14 +133,11 @@ internal static class RoundChart
                         var bar = new ChartBox(barX, yTop - bh, barW, Math.Max(bh - 1f, 1f));
                         string? icon = null;
                         var iconBox = default(ChartBox);
-                        if (a.Icon != null && bh >= minIconBox && barW >= (compact ? minIconBox : 14f * sc))
+                        float isz = a.Icon != null ? IconFor(barW, bh - 1f, sc, compact) : 0f;
+                        if (isz > 0f)
                         {
-                            float isz = Math.Min(Math.Min(barW - 2f, bh - 2f), maxIcon);
-                            if (isz >= minIconBox - 2f)
-                            {
-                                icon = a.Icon;
-                                iconBox = new ChartBox(barX + (barW - isz) * 0.5f, yTop - bh + (bh - isz) * 0.5f, isz, isz);
-                            }
+                            icon = a.Icon;
+                            iconBox = new ChartBox(barX + (barW - isz) * 0.5f, yTop - bh + (bh - isz) * 0.5f, isz, isz);
                         }
                         float xnX = -1f, xnY = 0f;
                         if (!compact && a.Count > 1 && bh >= 13f * sc && barW >= 16f * sc)

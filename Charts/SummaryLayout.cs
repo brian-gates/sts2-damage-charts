@@ -30,6 +30,9 @@ internal static class SummaryLayout
     public const float FrameL = 12f, FrameT = 8f, FrameR = 35f, FrameB = 18f;
     public const int MaxRows = 10;
 
+    // The panel's left edge: 40 px, or further in so its frame keeps Share fight's viewport margin (at 4K).
+    public static float PanelX(float game) => Math.Max(Left, ShareLayout.Margin * game + FrameL);
+
     public static float LineH(int size) => size * 1.4f;     // a label's line box per px of type size (layout px)
     public static float RowH => Design.Icon.Small + Design.Space.XS;
     public static float LogHeadH => Design.Icon.Large + Design.Space.XS;   // the log header (its toggle button) to the first item
@@ -43,7 +46,7 @@ internal static class SummaryLayout
         float s = game * Math.Clamp(uiScale > 0f ? uiScale : 1f, 0.5f, 4f);
         float share = ShareBelow(game);
         float byH = (vpH - MinTop - FrameT - FrameB - share) / H;
-        float byW = (vpW - Left - FrameL - FrameR - ShareLayout.Margin * game) / W;
+        float byW = (vpW - PanelX(game) - FrameR - ShareLayout.Margin * game) / W;
         return Math.Max(0.1f, Math.Min(s, Math.Min(byH, byW)));
     }
 
@@ -57,7 +60,7 @@ internal static class SummaryLayout
         float w = W * s, h = H * s;
         // Centred in the height left after the Share button's room, never above MinTop.
         float y = Math.Max(MinTop + FrameT, (vpH - h - FrameB - ShareBelow(game)) * 0.5f);
-        var panel = new Box(Left, y, w, h);
+        var panel = new Box(PanelX(game), y, w, h);
         var frame = new Box(panel.X - FrameL, panel.Y - FrameT, w + FrameL + FrameR, h + FrameT + FrameB);
 
         float pad = Design.Space.PanelPad, close = Design.Icon.Large;

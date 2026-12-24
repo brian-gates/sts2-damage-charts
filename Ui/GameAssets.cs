@@ -122,7 +122,7 @@ internal static class GameAssets
     public static StyleBoxTexture? NativePanel() => HoverTipBox(new Rect2(0, 0, 339, 107), null);
 
     // From hover_tip.tscn "Shadow": same art, modulate (0,0,0,0.25098), region shifted by -8 so it draws +8px.
-    public static StyleBoxTexture? NativePanelShadow() => HoverTipBox(new Rect2(-8, -8, 339, 107), new Color(0f, 0f, 0f, 0.25098f));
+    public static StyleBoxTexture? NativePanelShadow() => HoverTipBox(new Rect2(-8, -8, 339, 107), Design.Shadow);
 
     private static StyleBoxTexture? HoverTipBox(Rect2 region, Color? modulate)
     {
@@ -152,7 +152,7 @@ internal static class GameAssets
     }
 
     // --- Scrollbar (scenes/ui/scrollbar.tscn: track pieces tinted (0.164706, 0.290196, 0.321569)) ---
-    public static readonly Color ScrollTrackTint = new(0.164706f, 0.290196f, 0.321569f, 1f);
+    public static Color ScrollTrackTint => Design.ScrollTint;
 
     public static Texture2D? ScrollHandleTexture(bool small = false) =>
         Texture(Paths.UiAtlasSprites + (small ? "small_scrollbar_train.tres" : "scrollbar_train_large.tres"));

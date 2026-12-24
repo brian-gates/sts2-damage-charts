@@ -28,16 +28,16 @@ internal interface IRoundChartCanvas
 
 internal static class RoundChartPainter
 {
-    public static Color TakenColor => UiTheme.Red;   // #FF5555
-    private static Color Cream(float a) => new(UiTheme.Cream.R, UiTheme.Cream.G, UiTheme.Cream.B, a);
-    private static Color Faded(Color c, float a) => new(c.R, c.G, c.B, c.A * a);
+    public static Color TakenColor => Design.Taken;   // #FF5555
+    private static Color Cream(float a) => Design.Alpha(Design.Ink, a);
+    private static Color Faded(Color c, float a) => Design.Alpha(c, c.A * a);
 
     // "Damage Out | In / Round": the title doubles as the legend (Out in the player's colour solo, cream in co-op;
-    // In in the taken red). Native look: gold in the game's numeric font; flat: cream 85%, one size smaller.
+    // In in the taken red). Native look: gold in the game's numeric font; flat: cream 85%. Type: Title (Body compact).
     public static void Title(IRoundChartCanvas cv, float x, float y, bool compact, bool native, Color outColor)
     {
-        int size = (compact ? 12 : 15) - (native ? 0 : 1);
-        var titleColor = native ? UiTheme.Gold : Cream(0.85f);
+        int size = compact ? Design.Type.Body : Design.Type.Title;
+        var titleColor = native ? Design.Gold : Cream(0.85f);
         foreach (var (text, color) in new[] { ("Damage", titleColor), (" Out", outColor), (" | ", Cream(0.55f)), ("In", TakenColor), (" / Round", titleColor) })
             x += cv.Text(text, x, y, size, color, ChartText.Title);
     }
@@ -50,7 +50,8 @@ internal static class RoundChartPainter
         for (int s = 0; s < players; s++)
         {
             string name = s < labels.Length && !string.IsNullOrEmpty(labels[s]) ? labels[s] : $"P{s + 1}";
-            cv.Text("■ " + name, x + s * share, y, 11, palette[Math.Min(s, palette.Length - 1)], ChartText.Legend, Math.Max(1f, share - 6f * sc));
+            cv.Text("■ " + name, x + s * share, y, Design.Type.Body, palette[Math.Min(s, palette.Length - 1)], ChartText.Legend,
+                Math.Max(1f, share - Design.Space.S * sc));
         }
     }
 
@@ -60,23 +61,24 @@ internal static class RoundChartPainter
 
         foreach (var g in L.Grid)
         {
-            cv.Rect(new ChartBox(L.Plot.X, g.Y, L.Plot.W, Math.Max(1f, sc)), new Color(1f, 1f, 1f, g.Strong ? 0.22f : 0.10f), under: true);
+            cv.Rect(new ChartBox(L.Plot.X, g.Y, L.Plot.W, Math.Max(1f, sc)), Design.Alpha(Colors.White, g.Strong ? 0.22f : 0.10f), under: true);
             if (!L.Compact && !g.Strong)
-                cv.Text(g.Value.ToString(), L.Plot.X - 27f * sc, g.Y - 7f * sc, 13, Cream(0.55f), ChartText.Value);
+                cv.Text(g.Value.ToString(), L.Plot.X - RoundChart.Gutter * sc, g.Y - Design.Type.Small * 0.7f * sc, Design.Type.Small, Cream(0.55f),
+                    ChartText.Value, (RoundChart.Gutter - Design.Space.XS) * sc);
         }
 
         foreach (var s in L.Segs)
         {
             float a = s.Dim ? RoundChart.DimAlpha : 1f;
-            var c = palette.Length > 0 ? palette[Math.Clamp(s.Slot, 0, palette.Length - 1)] : UiTheme.Cream;
-            cv.Rect(s.Bar, new Color(c.R, c.G, c.B, 0.95f * a), under: false);
+            var c = palette.Length > 0 ? palette[Math.Clamp(s.Slot, 0, palette.Length - 1)] : Design.Ink;
+            cv.Rect(s.Bar, Design.Alpha(c, 0.95f * a), under: false);
             if (s.Icon != null) cv.Icon(s.IconBox, s.Icon, a);
-            if (s.XnX >= 0f) cv.Text($"x{s.Count}", s.XnX, s.XnY, 11, Faded(UiTheme.Cream, a), ChartText.OnBar);
+            if (s.XnX >= 0f) cv.Text($"x{s.Count}", s.XnX, s.XnY, Design.Type.Small, Faded(Design.Ink, a), ChartText.OnBar);
         }
         foreach (var t in L.Taken)
             cv.Rect(t.Bar, Faded(TakenColor, t.Dim ? RoundChart.DimAlpha : 1f), under: false);
 
         foreach (var r in L.Labels)
-            cv.Text(r.Round.ToString(), r.X, r.Y, L.Compact ? 11 : 13, Cream(0.6f * (r.Dim ? RoundChart.DimAlpha : 1f)), ChartText.Value, r.W, center: true);
+            cv.Text(r.Round.ToString(), r.X, r.Y, Design.Type.Small, Cream(0.6f * (r.Dim ? RoundChart.DimAlpha : 1f)), ChartText.Value, r.W, center: true);
     }
 }

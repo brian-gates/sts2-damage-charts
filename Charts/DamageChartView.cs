@@ -363,7 +363,8 @@ internal sealed class DamageChartView
         }
     }
 
-    private static int F(int baseSize, float sc) => Math.Max(7, (int)Math.Round(baseSize * sc));
+    // T1: never below the Small type size after scaling.
+    private static int F(int baseSize, float sc) => Math.Max(Design.Type.Small, (int)Math.Round(baseSize * sc));
 
     // The shared chart painter's canvas over this view's pools (grid layer under the bar layer, icons above).
     private sealed class Canvas : IRoundChartCanvas
@@ -387,7 +388,7 @@ internal sealed class DamageChartView
             if (tex == null) return;
             var ic = _v.NextIcon(ref IconCur);
             ic.Texture = tex;
-            ic.Modulate = new Color(1f, 1f, 1f, alpha);
+            ic.Modulate = Design.Alpha(Colors.White, alpha);
             ic.SetPosition(new Vector2(b.X, b.Y));
             ic.SetSize(new Vector2(b.W, b.H));
         }
@@ -492,7 +493,7 @@ internal static class NativeLook
     // Text insets from the visible box: hover_tip.tscn's TextContainer (L22 T16 R45 B28) minus the overhang.
     public const float InsetL = 22f, InsetT = 16f, InsetR = 26f, InsetB = 17f;
     // hover_tip.tscn Title/Description: font_shadow_color (0,0,0,0.25098), shadow offset (3,2) at size 22.
-    private static readonly Color ShadowColor = new(0f, 0f, 0f, 0.25098f);
+    private static Color ShadowColor => Design.Shadow;
     private const string MetaKey = "sts2dc_native";
 
     public static Panel MakeFramePanel() => new() { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
@@ -529,7 +530,7 @@ internal static class NativeLook
         p.Scale = new Vector2(sc, sc);
         p.SetPosition(Vector2.Zero);
         p.SetSize(size);
-        p.SelfModulate = new Color(1f, 1f, 1f, alpha);
+        p.SelfModulate = Design.Alpha(Colors.White, alpha);
         p.Visible = true;
     }
 

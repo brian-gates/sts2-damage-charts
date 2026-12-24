@@ -239,7 +239,8 @@ internal sealed class ForecastLedgerView
         cursor++;
     }
 
-    private static int F(int b, float sc) => Math.Max(9, (int)Math.Round(b * sc));
+    // T1: never below the Small type size after scaling.
+    private static int F(int b, float sc) => Math.Max(Design.Type.Small, (int)Math.Round(b * sc));
     private static string Truncate(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
 
     private float _sc = 1f;

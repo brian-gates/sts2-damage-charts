@@ -18,6 +18,14 @@ internal static partial class Design
         TileSaved = C(Hex.TileSaved), TakenTile = C(Hex.TakenTile);
     public static readonly Color Gray = C(Hex.Gray), Border = C(Hex.Border), Outline = C(Hex.Outline);
     public static readonly Color Shadow = C(Hex.Shadow), HpTrack = C(Hex.HpTrack);
+    public static readonly Color ShareInk = C(Hex.ShareInk), ShareHover = C(Hex.ShareHover), SharePressed = C(Hex.SharePressed),
+        ShareRim = C(Hex.ShareRim), ShareShadow = C(Hex.ShareShadow);
+    public static readonly Color ForecastLoss = C(Hex.ForecastLoss), LethalTint = C(Hex.LethalTint), HpOutline = C(Hex.HpOutline),
+        ScrollTint = C(Hex.ScrollTint);
+    // A modulate above white: brightens a texture (the Share icon on hover).
+    public static readonly Color Lit = new(1.25f, 1.25f, 1.25f);
+    // A colour from a token hex string (Design.Hex), for code that picks a token by name.
+    public static Color FromHex(string hex) => C(hex);
     public static readonly Color[] Seats = { C(Hex.Seats[0]), C(Hex.Seats[1]), C(Hex.Seats[2]), C(Hex.Seats[3]) };
 
     // A token at another alpha (highlights, washes, dimmed rounds).

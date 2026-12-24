@@ -40,6 +40,14 @@ internal static partial class Design
         public const string Outline = "000000d9";   // text outline (85%)
         public const string Shadow = "00000040";    // the game's hover-tip title shadow (25%)
         public const string HpTrack = "0000008c";   // the health bar's dark track (55%)
+        // Game-matched skins outside the redesign's palette: the Share buttons, the intent forecast, the game's frames.
+        public const string ShareInk = "211405";        // label on the gold Share face
+        public const string ShareHover = "ffcc5c", SharePressed = "d6991f", ShareRim = "6b4008";
+        public const string ShareShadow = "0000008c";   // the Share button's drop shadow (55%)
+        public const string ForecastLoss = "e63333";    // the forecast's HP-loss bar
+        public const string LethalTint = "ff8080";      // the forecast panel's tint when the hit is lethal
+        public const string HpOutline = "900000";       // the game's HP label outline
+        public const string ScrollTint = "2a4a52";      // the game's scrollbar track
 
         // Seat colours: only for a character with no class colour (C1).
         public static readonly string[] Seats = { "87ceeb", "ffa518", "ee82ee", "7fff00" };

@@ -164,7 +164,7 @@ internal sealed partial class DamageDetailView
         _layer.AddChild(_inputBlock);
 
         // Full-screen dim, behind everything (interactive takeover only).
-        _dim = new ColorRect { Color = new Color(0f, 0f, 0f, 0.82f), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+        _dim = new ColorRect { Color = Design.Alpha(Colors.Black, 0.82f), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         _container.AddChild(_dim);
 
         _bgShadow = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
@@ -189,7 +189,7 @@ internal sealed partial class DamageDetailView
         _container.AddChild(_barLayer);
 
         // Custom scrollbar for the log (purely visual; dragged via polling in UpdateMouse).
-        _track = new ColorRect { Color = new Color(1f, 1f, 1f, 0.10f), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+        _track = new ColorRect { Color = Design.Alpha(Colors.White, 0.10f), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         _container.AddChild(_track);
         _grabber = new ColorRect { Color = new Color(UiTheme.Gold.R, UiTheme.Gold.G, UiTheme.Gold.B, 0.65f), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         _container.AddChild(_grabber);
@@ -205,7 +205,7 @@ internal sealed partial class DamageDetailView
         _btn = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         // High-contrast styling so the button reads against the dark takeover backdrop (a dark themed
         // panel blended in): a lighter slate fill with a bright gold border.
-        var btnStyle = new StyleBoxFlat { BgColor = new Color(0.20f, 0.23f, 0.32f, 0.96f), BorderColor = UiTheme.Gold };
+        var btnStyle = new StyleBoxFlat { BgColor = Design.Alpha(Design.Button, 0.96f), BorderColor = Design.Gold };
         btnStyle.SetCornerRadiusAll(8);
         btnStyle.SetBorderWidthAll(3);
         Th.Stylebox(_btn, "panel", btnStyle);
@@ -540,10 +540,10 @@ internal sealed partial class DamageDetailView
             // The click is detected by polling _closeRect in UpdateMouse.
             if (full)
             {
-                float bw = 120f * _fontScale, bh = 84f * _fontScale;
-                float bx = pad, by = _h - bh - pad * 0.5f;
+                var (backRect, reserve) = ScreenLayout.BackButton(vp.X, vp.Y, UiScaleMul);   // the same rect the screens' plans avoid
+                float bw = backRect.W, bh = backRect.H, bx = backRect.X, by = backRect.Y;
                 _closeRect = new Rect2(bx, by, bw, bh);
-                _bottomReserve = bh + pad;                    // distance from screen bottom to keep the sidebar clear of the button
+                _bottomReserve = reserve;                     // distance from screen bottom to keep the sidebar clear of the button
 
                 // Ease the three animation scalars toward their targets (~framerate-independent enough).
                 const float k = 0.25f;
@@ -648,31 +648,40 @@ internal sealed partial class DamageDetailView
     }
 
     // ===== Full view: layout E (sidebar + round cards) =====
-    // Mockup colors (sts2-saves layouts "Combined"), shared by the sidebar tiles, source bars and card rows.
-    private static readonly Color EPanel = new Color("12222a"), EBorder = new Color("24363d"), ERowLine = new Color("1b2c33");
-    private static readonly Color ETrack = new Color("1d2f36"), EBarTrack = new Color("172328"), EDot = new Color("6b7a80");
-    private static readonly Color EDealt = new Color("7fc4ef"), ETaken = new Color("ef6a62");
+    // Colours: Design tokens (Ui/Design.cs), named for their use in the classic sidebar.
+    private static Color EPanel => Design.Panel;
+    private static Color EBorder => Design.Rule;
+    private static Color ERowLine => Design.Raised;
+    private static Color ETrack => Design.Track;
+    private static Color EBarTrack => Design.Raised;
+    private static Color EDot => Design.Axis;
+    private static Color EDealt => Design.Dealt;
+    private static Color ETaken => Design.Taken;
     // Amount text in the kind's color, shared by the summary and the full view (LogPalette: >= 4.5:1 on the panels).
-    private static readonly Color ATaken = new Color(LogPalette.Taken), ASaved = new Color(LogPalette.Saved),
-        AHealed = new Color(LogPalette.Healed), ADealt = new Color(LogPalette.Dealt);
-    private static readonly Color ESavedBar = new Color("6fb7ff"), EHealedBar = new Color("6cc36a"), ECream = new Color("efe6cf");
+    private static Color ATaken => Design.TakenText;
+    private static Color ASaved => Design.Saved;
+    private static Color AHealed => Design.Healed;
+    private static Color ADealt => Design.Ink;
+    private static Color ESavedBar => Design.Saved;
+    private static Color EHealedBar => Design.Healed;
+    private static Color ECream => Design.Ink;
     private static readonly (string Label, Color Bg, Color Caption, Color Value)[] ETiles =
     {
-        ("Dealt", new Color("172a32"), new Color("9fb6bf"), new Color("7fc4ef")),
-        ("Taken", new Color("2a1719"), new Color("c9a3a0"), new Color(LogPalette.Taken)),
-        ("Saved", new Color("15233a"), new Color("a3b6d0"), new Color(LogPalette.Saved)),
-        ("Healed", new Color("162a1c"), new Color("a3c6a8"), new Color(LogPalette.Healed)),
+        ("Dealt", Design.TileDealt, Design.Muted, Design.Dealt),
+        ("Taken", Design.TileTaken, Design.Muted, Design.TakenText),
+        ("Saved", Design.TileSaved, Design.Muted, Design.Saved),
+        ("Healed", Design.TileHealed, Design.Muted, Design.Healed),
     };
     // Native look (native_visuals): the game's hover-tip frame for panels, its title shadow, the scrollbar track's
     // tint for dividers and the HP bar track's dark inset for bar tracks.
     private const string ETopBarHeart = "res://images/atlases/ui_atlas.sprites/top_bar/top_bar_heart.tres";
     private const string EBufferIcon = "res://images/atlases/power_atlas.sprites/buffer_power.tres";
-    private static readonly Color ETextShadow = new(0f, 0f, 0f, 0.25098f);       // hover_tip.tscn title shadow
-    private static readonly Color EHpTrack = new(0f, 0f, 0f, 0.55f);             // health bar track (as the forecast's)
+    private static Color ETextShadow => Design.Shadow;      // hover_tip.tscn title shadow
+    private static Color EHpTrack => Design.HpTrack;        // health bar track (as the forecast's)
     private bool _eNative;
     private FullFrame _fullFrame;
     private bool _lastFull;
-    private static readonly Color EMuted = new Color("9fb6bf");
+    private static Color EMuted => Design.Muted;
     private readonly long[] _tileValues = new long[4];
     private (long, long, string)? _blockText;
 
@@ -1242,7 +1251,7 @@ internal sealed partial class DamageDetailView
     {
         int textSize = full ? 14 : 12;
         float iconSz = full ? 22f * _fontScale : 18f;
-        var green = new Color(0.55f, 0.85f, 0.55f);
+        var green = Design.Healed;
         var head = Next(ref cur, textSize, green, FontRole.Bold);
         head.Text = "POTIONS";
         head.SetPosition(new Vector2(x, y));
@@ -1256,7 +1265,7 @@ internal sealed partial class DamageDetailView
             float need = iconSz + 4f + label.Length * charW + 14f;
             if (cx + need > right && i > 0)
             {
-                var more = Next(ref cur, textSize, new Color(1f, 1f, 1f, 0.5f));
+                var more = Next(ref cur, textSize, Design.Alpha(Colors.White, 0.5f));
                 more.Text = $"+ {potions.Count - i} more";
                 more.SetPosition(new Vector2(cx, y));
                 break;

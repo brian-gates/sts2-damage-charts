@@ -33,11 +33,11 @@ internal sealed class ShareButton
     private const double NoteSeconds = 6.0;
     private const ulong PollMs = 1000;    // how often the status file is re-read while a share is followed
 
-    private static readonly Color Ink = new(0.13f, 0.08f, 0.02f);               // label on gold
+    private static Color Ink => Design.ShareInk;          // label on gold
     private static readonly Color FaceIdle = UiTheme.BrandGold;
-    private static readonly Color FaceHover = new(1f, 0.80f, 0.36f);
-    private static readonly Color FacePressed = new(0.84f, 0.60f, 0.12f);
-    private static readonly Color Rim = new(0.42f, 0.25f, 0.03f);
+    private static Color FaceHover => Design.ShareHover;
+    private static Color FacePressed => Design.SharePressed;
+    private static Color Rim => Design.ShareRim;
     private static readonly Color RimHover = UiTheme.Cream;
 
     private const float SummaryMul = 0.75f;   // the Summary spot's button is smaller than the game-over ones
@@ -259,7 +259,7 @@ internal sealed class ShareButton
             Target over = _over = Hit(mouse);
             if (_run != null) Th.Stylebox(_run.Btn, "panel", FaceStyle(Target.Run, over, mouseDown));
             Th.Stylebox(_fight.Btn, "panel", FaceStyle(Target.Fight, over, mouseDown));
-            var lit = new Color(1.25f, 1.25f, 1.25f);
+            var lit = Design.Lit;
             if (_get.SelfModulate != (over == Target.GetApp ? lit : Colors.White)) _get.SelfModulate = over == Target.GetApp ? lit : Colors.White;
 
             if (mouseDown && !_downLast) _armed = over;
@@ -671,7 +671,7 @@ internal sealed class ShareButton
         {
             if (f.Glow.Position != btnPos) f.Glow.Position = btnPos;
             if (f.Glow.Size != btnSize) f.Glow.Size = btnSize;
-            var m = new Color(1f, 1f, 1f, glow);
+            var m = Design.Alpha(Colors.White, glow);
             if (f.Glow.Modulate != m) f.Glow.Modulate = m;
         }
     }
@@ -732,7 +732,7 @@ internal sealed class ShareButton
         sb.BorderColor = rim;
         sb.SetBorderWidthAll(border);
         sb.SetCornerRadiusAll(radius);
-        sb.ShadowColor = new Color(0f, 0f, 0f, 0.55f);
+        sb.ShadowColor = Design.ShareShadow;
         sb.ShadowSize = Math.Max(1, (int)Math.Round(6 * sc));
         sb.ShadowOffset = new Vector2(0f, 3f * sc);
         sb.AntiAliasing = true;

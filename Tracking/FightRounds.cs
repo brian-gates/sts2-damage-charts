@@ -242,7 +242,7 @@ internal static class FightRounds
             _ => "Hit",
         };
         string title = row.Count > 1 ? $"{ability} ×{row.Count}" : ability;
-        string line = target.Length > 0 ? $"{who} → {target}" : who;
+        string line = target.Length > 0 ? $"{who} on {target}" : who;   // R1: no arrows in drawn text
         string kind = row.Kind switch
         {
             HitKind.Dealt => "dealt",

@@ -269,7 +269,8 @@ internal sealed class DamageTooltipView
         ic.SetPosition(new Vector2(x, y));
     }
 
-    private static int F(int b, float unit) => Math.Max(9, (int)Math.Round(b * unit));
+    // T1: never below the Small type size after scaling.
+    private static int F(int b, float unit) => Math.Max(Design.Type.Small, (int)Math.Round(b * unit));
 
     private Label Take(ref int cursor, int fontSize, Color color)
     {

@@ -162,7 +162,7 @@ public class FightRoundsTests
         var v = FightRounds.Build(new List<Hit> { Dealt(2, 0, "Shiv", "Nob", 10), Dealt(2, 0, "Shiv", "Nob", 10), Dealt(2, 0, "Shiv", "Nob", 10) }, 1);
         var d = FightRounds.RowDetail(v.Rounds[0].Rows[0], 2, s => "Brian");
         Assert.Equal("Shiv ×3", d.Title);
-        Assert.Equal("Brian → Nob · Round 2", d.Players[0].Label);
+        Assert.Equal("Brian on Nob · Round 2", d.Players[0].Label);
         Assert.Equal(30, d.Players[0].DealtTotal);
         Assert.Equal(3, d.Players[0].Dealt.Count);
         Assert.Equal("Hit 1", d.Players[0].Dealt[0].Name);
@@ -174,7 +174,7 @@ public class FightRoundsTests
         var v = FightRounds.Build(new List<Hit> { Taken(1, 0, "Cultist", 6) }, 1);
         var d = FightRounds.RowDetail(v.Rounds[0].Rows[0], 1, s => "Brian");
         Assert.Equal("Attack", d.Title);
-        Assert.Equal("Cultist → Brian · Round 1", d.Players[0].Label);
+        Assert.Equal("Cultist on Brian · Round 1", d.Players[0].Label);
         // An attack on a player is taken: only the taken side shows.
         Assert.Equal(6, d.Players[0].TakenTotal);
         Assert.Single(d.Players[0].Taken);

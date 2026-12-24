@@ -82,10 +82,10 @@ internal sealed class DamageForecastView
         _loss = NewRich(24, UiTheme.Red);
         _stats = NewRich(11, UiTheme.Cream);
 
-        _hpTrack = NewRect(new Color(0f, 0f, 0f, 0.55f));
+        _hpTrack = NewRect(Design.HpTrack);
         _hpLeft = NewRect(Colors.White);
-        _hpLoss = NewRect(new Color(0.9f, 0.2f, 0.2f));
-        _hpLossRange = NewRect(new Color(0.9f, 0.2f, 0.2f, 0.45f));
+        _hpLoss = NewRect(Design.ForecastLoss);
+        _hpLossRange = NewRect(Design.Alpha(Design.ForecastLoss, 0.45f));
 
         if (savedPosFrac.HasValue) { _posFrac = savedPosFrac.Value; _posFracInit = true; }
     }
@@ -244,7 +244,7 @@ internal sealed class DamageForecastView
             string line1 = r.IsSafe
                 ? $"[color=#{GreenHex}]Safe ✓[/color]{spare}"
                 : $"[color=#{LossHex}]{lossStr} [font_size={F(15, sc)}]HP[/font_size][/color]{hidden}";
-            string line2 = $"[color=#{CreamHex}][font_size={F(13, sc)}]{r.CurrentHp}{healed} → [color=#{afterHex}]{after}[/color] {tail}[/font_size][/color]";
+            string line2 = $"[color=#{CreamHex}][font_size={F(13, sc)}]{r.CurrentHp}{healed} to [color=#{afterHex}]{after}[/color] {tail}[/font_size][/color]";
             if (numFont != null)
             {
                 // Numbers in the game's numeric Kreon with the health bar HP label's dark-red outline.
@@ -309,7 +309,7 @@ internal sealed class DamageForecastView
             // Lethal: red border tint on the panel to signal you can die this turn, pulsed with the game's
             // button_pulse shader when available (the tint alone is the fallback).
             // A revive still shows the red tint (you'd die and spend it) but doesn't pulse.
-            _bg.SelfModulate = r.IsLethal ? new Color(1f, 0.5f, 0.5f) : Colors.White;
+            _bg.SelfModulate = r.IsLethal ? Design.LethalTint : Colors.White;
             Material? pulse = r.IsLethal && !r.Revived ? ForecastStyle.PulseMaterial() : null;
             if (_bg.Material != pulse) _bg.Material = pulse;
         }
@@ -331,7 +331,7 @@ internal sealed class DamageForecastView
         int worst = Math.Min(cur, Math.Max(0, r.MaxLoss));
         float leftW = Px(cur - worst), certainW = Px(cur) - Px(cur - certain), rangeW = Px(cur - certain) - Px(cur - worst);
 
-        _hpLeft.Color = Color.FromHtml(afterHex);
+        _hpLeft.Color = Design.FromHex(afterHex);
         _hpLeft.SetPosition(new Vector2(x, y));
         _hpLeft.SetSize(new Vector2(leftW, barH));
         _hpLeft.Visible = leftW > 0.5f;
@@ -344,7 +344,8 @@ internal sealed class DamageForecastView
         _hpLoss.Visible = certainW > 0.5f;
     }
 
-    private static int F(int baseSize, float sc) => Math.Max(8, (int)Math.Round(baseSize * sc));
+    // T1: never below the Small type size after scaling.
+    private static int F(int baseSize, float sc) => Math.Max(Design.Type.Small, (int)Math.Round(baseSize * sc));
 }
 
 // Native-look helpers shared by the forecast panel and its ledger. Every member returns null/false or
@@ -354,8 +355,8 @@ internal static class ForecastStyle
     public const string UnknownIntentTex = "res://images/packed/intents/intent_unknown.png";
 
     // health_bar.tscn node colors and NHealthBar's static colors (sts2.dll .cctor).
-    public static readonly Color HpLabelOutline = new(0.564706f, 0f, 0f);                          // "900000"
-    public static readonly Color TextShadow = new(0f, 0f, 0f, 0.25098f);                           // labels' font_shadow_color
+    public static Color HpLabelOutline => Design.HpOutline;
+    public static Color TextShadow => Design.Shadow;        // labels' font_shadow_color
 
     // The game's hover-tip frame (GameAssets.NativePanel) plus its drop shadow. Returns false (and leaves
     // the panel alone) when the art is unavailable, so the caller keeps restyling with UiTheme.

@@ -41,17 +41,28 @@ internal sealed partial class DamageDetailView
     private GroupDetail? _hoverDetail;
     private (Hot, int, int, int)? _hoverKey;
 
-    private static readonly Color SPanel = new("18262d"), SEdge = new("3b5560"), SInk = new("f3e9d2"), SMuted = new("a9b8b8");
-    private static readonly Color SGold = new("f0c75e"), SHp = new("ff8a7d"), SDealt = new("7fc4ef");
-    private static Color STaken => RoundChartPainter.TakenColor;   // #FF5555, the per-round chart's taken red
-    private static readonly Color STrack = new("0a1115"), SCard = new("12222a"), SCardEdge = new("24363d"), SLine = new("6f8488");
-    private static readonly Color SFoe = new("4a2620"), SBossTint = new(0.94f, 0.78f, 0.37f, 0.08f), SRestBar = new("4a5f66");
+    // Colours: Design tokens (Ui/Design.cs), named for their use here.
+    private static Color SPanel => Design.Button;
+    private static Color SEdge => Design.Edge;
+    private static Color SInk => Design.Ink;
+    private static Color SMuted => Design.Muted;
+    private static Color SGold => Design.Gold;
+    private static Color SHp => Design.TakenText;
+    private static Color SDealt => Design.Dealt;
+    private static Color STaken => Design.Taken;
+    private static Color STrack => Design.Inset;
+    private static Color SCard => Design.Panel;
+    private static Color SCardEdge => Design.Rule;
+    private static Color SLine => Design.Axis;
+    private static Color SFoe => Design.FoeFill;
+    private static Color SBossTint => Design.Alpha(Design.Gold, 0.08f);
+    private static Color SRestBar => Design.Rest;
     private static readonly (string Label, Color Bg, Color Value)[] STiles =
     {
-        ("DEALT", new("1d3440"), new("7fc4ef")),
-        ("TAKEN", new("33242a"), new("ef6a62")),
-        ("HEALED", new("1f3328"), new("7fd47c")),
-        ("SAVED", new("1e3142"), new("8cc8ff")),
+        ("DEALT", Design.TileDealt, Design.Dealt),
+        ("TAKEN", Design.TileTaken, Design.TakenText),
+        ("HEALED", Design.TileHealed, Design.Healed),
+        ("SAVED", Design.TileSaved, Design.Saved),
     };
 
     // ===== Input =====
@@ -194,12 +205,12 @@ internal sealed partial class DamageDetailView
     }
 
     // A pill button (text centred) that records a click region.
-    private void Button(ref int cur, ref int boxCur, string text, float x, float y, float w, float h, float k, Hot kind, int a = 0, int b = 0)
+    private void Button(ref int cur, ref int boxCur, string text, STS2_DamageCharts.Share.Box b, float k, Hot kind, int a = 0, int c = 0)
     {
-        Box(ref boxCur, x, y, w, h, SPanel, SEdge, 1f, 8f * k);
-        var l = Text(ref cur, text, x, y + (h - 20f * k) * 0.5f, 14, SInk, FontRole.Bold, w, HorizontalAlignment.Center);
-        l.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
-        AddHot(kind, x, y, w, h, a, b);
+        Box(ref boxCur, b.X, b.Y, b.W, b.H, Design.Button, Design.Edge, 1f, Design.Space.S * k);
+        var l = Text(ref cur, text, b.X, b.Y + (b.H - LineHeight(Design.Type.Body)) * 0.5f, Design.Type.Body, Design.Ink, FontRole.Bold, b.W,
+            HorizontalAlignment.Center);
+        AddHot(kind, b.X, b.Y, b.W, b.H, a, c);
     }
 
     // Set by the mod: each player's class icon (res://, GameArt.ClassIconPath) and, in combat, this fight's meta (for
@@ -310,51 +321,40 @@ internal sealed partial class DamageDetailView
         float k = _fontScale;
         ResolveFoeArt(meta);
         var fv = EnsureFight(hits, playerCount);
-        float pad = 40f * k, x0 = pad, right = _w - pad;
+        int fights = Run?.FightCount ?? 0;
+        var P = ScreenLayout.Fight(_w, _h, UiScaleMul, playerCount, live, !live && _openFight > 1, !live && _openFight < fights);
 
         // Header: [‹ Run recap] title / subtitle  ...  [‹ Fight n-1] [Fight n+1 ›]
-        float hy = top + 12f * k;
-        float tx = x0;
         if (!live)
         {
-            Button(ref cur, ref boxCur, "‹ Run recap", x0, hy + 4f * k, 118f * k, 40f * k, k, Hot.BackToRecap);
-            tx += 132f * k;
-            int n = Run?.FightCount ?? 0;
-            float bw = 104f * k;
-            if (_openFight < n) Button(ref cur, ref boxCur, $"Fight {_openFight + 1} ›", right - bw, hy + 4f * k, bw, 40f * k, k, Hot.FightNext);
-            if (_openFight > 1) Button(ref cur, ref boxCur, $"‹ Fight {_openFight - 1}", right - 2f * bw - 8f * k, hy + 4f * k, bw, 40f * k, k, Hot.FightPrev);
+            Button(ref cur, ref boxCur, "‹ Run recap", P.Back, k, Hot.BackToRecap);
+            if (!P.Next.IsEmpty) Button(ref cur, ref boxCur, $"Fight {_openFight + 1} ›", P.Next, k, Hot.FightNext);
+            if (!P.Prev.IsEmpty) Button(ref cur, ref boxCur, $"‹ Fight {_openFight - 1}", P.Prev, k, Hot.FightPrev);
         }
-        Text(ref cur, title, tx, hy - 2f * k, 26, SGold, FontRole.Bold, right - tx - 230f * k);
-        Text(ref cur, subtitle ?? $"{RecapRows.Count(fv.Rounds.Count, "round")} · {fv.TotalDealt} dealt · {fv.TotalTaken} taken", tx, hy + 30f * k, 14, SMuted,
-            width: right - tx - 230f * k);
+        Text(ref cur, title, P.Title.X, P.Title.Y, Design.Type.Title, Design.Gold, FontRole.Bold, P.Title.W);
+        Text(ref cur, subtitle ?? $"{RecapRows.Count(fv.Rounds.Count, "round")} · {fv.TotalDealt} dealt · {fv.TotalTaken} taken",
+            P.Subtitle.X, P.Subtitle.Y, Design.Type.Body, Design.Muted, width: P.Subtitle.W);
 
-        float bodyY = hy + 66f * k;
-        float bodyBottom = _h - 16f * k;
-        float sideW = 280f * k;
-        float sideBottom = _h - _bottomReserve;   // keep the sidebar clear of the back button
-
-        // ----- Sidebar: this fight per player, then damage per round -----
-        float py = bodyY;
-        float rowsH = 18f + playerCount * 40f;
-        float p1H = (44f + rowsH) * k;
-        PanelBg(ref boxCur, x0, py, sideW, p1H, k);
-        float ix = x0 + 14f * k, iw = sideW - 28f * k;
-        Text(ref cur, "This fight", ix, py + 10f * k, 15, SInk, FontRole.Bold);
-        Text(ref cur, "TAKEN", ix, py + 36f * k, 10, SLine);
-        Text(ref cur, "DEALT", ix, py + 36f * k, 10, SLine, width: iw, align: HorizontalAlignment.Right);
-        float ry = py + 54f * k;
+        // ----- Sidebar: this fight per player (one split bar each, one scale), then damage per round -----
+        var tb = P.Totals;
+        PanelBg(ref boxCur, tb.X, tb.Y, tb.W, tb.H, k);
+        float ix = tb.X + Design.Space.M * k, iw = tb.W - 2f * Design.Space.M * k;
+        Text(ref cur, "This fight", ix, tb.Y + Design.Space.M * k, Design.Type.Heading, Design.Gold, FontRole.Bold, iw);
+        float capY = tb.Y + (Design.Space.M + ScreenLayout.LineH(Design.Type.Heading) + Design.Space.XS) * k;
+        Text(ref cur, "TAKEN", ix, capY, Design.Type.Small, Design.Muted, width: iw * 0.5f);
+        Text(ref cur, "DEALT", ix + iw * 0.5f, capY, Design.Type.Small, Design.Muted, width: iw * 0.5f, align: HorizontalAlignment.Right);
+        float ry = P.TotalsRowsY, nameH = LineHeight(Design.Type.Body), dot = Design.Space.S * k;
         for (int s = 0; s < playerCount; s++)
         {
-            var dot = palette[Math.Clamp(s, 0, palette.Length - 1)];
-            var name = Next(ref cur, 13, s == LocalSlotNow ? SGold : SInk, FontRole.Body, PlayerName(s), iw - 20f * k);
-            name.HorizontalAlignment = HorizontalAlignment.Center;
-            name.SetPosition(new Vector2(ix + 10f * k, ry)); name.SetSize(new Vector2(iw - 20f * k, 0f));
-            Box(ref boxCur, ix + iw * 0.5f - MeasureLabel(name) * 0.5f - 14f * k, ry + 5f * k, 9f * k, 9f * k, dot, default, 0f, 4.5f * k);
-            SplitBar(ref cur, ref boxCur, ref barCur, ix, ry + 19f * k, iw, 16f * k,
+            var name = Text(ref cur, PlayerName(s), ix + dot + Design.Space.XS * k, ry, Design.Type.Body, s == LocalSlotNow ? Design.Gold : Design.Ink,
+                FontRole.Body, iw - 2f * (dot + Design.Space.XS * k), HorizontalAlignment.Center);
+            float nameW = Math.Min(MeasureLabel(name), iw - 2f * (dot + Design.Space.XS * k));
+            Box(ref boxCur, ix + iw * 0.5f - nameW * 0.5f - dot - Design.Space.XS * k, ry + (nameH - dot) * 0.5f, dot, dot,
+                palette[Math.Clamp(s, 0, palette.Length - 1)], default, 0f, dot * 0.5f);
+            SplitBar(ref cur, ref boxCur, ref barCur, ix, ry + nameH, iw, P.TotalsPitch - nameH - Design.Space.XS * k,
                 s < fv.Taken.Length ? fv.Taken[s] : 0, s < fv.Dealt.Length ? fv.Dealt[s] : 0, fv.MaxPlayer, k);
-            ry += 40f * k;
+            ry += P.TotalsPitch;
         }
-        py += p1H + 12f * k;
 
         // ----- Combat log: fresh per fight (L2: stored fights open collapsed; live, the newest round open at the bottom) -----
         var mode = live ? LogMode.Live : LogMode.Stored;
@@ -365,8 +365,7 @@ internal sealed partial class DamageDetailView
         _fold.Peek = peek;
 
         // The log's window is worked out before the chart, which dims the rounds the log isn't showing.
-        float gx = x0 + sideW + 22f * k, gw = right - gx;
-        float listTop = bodyY + 40f * k, viewH = Math.Max(FightLog.SummaryH, (bodyBottom - listTop) / k);
+        float gx = P.Log.X, gw = P.Log.W, listTop = P.Log.Y, viewH = Math.Max(FightLog.SummaryH, P.Log.H / k);
         var (items, shown) = PrepareLog(fv, mode, FightKey(mode, _openFight, meta), hits.Count, viewH);
         var inView = new HashSet<int>();
         for (int i = _logFirst; i < _logFirst + shown; i++) if (items[i].RoundIndex >= 0) inView.Add(fv.Rounds[items[i].RoundIndex].Round);
@@ -375,11 +374,11 @@ internal sealed partial class DamageDetailView
         // over every round of the fight. Rounds the log has scrolled away from are dimmed; the highlighted round gets
         // a gold band. Hover a player's cell for that round's card (as in combat) and to preview the round in the log;
         // click it to open the round there.
-        bool legend = playerCount > 1;
-        float p2H = (legend ? 200f : 170f) * k;
+        bool legend = P.ChartLegend;
         _chartHits.Clear();
-        if (py + p2H <= sideBottom)
+        if (!P.Chart.IsEmpty)
         {
+            float x0 = P.Chart.X, py = P.Chart.Y, sideW = P.Chart.W, p2H = P.Chart.H;
             PanelBg(ref boxCur, x0, py, sideW, p2H, k);
             float cix = 6f * k, ciy = 5f * k;
             var cv = new ChartCanvas(this, cur, barCur, iconCur);
@@ -402,11 +401,11 @@ internal sealed partial class DamageDetailView
                 if (_fold.IsHighlighted(c.Round)) { hx0 = Math.Min(hx0, c.Box.X); hx1 = Math.Max(hx1, c.Box.X + c.Box.W); }
             }
             if (hx1 > hx0)
-                Box(ref boxCur, hx0, plot.Y, hx1 - hx0, plot.H, new Color(0.94f, 0.78f, 0.37f, 0.07f), SGold, 1f, 4f * k);
+                Box(ref boxCur, hx0, plot.Y, hx1 - hx0, plot.H, Design.Alpha(Design.Gold, 0.07f), SGold, 1f, 4f * k);
         }
 
         RenderCombatLog(ref cur, ref barCur, ref iconCur, ref boxCur, fv, items, shown, CombatLogLayout.Columns(gx, gw, k),
-            bodyY + 4f * k, listTop, palette, k, mode, hits, meta);
+            P.LogHeader.Y + Design.Space.XS * k, listTop, palette, k, mode, hits, meta);
     }
 
     private int LocalSlotNow;
@@ -434,7 +433,7 @@ internal sealed partial class DamageDetailView
             var ic = _v.NextIcon(ref IconCur);
             ic.Texture = tex;
             if (GameArt.IsCardPortrait(path)) ic.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
-            ic.Modulate = new Color(1f, 1f, 1f, alpha);
+            ic.Modulate = Design.Alpha(Colors.White, alpha);
             ic.SetPosition(new Vector2(b.X, b.Y));
             ic.SetSize(new Vector2(b.W, b.H));
         }
@@ -443,7 +442,7 @@ internal sealed partial class DamageDetailView
         {
             var fr = role == ChartText.Legend ? FontRole.Bold : FontRole.Numeric;
             var l = _v.Text(ref Cur, text, x, y, size, c, fr, width, center ? HorizontalAlignment.Center : HorizontalAlignment.Left);
-            if (c.A < 0.999f) l.SelfModulate = new Color(1f, 1f, 1f, c.A);
+            if (c.A < 0.999f) l.SelfModulate = Design.Alpha(Colors.White, c.A);
             return width > 0f ? width : MeasureLabel(l);
         }
     }
@@ -455,13 +454,9 @@ internal sealed partial class DamageDetailView
     {
         float k = _fontScale;
         int players = Math.Clamp(snap.PlayerCount, 1, 8);
-        float pad = 40f * k, right = _w - pad;
-        float hy = top + 12f * k;
 
         // Cards are sized to their content (RecapRows.FitCards): top 8 sources with one or two players, top 4 with
-        // more, and the per-fight chart sits right below them.
-        float cardsY = hy + 52f * k;
-        float minChartH = 168f * k, chartGap = 16f * k;
+        // more, and the per-fight chart sits right below them (ScreenLayout.Recap).
         var dc = new int[players]; var tc = new int[players];
         bool anyPotions = false;
         for (int s = 0; s < players && s < snap.PerPlayer.Length; s++)
@@ -469,7 +464,10 @@ internal sealed partial class DamageDetailView
             dc[s] = snap.PerPlayer[s].Dealt.Count; tc[s] = snap.PerPlayer[s].Taken.Count;
             anyPotions |= snap.PerPlayer[s].Potions.Count > 0;
         }
-        float availCards = (_h - 16f * k - minChartH - chartGap - cardsY) / k;
+        // The recap shrinks when its cards at their smallest and the chart don't fit at the screens' scale (G3).
+        k = ScreenLayout.RecapK(_w, _h, UiScaleMul, RecapRows.FitCards(players, dc, tc, anyPotions, 0f).Height);
+        _fontScale = k;   // restored by RenderScreens
+        float availCards = ScreenLayout.RecapCardsRoom(_h, k);
         var fit = RecapRows.FitCards(players, dc, tc, anyPotions, availCards);
         if (!ReferenceEquals(snap, _recapSnap) || fit.Top != _recapTop)
         {
@@ -489,35 +487,30 @@ internal sealed partial class DamageDetailView
 
         long allDealt = 0, allTaken = 0;
         for (int s = 0; s < players && s < snap.PerPlayer.Length; s++) { allDealt += snap.PerPlayer[s].DealtTotal; allTaken += snap.PerPlayer[s].TakenTotal; }
-        Text(ref cur, "Run Recap", pad, hy - 2f * k, 30, SGold, FontRole.Bold);
-        Text(ref cur, $"{RecapRows.Count(_cols.Count, "fight")} · {allDealt} dealt · {allTaken} taken", pad + 170f * k, hy + 10f * k, 15, SMuted,
-            width: right - pad - 170f * k);
+        var R = ScreenLayout.Recap(_w, _h, UiScaleMul, players, fit.Height * k, k);
+        Text(ref cur, "Run Recap", R.Title.X, R.Title.Y, Design.Type.Title, SGold, FontRole.Bold, R.Title.W);
+        Text(ref cur, $"{RecapRows.Count(_cols.Count, "fight")} · {allDealt} dealt · {allTaken} taken", R.Subtitle.X, R.Subtitle.Y,
+            Design.Type.Body, SMuted, width: R.Subtitle.W);
 
         // ----- Player cards -----
-        float gap = 16f * k;
-        float maxCardW = (players == 1 ? 720f : players == 2 ? 620f : 560f) * k;
-        float cardW = Math.Min((right - pad - gap * (players - 1)) / players, maxCardW);
-        float groupW = cardW * players + gap * (players - 1);
-        float cx0 = pad + (right - pad - groupW) * 0.5f;
         float cardH = fit.Height * k;
         for (int s = 0; s < players; s++)
         {
             var ps = s < snap.PerPlayer.Length ? snap.PerPlayer[s] : new PlayerSources();
-            RenderPlayerCard(ref cur, ref barCur, ref iconCur, ref boxCur, s, ps, cx0 + s * (cardW + gap), cardsY, cardW, cardH,
+            var cb = R.Cards[s];
+            RenderPlayerCard(ref cur, ref barCur, ref iconCur, ref boxCur, s, ps, cb.X, cb.Y, cb.W, cb.H,
                 fit.RowH * k, anyPotions, palette, k);
         }
-        float chartY = cardsY + cardH + chartGap;
-        float chartH = Math.Clamp(_h - 16f * k - chartY, minChartH, 260f * k);
+        float chartY = R.Chart.Y, chartH = R.Chart.H;
 
         // ----- Damage per fight (clear of the back button at the bottom left) -----
-        float chartX = pad + _closeRect.Size.X + 16f * k;
-        float chartW = right - chartX;
+        float chartX = R.Chart.X, chartW = R.Chart.W;
         PanelBg(ref boxCur, chartX, chartY, chartW, chartH, k);
         float ix = chartX + 16f * k, iw = chartW - 32f * k;
-        var ct = Text(ref cur, "Damage per fight", ix, chartY + 10f * k, 15, SInk, FontRole.Bold);
+        var ct = Text(ref cur, "Damage per fight", ix, chartY + 10f * k, Design.Type.Heading, SInk, FontRole.Bold);
         float hintX = ix + MeasureLabel(ct) + 24f * k;
         if (ix + iw - hintX > 120f * k)
-            Text(ref cur, "Dealt above the line, taken below · hover for numbers, click for the fight", hintX, chartY + 12f * k, 12, SMuted,
+            Text(ref cur, "Dealt above the line, taken below · hover for numbers, click for the fight", hintX, chartY + 12f * k, Design.Type.Small, SMuted,
                 width: ix + iw - hintX, align: HorizontalAlignment.Right);
         int n = _cols.Count;
         if (n == 0) return;
@@ -539,7 +532,7 @@ internal sealed partial class DamageDetailView
             float colX = ix + colW * i;
             bool hovered = new Rect2(colX, plotY, colW, plotH + 20f * k).HasPoint(_mouse);
             if (c.Meta.Kind == FightKind.Boss) Box(ref boxCur, colX, plotY, colW, plotH + 18f * k, SBossTint, default, 0f, 4f * k);
-            if (hovered) Box(ref boxCur, colX, plotY, colW, plotH + 18f * k, new Color(1f, 1f, 1f, 0.06f), default, 0f, 4f * k);
+            if (hovered) Box(ref boxCur, colX, plotY, colW, plotH + 18f * k, Design.Alpha(Colors.White, 0.06f), default, 0f, 4f * k);
             float groupBars = players * barW + (players - 1) * 2f * k;
             float bx = colX + (colW - groupBars) * 0.5f;
             for (int s = 0; s < players; s++)
@@ -564,7 +557,7 @@ internal sealed partial class DamageDetailView
                 string label = c.Meta.Kind switch { FightKind.Boss => "B", FightKind.Elite => "E", _ => c.Meta.Floor > 0 ? c.Meta.Floor.ToString() : c.Fight.ToString() };
                 var lc = c.Meta.Kind switch { FightKind.Boss => SGold, FightKind.Elite => SHp, _ => SLine };
                 if (colW >= 14f * k || c.Meta.Kind != FightKind.Normal)
-                    Text(ref cur, label, colX, plotY + plotH + 4f * k, 10, lc, FontRole.Bold, colW, HorizontalAlignment.Center);
+                    Text(ref cur, label, colX, plotY + plotH + 4f * k, Design.Type.Small, lc, FontRole.Bold, colW, HorizontalAlignment.Center);
             }
             AddHot(Hot.Fight, colX, plotY, colW, plotH + 20f * k, c.Fight);
         }
@@ -583,7 +576,7 @@ internal sealed partial class DamageDetailView
         PanelBg(ref boxCur, x, y, w, h, k);
         float p = 14f * k, ix = x + p, iw = w - 2f * p, cy = y + 12f * k;
         PlayerBadge(ref cur, ref boxCur, ref iconCur, slot, ix, cy, 30f * k, palette);
-        Text(ref cur, PlayerName(slot), ix + 40f * k, cy + 4f * k, 17, slot == LocalSlotNow ? SGold : SInk, FontRole.Bold, iw - 40f * k);
+        Text(ref cur, PlayerName(slot), ix + 40f * k, cy + 4f * k, Design.Type.Title, slot == LocalSlotNow ? SGold : SInk, FontRole.Bold, iw - 40f * k);
         cy += 40f * k;
 
         // Tiles: Dealt, Taken, Healed, Saved.
@@ -593,11 +586,11 @@ internal sealed partial class DamageDetailView
         {
             float tx = ix + i * (tw + tg);
             Box(ref boxCur, tx, cy, tw, th, STiles[i].Bg, default, 0f, 8f * k);
-            Text(ref cur, STiles[i].Label, tx + 7f * k, cy + 5f * k, 10, SMuted, width: tw - 10f * k);
-            Text(ref cur, CountText(vals[i], 2), tx + 7f * k, cy + 18f * k, 17, STiles[i].Value, FontRole.Numeric, tw - 10f * k);
+            Text(ref cur, STiles[i].Label, tx + 7f * k, cy + 5f * k, Design.Type.Small, SMuted, width: tw - 10f * k);
+            Text(ref cur, CountText(vals[i], 2), tx + 7f * k, cy + 18f * k, Design.Type.Title, STiles[i].Value, FontRole.Numeric, tw - 10f * k);
         }
         cy += th + 8f * k;
-        Text(ref cur, BlockText(ps.BlockTotal, ps.AbsorbedTotal), ix, cy, 12, SMuted, width: iw);
+        Text(ref cur, BlockText(ps.BlockTotal, ps.AbsorbedTotal), ix, cy, Design.Type.Small, SMuted, width: iw);
         cy += 22f * k;
         if (potionsLine)
         {
@@ -608,7 +601,7 @@ internal sealed partial class DamageDetailView
                 sb.Append(ps.Potions[i].Name);
                 if (ps.Potions[i].Total > 1) sb.Append(" ×").Append(ps.Potions[i].Total);
             }
-            Text(ref cur, sb.ToString(), ix, cy, 12, SMuted, width: iw);
+            Text(ref cur, sb.ToString(), ix, cy, Design.Type.Small, SMuted, width: iw);
             cy += RecapRows.PotionsLine * k;
         }
 
@@ -620,14 +613,14 @@ internal sealed partial class DamageDetailView
     private float SourceList(ref int cur, ref int boxCur, ref int iconCur, int slot, int side, string heading, List<ShareRow>? rows,
                              Color fill, float x, float y, float w, float rowH, float k)
     {
-        Text(ref cur, heading, x, y, 11, SMuted);
+        Text(ref cur, heading, x, y, Design.Type.Small, SMuted);
         y += 20f * k;
-        if (rows == null || rows.Count == 0) { Text(ref cur, "—", x, y, 13, SMuted); return y + rowH; }
+        if (rows == null || rows.Count == 0) { Text(ref cur, "—", x, y, Design.Type.Body, SMuted); return y + rowH; }
         for (int i = 0; i < rows.Count; i++)
         {
             var r = rows[i];
             bool hovered = new Rect2(x - 6f * k, y, w + 12f * k, rowH).HasPoint(_mouse);
-            if (hovered) Box(ref boxCur, x - 6f * k, y, w + 12f * k, rowH, new Color("22363f"), default, 0f, 6f * k);
+            if (hovered) Box(ref boxCur, x - 6f * k, y, w + 12f * k, rowH, Design.Hover, default, 0f, 6f * k);
             AddHot(r.IsRest ? Hot.Rest : Hot.Source, x - 6f * k, y, w + 12f * k, rowH, slot, side, i);
             float isz = 18f * k, nx = x + isz + 7f * k;
             Texture2D? tex = r.IsRest ? null : (r.Icon != null ? LoadTex(r.Icon) : null) ?? FallbackIcon(r.Name, r.Amount, side == 1);
@@ -639,9 +632,9 @@ internal sealed partial class DamageDetailView
             }
             else Box(ref boxCur, x, y + 2f * k, isz, isz, r.IsRest ? SRestBar : SPanel, SEdge, 1f, 4f * k);
             float pctW = 32f * k, amtW = 52f * k;
-            Text(ref cur, r.Name, nx, y + 1f * k, 13, r.IsRest ? SMuted : SInk, FontRole.Body, Math.Max(10f * k, w - (nx - x) - pctW - amtW - 6f * k));
-            Text(ref cur, CountText(r.Amount, 2), x + w - pctW - amtW, y, 13, SInk, FontRole.Numeric, amtW, HorizontalAlignment.Right);
-            Text(ref cur, $"{r.Pct}%", x + w - pctW, y + 2f * k, 11, SMuted, width: pctW, align: HorizontalAlignment.Right);
+            Text(ref cur, r.Name, nx, y + 1f * k, Design.Type.Body, r.IsRest ? SMuted : SInk, FontRole.Body, Math.Max(10f * k, w - (nx - x) - pctW - amtW - 6f * k));
+            Text(ref cur, CountText(r.Amount, 2), x + w - pctW - amtW, y, Design.Type.Body, SInk, FontRole.Numeric, amtW, HorizontalAlignment.Right);
+            Text(ref cur, $"{r.Pct}%", x + w - pctW, y + 2f * k, Design.Type.Small, SMuted, width: pctW, align: HorizontalAlignment.Right);
             float by = y + Math.Min(21f * k, rowH - 4f * k), track = w - (nx - x);
             Box(ref boxCur, nx, by, track, 4f * k, STrack, default, 0f, 2f * k);
             float bw = RecapRows.BarWidth(r.Share, track, 2f * k);
