@@ -18,6 +18,7 @@ A surface is done when it passes every rule that applies to it.
 | S4 | Fight screen | clicking a fight in the run recap |
 | S5 | Run recap | C on the map, and the game-over screen |
 | S6 | Hover cards | hovering any bar, row, icon or round |
+| S7 | Incoming forecast: the panel, and its hover (the enemy turn as one round of the log) | always on in combat; hover the panel |
 
 S2, S3 and S4 show the same fight, so they use the same components: header, totals, per-round chart and combat log. They differ only in size and in which rounds start open.
 
@@ -44,10 +45,11 @@ Every colour comes from one token file, `Ui/Design.cs`. There are no hex values 
 
 ## 2. Type
 
-There are four sizes at ui_scale 1, from `Design.Type`. There are no other font sizes. **static**
+There are five sizes at ui_scale 1, from `Design.Type`. There are no other font sizes. **static**
 
 | Role | Size | Style |
 |---|---|---|
+| `Display` | 28 | bold, numeric (one headline number: the forecast's predicted loss) |
 | `Title` | 16 | bold, gold (panel title) |
 | `Heading` | 13 | bold, gold (section: "Combat log", "Dealt") |
 | `Body` | 12 | regular, ink (rows, numbers) |
@@ -102,18 +104,19 @@ There are four sizes at ui_scale 1, from `Design.Type`. There are no other font 
 The unit tests are `tests/Design/DesignRulesTests.cs` (static) and `tests/Design/LayoutRulesTests.cs` (layout). The layout
 code they check is pure: `Charts/SummaryLayout.cs` (S3), `Charts/CombatLogLayout.cs` (the shared log's columns),
 `Charts/ScreenLayout.cs` (S2/S4 fight screen, S5 recap, the back button), `Charts/ClassicLayout.cs` (the classic C view)
-and `Charts/RoundChart.cs` (S1 and the fight screen's chart). Every layout test runs at 1280×720, 1920×1080 and
+`Charts/RoundChart.cs` (S1 and the fight screen's chart) and `Forecast/ForecastLayout.cs` (S7 panel and hover). Every layout test runs at 1280×720, 1920×1080 and
 3840×2160, at ui_scale 1 and 1.5, solo and with 2 or 4 players, plus a 40-round fight for the log.
 
 Met and enforced by tests: C (no colour literal outside `Ui/Design*.cs`), C3 (text tokens on every panel token), T1
 (every font-size helper floors at Small), T3 (nothing shrinks text to fit), R1 (no "→" in drawn text), L1, B6, G2 and
-G3 for S2-S5 and the chart, B2/B3 for the shared log, B4 for the summary's columns.
+G3 for S2-S5, S7 and the chart, B2/B3 for the shared log (and the S7 hover, which draws its rows with the log's
+`Charts/LogRowPainter.cs`), B4 for the summary's columns.
 
 Not met yet, or only partly checked:
 
 | Rule | Where | What is left |
 |---|---|---|
-| T (sizes are roles) | classic C view sidebar, S1 chart frame, S6 hover cards, the forecast | Still literal sizes; the static check covers the redesigned surfaces only (S3 branch, log, fight screen, recap). |
+| T (sizes are roles) | classic C view sidebar, S1 chart frame, S6 hover cards | Still literal sizes; the static check covers the redesigned surfaces only (S3 branch, log, fight screen, recap, S7). |
 | T2 | all | Needs the audit; not checked. |
 | G1 | `DamageDetailView.Screens.cs` (recap cards, chart panel), `ScreenLayout.cs`, classic C view | Mockup px values remain (sidebar 280, chart 170/200, card widths). The static check covers the log and the summary only. |
 | R3 | classic C view sidebar, recap cards, S6 | Icon sizes there are not yet `Design.Icon`. Checked for the log, the summary and the chart (icons snap to 16/20/28). |
