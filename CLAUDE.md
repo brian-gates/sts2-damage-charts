@@ -84,9 +84,22 @@ doesn't reliably reach controls on these layers.
   pools. `DamageChartView` and the fight screen's sidebar both use it; change the look there, not in a view.
   Player colours come from `PlayerColors`: the website's class colours (`Ui/ClassColors.cs`), else the character's
   `NameColor`, else the seat palette, shaded for a repeated class; taken is `UiTheme.Red` (#FF5555).
+- **Design tokens and rules**: every colour, type size, icon size and spacing value lives in `Ui/Design.cs` (pure:
+  hex strings, `Type`, `Icon`, `Space`, `Split`) and `Ui/Design.Colors.cs` (the Godot colours); `UiTheme`,
+  `LogPalette` and `ClassColors` read from it. The rules are `docs/superpowers/specs/2026-12-22-design-guidelines.md`
+  (rule IDs C1, T3, B4, L1, G3 ...; its Status section lists what is not met yet). `tests/Design/DesignRulesTests.cs`
+  scans the source (no colour literal outside `Ui/Design*.cs`, no "→" in drawn text, one log renderer, one per-round
+  chart, font-size floors) and `tests/Design/LayoutRulesTests.cs` checks every surface's pure layout code
+  (`SummaryLayout`, `CombatLogLayout`, `ScreenLayout`, `ClassicLayout`, `RoundChart`) at 1280×720, 1920×1080 and
+  3840×2160: no overlaps, inside the panel and the window, text room. Labels are ellipsized, never shrunk, and never
+  drawn below `Type.Small`.
 - `DamageDetailView` — the hotkey-toggled breakdown. Two modes: a **full-screen takeover** when
-  interactive, and a compact click-through **summary** over the rewards screen (with its scrollable log;
-  wheel arrives through the `SuppressPrefix` input hook, not engine GUI callbacks). The takeover draws the
+  interactive, and a compact click-through **summary** over the rewards screen (wheel arrives through the
+  `SuppressPrefix` input hook, not engine GUI callbacks). The summary (S3) is laid out by `Charts/SummaryLayout.cs`
+  (pure; it scales like the Share button and leaves room for Share fight below it): the Dealt and Taken columns as
+  one-sided lists (bars from one x, the number left of the bar, names ellipsized with the full name in a hover card),
+  potions as icons, then the same combat log as the fight screen, opening on the last round. The classic layout's
+  log is that log too. The takeover draws the
   screens in `DamageDetailView.Screens.cs`, sized in mockup px (1440x810) times the viewport scale:
   - the **fight screen** (in combat, live on the last page; and a recap fight's click-through): sidebar split
     bars and the shared per-round chart (all rounds; rows from `FightRounds.ToChartRows`; rounds the log has scrolled
@@ -94,7 +107,8 @@ doesn't reliably reach controls on these layers.
     outcome line (`FightMeta.Outcome`, set at combat end, never written). A round's summary row has its taken | dealt
     split bar, the cards played (per player and source, edged in the class colour), the enemy hits and a line count;
     open, one line per merged hit with who / ability / target and a split bar on the same centre line. Every split
-    bar (sidebar, summaries, lines) is `SplitAt`. Stored fights open collapsed; live, the newest round is open and the
+    bar (sidebar, summaries, lines) is `SplitAt`. The log is drawn by `Charts/CombatLogView.cs`, its columns by
+    `Charts/CombatLogLayout.cs` (pure); the fight screen and the recap are placed by `Charts/ScreenLayout.cs` (pure). Stored fights open collapsed; live, the newest round is open and the
     log stays at its bottom. Hovering a chart round previews it open, clicking opens and highlights it; "Expand all" /
     "Collapse all" in the header; the wheel scrolls whole items, and only when the log overflows. The log's model is
     `Tracking/FightLog.cs` (pure: `RoundFold` fold state, items, windowed scrolling, summary groupings, the split

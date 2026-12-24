@@ -96,3 +96,28 @@ There are four sizes at ui_scale 1, from `Design.Type`. There are no other font 
 1. **Unit tests (static and layout),** run in the existing test project. A token test scans the source for colour literals, font sizes, icon sizes and "→" outside `Ui/Design.cs`. Layout tests feed sample fights into each surface's layout code and assert B2-B5, G3 and T3 at three window sizes.
 2. **In-game audit.** A dev-only config flag (`design_audit=true`) makes each surface write its drawn nodes to `design_audit.json`: rect, text, font size, colour and role. `scripts/design_audit.py` checks C1, T1-T3, B1, G2-G4 and reports each failure with the surface, element and rule ID.
 3. **Screenshots.** For each surface, capture the screen in game and put it beside its mockup on the design canvas, for the review rules.
+
+## Status (2026-12-24)
+
+The unit tests are `tests/Design/DesignRulesTests.cs` (static) and `tests/Design/LayoutRulesTests.cs` (layout). The layout
+code they check is pure: `Charts/SummaryLayout.cs` (S3), `Charts/CombatLogLayout.cs` (the shared log's columns),
+`Charts/ScreenLayout.cs` (S2/S4 fight screen, S5 recap, the back button), `Charts/ClassicLayout.cs` (the classic C view)
+and `Charts/RoundChart.cs` (S1 and the fight screen's chart). Every layout test runs at 1280×720, 1920×1080 and
+3840×2160, at ui_scale 1 and 1.5, solo and with 2 or 4 players, plus a 40-round fight for the log.
+
+Met and enforced by tests: C (no colour literal outside `Ui/Design*.cs`), C3 (text tokens on every panel token), T1
+(every font-size helper floors at Small), T3 (nothing shrinks text to fit), R1 (no "→" in drawn text), L1, B6, G2 and
+G3 for S2-S5 and the chart, B2/B3 for the shared log, B4 for the summary's columns.
+
+Not met yet, or only partly checked:
+
+| Rule | Where | What is left |
+|---|---|---|
+| T (sizes are roles) | classic C view sidebar, S1 chart frame, S6 hover cards, the forecast | Still literal sizes; the static check covers the redesigned surfaces only (S3 branch, log, fight screen, recap). |
+| T2 | all | Needs the audit; not checked. |
+| G1 | `DamageDetailView.Screens.cs` (recap cards, chart panel), `ScreenLayout.cs`, classic C view | Mockup px values remain (sidebar 280, chart 170/200, card widths). The static check covers the log and the summary only. |
+| R3 | classic C view sidebar, recap cards, S6 | Icon sizes there are not yet `Design.Icon`. Checked for the log, the summary and the chart (icons snap to 16/20/28). |
+| R1 data | `Tracking/Hit.cs`, `Tracking/LogText.cs` | The stored log's plain-text lines keep "→". Nothing draws them since the round cards went; excluded from the check with that reason. |
+| S6 / I2 | hover cards | Not converted to the S6 layout; no layout test. |
+| B1, C1, G4, T2 audit | all | `design_audit=true` and `scripts/design_audit.py` are not built. |
+

@@ -37,6 +37,9 @@
     <Compile Include="../Charts/LogLayout.cs" Link="LogLayout.cs" />
     <Compile Include="../Charts/LogPalette.cs" Link="LogPalette.cs" />
     <Compile Include="../Charts/ClassicLayout.cs" Link="ClassicLayout.cs" />
+    <Compile Include="../Charts/CombatLogLayout.cs" Link="CombatLogLayout.cs" />
+    <Compile Include="../Charts/SummaryLayout.cs" Link="SummaryLayout.cs" />
+    <Compile Include="../Charts/ScreenLayout.cs" Link="ScreenLayout.cs" />
     <Compile Include="../Forecast/IntentRules.cs" Link="IntentRules.cs" />
     <Compile Include="../Stats/RunId.cs" Link="RunId.cs" />
     <Compile Include="../Stats/RunStatsFile.cs" Link="RunStatsFile.cs" />

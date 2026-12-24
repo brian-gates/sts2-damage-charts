@@ -1,0 +1,330 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+using STS2_DamageCharts.Charts;
+using STS2_DamageCharts.Share;
+using STS2_DamageCharts.Tracking;
+using STS2_DamageCharts.Ui;
+
+// Layout checks from docs/superpowers/specs/2026-12-22-design-guidelines.md, run on each surface's pure layout code
+// at the three window sizes the guidelines name (and two ui_scale values):
+//   G2 nothing overlaps; G3 everything is inside its panel and the window; T3 every text box has room for its line
+//   (the label ellipsizes the rest); B2 / B3 split bars share one centre line with the numbers 5-6 px from it;
+//   B4 one-sided lists start their bars at one x with the number left of the bar; R3 chart icons are 16 / 20 / 28.
+public class LayoutRulesTests
+{
+    private const float Eps = 0.01f;
+
+    public static IEnumerable<object[]> Windows()
+    {
+        foreach (var (w, h) in new[] { (1280f, 720f), (1920f, 1080f), (3840f, 2160f) })
+            foreach (var ui in new[] { 1f, 1.5f })
+                yield return new object[] { w, h, ui };
+    }
+
+    private static bool Overlaps(Box a, Box b) =>
+        a.X < b.Right - Eps && b.X < a.Right - Eps && a.Y < b.Bottom - Eps && b.Y < a.Bottom - Eps;
+
+    private static bool Inside(Box inner, Box outer) =>
+        inner.X >= outer.X - Eps && inner.Y >= outer.Y - Eps && inner.Right <= outer.Right + Eps && inner.Bottom <= outer.Bottom + Eps;
+
+    private static void NoOverlaps(string where, params (string Name, Box Box)[] boxes)
+    {
+        var live = boxes.Where(b => !b.Box.IsEmpty).ToArray();
+        for (int i = 0; i < live.Length; i++)
+            for (int j = i + 1; j < live.Length; j++)
+                Assert.False(Overlaps(live[i].Box, live[j].Box), $"G2 {where}: {live[i].Name} {live[i].Box} overlaps {live[j].Name} {live[j].Box}");
+    }
+
+    private static void AllInside(string where, Box outer, params (string Name, Box Box)[] boxes)
+    {
+        foreach (var (name, b) in boxes)
+            if (!b.IsEmpty) Assert.True(Inside(b, outer), $"G3 {where}: {name} {b} is outside {outer}");
+    }
+
+    // T3: a text box is at least one line of its type size tall and holds an ellipsis plus two characters.
+    private static void TextRoom(string where, string name, Box b, int size, float scale)
+    {
+        float line = SummaryLayout.LineH(size) * scale;
+        float minW = 3f * size * CombatLogLayout.AmountCharW * scale;
+        Assert.True(b.H >= line - Eps, $"T3 {where}: {name} is {b.H} tall, under a {size} px line ({line})");
+        Assert.True(b.W >= minW - Eps, $"T3 {where}: {name} is {b.W} wide, under {minW}");
+    }
+
+    // ===== S3: the end-of-combat summary =====
+
+    public static IEnumerable<object[]> SummaryCases()
+    {
+        foreach (var w in Windows())
+        {
+            yield return new[] { w[0], w[1], w[2], 3, 2, false };       // solo, short fight
+            yield return new[] { w[0], w[1], w[2], 0, 0, false };       // nothing dealt or taken
+            yield return new[] { w[0], w[1], w[2], 25, 14, true };      // long fight, every row capped
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(SummaryCases))]
+    public void SummaryFitsTheWindowWithShareFightBelow(float vw, float vh, float ui, int dealt, int taken, bool potions)
+    {
+        var p = SummaryLayout.Plan(vw, vh, ui, dealt, taken, potions);
+        float s = p.Scale;
+        string at = $"S3 {vw}x{vh} ui {ui}";
+        var window = new Box(0, 0, vw, vh);
+        AllInside(at, window, ("panel", p.Panel), ("frame", p.Frame));
+        Assert.True(Inside(p.Panel, p.Frame), $"G3 {at}: the panel is outside its frame");
+
+        // Share fight goes where ShareButton puts it: under the frame, inside the window, clear of the frame.
+        float game = Math.Clamp(vh / 1080f, 0.75f, 2f);
+        var share = ShareLayout.PlaceNear(p.Frame, p.Frame, ShareLayout.ButtonW * 0.75f * game, ShareLayout.ButtonH * 0.75f * game, vw, vh, game);
+        Assert.True(share.Y >= p.Frame.Bottom - Eps, $"{at}: Share fight {share} is not under the frame {p.Frame}");
+        Assert.True(Inside(share, new Box(0, 0, vw, vh)), $"G3 {at}: Share fight {share} is outside the window");
+        Assert.False(Overlaps(share, p.Frame), $"G2 {at}: Share fight overlaps the summary");
+
+        // Inside the panel (panel-local px).
+        var panel = new Box(0, 0, p.Panel.W, p.Panel.H);
+        int dealtLines = Math.Max(1, p.DealtShown) + (p.DealtMore ? 1 : 0), takenLines = Math.Max(1, p.TakenShown) + (p.TakenMore ? 1 : 0);
+        var dealtHead = new Box(p.Dealt.X, p.HeadY, p.Dealt.W, SummaryLayout.LineH(Design.Type.Heading) * s);
+        var takenHead = new Box(p.Taken.X, p.HeadY, p.Taken.W, SummaryLayout.LineH(Design.Type.Heading) * s);
+        var dealtRows = new Box(p.Dealt.X, p.RowsTop, p.Dealt.W, dealtLines * p.RowH);
+        var takenRows = new Box(p.Taken.X, p.RowsTop, p.Taken.W, takenLines * p.RowH);
+        var logHead = new Box(p.Log.X, p.LogHeadY, p.Log.W, p.Log.Y - p.LogHeadY);
+        var boxes = new[]
+        {
+            ("title", p.Title), ("close", p.Close), ("dealt heading", dealtHead), ("taken heading", takenHead),
+            ("dealt rows", dealtRows), ("taken rows", takenRows), ("potions", p.Potions), ("log header", logHead), ("log", p.Log),
+        };
+        AllInside(at, panel, boxes);
+        NoOverlaps(at, boxes);
+        TextRoom(at, "title", p.Title, Design.Type.Title, s);
+        TextRoom(at, "dealt heading", dealtHead, Design.Type.Heading, s);
+        // The log always has room for the last round's summary and three lines (L2: it opens on the last round).
+        Assert.True(p.Log.H >= SummaryLayout.LogMinH * s - Eps, $"{at}: the log is {p.Log.H} tall, under {SummaryLayout.LogMinH * s}");
+        Assert.True(logHead.H >= Design.Icon.Large * s - Eps, $"{at}: the log header has no room for its button");
+        Assert.True(p.DealtShown <= Math.Max(dealt, 0) && p.TakenShown <= Math.Max(taken, 0));
+        if (dealt > 0) Assert.True(p.DealtShown + (p.DealtMore ? 1 : 0) >= 1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void SummaryColumnsAreOneSidedLists(float vw, float vh, float ui)
+    {
+        var p = SummaryLayout.Plan(vw, vh, ui, 12, 6, true);
+        float s = p.Scale;
+        string at = $"S3 {vw}x{vh} ui {ui}";
+        foreach (var (name, c) in new[] { ("dealt", p.Dealt), ("taken", p.Taken) })
+        {
+            // B4: every row's bar starts at the column's BarX (one x for the column), the number right-aligned just left
+            // of it, the gap the split bars' gap; icon | name | number | bar in order inside the column.
+            Assert.True(c.IconX >= c.X - Eps && c.IconX + Design.Icon.Small * s <= c.NameX + Eps, $"{at} {name}: icon");
+            Assert.True(c.NameX + c.NameW <= c.NumberX + Eps, $"{at} {name}: name runs into the number");
+            Assert.Equal(Design.Split.Gap * s, c.BarX - (c.NumberX + c.NumberW), 3);
+            Assert.True(c.BarW > 0f && c.BarX + c.BarW <= c.X + c.W + Eps, $"{at} {name}: bar leaves the column");
+            TextRoom(at, name + " name", new Box(c.NameX, 0, c.NameW, p.RowH), Design.Type.Body, s);
+            // R3: the row is tall enough for its 16 px icon.
+            Assert.True(p.RowH >= Design.Icon.Small * s - Eps);
+        }
+        Assert.True(p.Dealt.X + p.Dealt.W <= p.Taken.X - Design.Space.S * s + Eps, $"{at}: the columns touch");
+    }
+
+    // ===== The shared combat log's columns (S2 classic, S3 summary, S4 fight screen) =====
+
+    public static IEnumerable<object[]> LogWidths()
+    {
+        foreach (var w in Windows())
+        {
+            float vw = (float)w[0], vh = (float)w[1], ui = (float)w[2];
+            var sum = SummaryLayout.Plan(vw, vh, ui, 8, 4, true);
+            yield return new object[] { "S3 summary", sum.Log.X, sum.Log.W, sum.Scale };
+            foreach (var players in new[] { 1, 4 })
+            {
+                var f = ScreenLayout.Fight(vw, vh, ui, players, false, true, true);
+                yield return new object[] { $"S4 fight {players}p {vw}x{vh} ui {ui}", f.Log.X, f.Log.W, f.K };
+            }
+            var fr = ClassicLayout.Frame(vw, 1.5f * Math.Clamp(vh / 1080f, 0.75f, 2f) * ui);
+            yield return new object[] { $"S2 classic {vw}x{vh} ui {ui}", fr.LogX, fr.LogW, fr.U / 1.5f };
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(LogWidths))]
+    public void LogColumnsKeepOneCentreLineAndNeverOverlap(string at, float x, float w, float k)
+    {
+        var c = CombatLogLayout.Columns(x, w, k);
+        // G3: every column inside the log.
+        Assert.True(c.ChevronX >= x - Eps && c.StripEnd <= x + w + Eps, $"G3 {at}: columns leave the log");
+        if (c.Wide) Assert.True(c.LinesX + c.LinesW <= x + w + Eps && c.StripEnd <= c.LinesX + Eps, $"G2 {at}: strip runs into 'N lines'");
+        // G2: left column (chevron | label; who | ability | target icons), then the taken room, the centre line, the
+        // dealt room, then the strip.
+        Assert.True(c.ChevronX + Design.Icon.Small * k <= c.LabelX + Eps, $"G2 {at}: chevron / label");
+        Assert.True(c.LabelX + c.LabelW <= c.LeftEnd + Eps, $"G2 {at}: label runs past the left column");
+        Assert.True(c.WhoX + Design.Icon.Medium * k <= c.AbilityX + Eps && c.AbilityX + Design.Icon.Medium * k <= c.TargetX + Eps,
+            $"G2 {at}: line icons overlap");
+        Assert.True(c.TargetX + Design.Icon.Small * k <= c.LeftEnd + Eps, $"G2 {at}: target icon leaves the left column");
+        Assert.True(c.LeftEnd <= c.Mid - c.TakenRoom + Eps, $"G2 {at}: the taken room starts inside the left column");
+        Assert.True(c.Mid + c.DealtRoom <= c.StripX + Eps, $"G2 {at}: the dealt room runs into the strip");
+        TextRoom(at, "round label", new Box(c.LabelX, 0, c.LabelW, FightLog.SummaryH * k), Design.Type.Body, k);
+
+        // B2: one centre line, Mid, for the round summaries and the lines (both draw through SplitAt at c.Mid).
+        // B3: numbers 5-6 px from it at ui_scale 1, each number slot inside its room.
+        float gap = c.Gap / k;
+        Assert.InRange(gap, 5f, 6f);
+        Assert.Equal(c.Mid - c.Gap, c.TakenNumber.To, 3);
+        Assert.Equal(c.Mid + c.Gap, c.DealtNumber.From, 3);
+        Assert.True(c.TakenNumber.From >= c.Mid - c.TakenRoom - Eps, $"B3 {at}: taken number leaves its room");
+        Assert.True(c.DealtNumber.To <= c.Mid + c.DealtRoom + Eps, $"B3 {at}: dealt number leaves its room");
+        // B5 / B3: the bars have room beyond the number slots.
+        Assert.True(c.TakenRoom > c.NumberSlot + c.Gap && c.DealtRoom > c.NumberSlot + c.Gap, $"{at}: no room for bars");
+    }
+
+    [Theory]
+    [MemberData(nameof(LogWidths))]
+    public void SummaryStripFitsItsCardsAndHits(string at, float x, float w, float k)
+    {
+        var c = CombatLogLayout.Columns(x, w, k);
+        float room = c.StripEnd - c.StripX;
+        var hitSets = new[] { new long[0], new long[] { 6 }, new long[] { 123, 45, 6789, 12, 999, 3 } };
+        foreach (var hits in hitSets)
+            for (int cards = 0; cards <= 24; cards++)
+            {
+                var (foes, foesW, shown, more) = CombatLogLayout.FitStrip(c, hits, cards);
+                float cardsW = (shown + (more ? 1 : 0)) * CombatLogLayout.CardStep(k) - (shown + (more ? 1 : 0) > 0 ? Design.Space.S * k : 0f);
+                float used = foesW + (foes > 0 && cardsW > 0f ? Design.Space.M * k : 0f) + cardsW;
+                Assert.True(used <= room + Eps, $"G2 {at}: {foes} hits + {shown} cards{(more ? " + more" : "")} need {used} of {room}");
+                Assert.True(shown + (more ? 1 : 0) <= cards || cards == 0);
+                Assert.True(shown == cards || more || shown == 0);
+            }
+    }
+
+    // ===== S2 / S4: the fight screen =====
+
+    public static IEnumerable<object[]> FightCases()
+    {
+        foreach (var w in Windows())
+            foreach (var players in new[] { 1, 2, 4 })
+                foreach (var live in new[] { true, false })
+                    yield return new[] { w[0], w[1], w[2], players, live };
+    }
+
+    [Theory]
+    [MemberData(nameof(FightCases))]
+    public void FightScreenFitsTheWindow(float vw, float vh, float ui, int players, bool live)
+    {
+        var p = ScreenLayout.Fight(vw, vh, ui, players, live, !live, !live);
+        float k = p.K;
+        string at = $"S4 {vw}x{vh} ui {ui} {players}p {(live ? "live" : "stored")}";
+        var (back, _) = ScreenLayout.BackButton(vw, vh, ui);
+        var boxes = new[]
+        {
+            ("back to recap", p.Back), ("previous fight", p.Prev), ("next fight", p.Next), ("title", p.Title), ("subtitle", p.Subtitle),
+            ("totals", p.Totals), ("per-round chart", p.Chart), ("log header", p.LogHeader), ("log", p.Log), ("takeover back button", back),
+        };
+        AllInside(at, new Box(0, 0, vw, vh), boxes);
+        NoOverlaps(at, boxes);
+        TextRoom(at, "title", p.Title, Design.Type.Title, k);
+        TextRoom(at, "subtitle", p.Subtitle, Design.Type.Body, k);
+        // The totals' rows fit their panel; the chart, when shown, ends above the back button.
+        Assert.True(p.TotalsRowsY + players * p.TotalsPitch <= p.Totals.Bottom + Eps, $"G3 {at}: totals rows leave their panel");
+        Assert.True(p.TotalsPitch >= (SummaryLayout.LineH(Design.Type.Body) + Design.Space.S) * k - Eps, $"T3 {at}: a totals row has no room for name and bar");
+        if (!p.Chart.IsEmpty) Assert.True(p.Chart.Bottom <= back.Y + Eps);
+        // The log has room for at least one round summary (L3: only the log scrolls).
+        Assert.True(p.Log.H >= FightLog.SummaryH * k - Eps, $"{at}: the log has no room");
+    }
+
+    // A long fight: 40 rounds, every round open (expand all). The log shows whole items that fit its height, and
+    // scrolling reaches the last one (L3). Checked at the summary's and the fight screen's log heights.
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void LongFightScrollsWithinTheLog(float vw, float vh, float ui)
+    {
+        var hits = new List<Hit>();
+        for (int r = 1; r <= 40; r++)
+            for (int s = 0; s < 4; s++)
+            {
+                hits.Add(new Hit(r, HitKind.Dealt, s, $"Strike{s}", null, s, "Jaw Worm", -1, 6 + r));
+                hits.Add(new Hit(r, HitKind.Taken, s, "Jaw Worm", null, -1, $"P{s}", s, 3 + r % 7));
+            }
+        var fv = FightRounds.Build(hits, 4);
+        var items = FightLog.Items(fv.Rounds, _ => true, outcome: true);
+        var sum = SummaryLayout.Plan(vw, vh, ui, 10, 5, true);
+        var fight = ScreenLayout.Fight(vw, vh, ui, 4, false, true, true);
+        foreach (var (name, viewH) in new[] { ("S3", sum.Log.H / sum.Scale), ("S4", fight.Log.H / fight.K) })
+        {
+            int last = FightLog.LastStart(items, viewH);
+            Assert.Equal(last, FightLog.ClampFirst(items, int.MaxValue, viewH));
+            for (int first = 0; first <= last; first += 7)
+            {
+                int n = FightLog.VisibleCount(items, first, viewH);
+                Assert.True(n >= 1, $"{name}: nothing visible at {first}");
+                Assert.True(FightLog.Height(items, first, first + n - 1) <= viewH + Eps, $"G3 {name}: items from {first} overflow the log");
+            }
+            int tail = FightLog.VisibleCount(items, last, viewH);
+            Assert.Equal(items.Count, last + tail);
+        }
+    }
+
+    // ===== S5: the run recap =====
+
+    [Theory]
+    [MemberData(nameof(FightCases))]
+    public void RecapFitsTheWindow(float vw, float vh, float ui, int players, bool _)
+    {
+        var counts = Enumerable.Repeat(14, players).ToArray();
+        float k = ScreenLayout.RecapK(vw, vh, ui, RecapRows.FitCards(players, counts, counts, true, 0f).Height);
+        Assert.True(k <= ScreenLayout.K(vw, vh, ui) + Eps);
+        var fit = RecapRows.FitCards(players, counts, counts, true, ScreenLayout.RecapCardsRoom(vh, k));
+        var p = ScreenLayout.Recap(vw, vh, ui, players, fit.Height * k, k);
+        string at = $"S5 {vw}x{vh} ui {ui} {players}p";
+        var (back, _) = ScreenLayout.BackButton(vw, vh, ui);
+        var boxes = new List<(string, Box)> { ("title", p.Title), ("subtitle", p.Subtitle), ("chart", p.Chart), ("back button", back) };
+        for (int i = 0; i < p.Cards.Length; i++) boxes.Add(($"card {i + 1}", p.Cards[i]));
+        AllInside(at, new Box(0, 0, vw, vh), boxes.ToArray());
+        NoOverlaps(at, boxes.ToArray());
+        TextRoom(at, "title", p.Title, Design.Type.Title, k);
+    }
+
+    // ===== S1 / S4: the per-round chart =====
+
+    private static ChartRow Row(int round, int players, int dealt, int taken)
+    {
+        var segs = new List<DealtSeg>[players];
+        var d = new int[players]; var t = new int[players];
+        for (int s = 0; s < players; s++)
+        {
+            segs[s] = new List<DealtSeg> { new(dealt, "res://card.png", "Strike"), new(dealt / 3 + 1, "res://bash.png", "Bash"), new(2, null, "Thorns") };
+            d[s] = segs[s].Sum(g => g.Amount);
+            t[s] = taken;
+        }
+        return new ChartRow(round, d, t, segs);
+    }
+
+    [Theory]
+    [MemberData(nameof(FightCases))]
+    public void RoundChartStaysInItsPlotWithStandardIcons(float vw, float vh, float ui, int players, bool compact)
+    {
+        float sc = compact ? Math.Clamp(vh / 1080f, 0.75f, 2f) * ui : ScreenLayout.K(vw, vh, ui);
+        float w = (compact ? 216f : ScreenLayout.SideW) * sc, h = (compact ? 92f : players > 1 ? 200f : 170f) * sc;
+        var plot = RoundChart.PlotRect(w, h, sc, 6f * sc, 5f * sc, compact, legend: !compact && players > 1);
+        var rows = Enumerable.Range(1, 12).Select(r => Row(r, players, 4 + r * 5, r % 3 == 0 ? 0 : 3 + r)).ToList();
+        int cap = compact ? RoundChart.CompactMaxGroups : RoundChart.MaxGroups;
+        var L = RoundChart.Build(rows, players, plot, sc, compact, rows.Count - cap, cap, cap);
+        string at = $"S1 {vw}x{vh} ui {ui} {players}p {(compact ? "compact" : "full")}";
+        var area = new ChartBox(0, 0, w, h);
+        static bool In(ChartBox a, ChartBox b) => a.X >= b.X - Eps && a.Y >= b.Y - Eps && a.X + a.W <= b.X + b.W + Eps && a.Y + a.H <= b.Y + b.H + Eps;
+        float[] sizes = { Design.Icon.Small * sc, Design.Icon.Medium * sc, Design.Icon.Large * sc };
+        foreach (var s in L.Segs)
+        {
+            Assert.True(In(s.Bar, plot), $"G3 {at}: a dealt bar {s.Bar} leaves the plot {plot}");
+            if (s.Icon == null) continue;
+            Assert.True(In(s.IconBox, s.Bar), $"G3 {at}: an icon {s.IconBox} leaves its bar {s.Bar}");
+            Assert.Contains(sizes, z => Math.Abs(z - s.IconBox.W) < 0.01f);
+        }
+        foreach (var t in L.Taken) Assert.True(In(t.Bar, plot), $"G3 {at}: a taken bar leaves the plot");
+        foreach (var l in L.Labels) Assert.True(l.X >= area.X - Eps && l.X + l.W <= area.X + area.W + Eps && l.Y <= area.H, $"G3 {at}: round label outside");
+        // G2: groups don't overlap each other.
+        var groups = L.Cells.Select(c => c.Box).OrderBy(b => b.X).ToList();
+        for (int i = 1; i < groups.Count; i++)
+            Assert.True(groups[i].X >= groups[i - 1].X + groups[i - 1].W - Eps, $"G2 {at}: chart cells overlap");
+    }
+}
