@@ -224,19 +224,9 @@ internal sealed partial class DamageDetailView
     {
         var c = palette[Math.Clamp(slot, 0, palette.Length - 1)];
         string? path = slot >= 0 && slot < PlayerIcons.Length ? PlayerIcons[slot] : null;
-        if (path != null && LoadTex(path) is { } tex)
-        {
-            float ring = Math.Max(1.5f, d * 0.09f);
-            Box(ref boxCur, x, y, d, d, STrack, c, ring, d * 0.5f);
-            var ic = NextIcon(ref iconCur);
-            ic.Texture = tex;
-            float inset = ring + d * 0.04f;
-            ic.SetPosition(new Vector2(x + inset, y + inset)); ic.SetSize(new Vector2(d - 2f * inset, d - 2f * inset));
-            return;
-        }
-        Box(ref boxCur, x, y, d, d, c, default, 0f, d * 0.5f);
-        Text(ref cur, FightRounds.Initial(PlayerName(slot)), x, y + d * 0.12f, (int)Math.Max(6, d * 0.55f / Math.Max(0.01f, _fontScale)),
-            STrack, FontRole.Bold, d, HorizontalAlignment.Center);
+        var cv = new LogCanvas(this, cur, boxCur, iconCur);
+        LogRowPainter.PlayerBadge(cv, path != null ? LoadTex(path) : null, c, FightRounds.Initial(PlayerName(slot)), x, y, d);
+        cv.Done(ref cur, ref boxCur, ref iconCur);
     }
 
     // An enemy's square badge, dark red with an HP-red edge. The game has no per-monster portraits, so it shows the
@@ -244,17 +234,9 @@ internal sealed partial class DamageDetailView
     // enemy's initials.
     private void FoeBadge(ref int cur, ref int boxCur, ref int iconCur, string? name, float x, float y, float d)
     {
-        Box(ref boxCur, x, y, d, d, SFoe, SHp, 1f, d * 0.22f);
-        if (_foeTex != null)
-        {
-            var ic = NextIcon(ref iconCur);
-            ic.Texture = _foeTex;
-            float inset = d * 0.1f;
-            ic.SetPosition(new Vector2(x + inset, y + inset)); ic.SetSize(new Vector2(d - 2f * inset, d - 2f * inset));
-            return;
-        }
-        Text(ref cur, FightRounds.Initials(name), x, y + d * 0.2f, (int)Math.Max(5, d * 0.42f / Math.Max(0.01f, _fontScale)),
-            SInk, FontRole.Bold, d, HorizontalAlignment.Center);
+        var cv = new LogCanvas(this, cur, boxCur, iconCur);
+        LogRowPainter.FoeBadge(cv, _foeTex, FightRounds.Initials(name), x, y, d);
+        cv.Done(ref cur, ref boxCur, ref iconCur);
     }
 
     // The enemy badge art for the fight on screen, resolved once per meta (paths existence-checked by LoadTex).

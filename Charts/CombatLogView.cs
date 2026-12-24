@@ -264,23 +264,9 @@ internal sealed partial class DamageDetailView
         else FoeBadge(ref cur, ref boxCur, ref iconCur, row.WhoName, c.WhoX, by, med);
 
         var tex = AbilityIcon(row, out bool cover);
-        if (tex != null)
-        {
-            if (cover) Box(ref boxCur, c.AbilityX - 1f, by - 1f, med + 2f, med + 2f, Design.Inset, Design.Edge, 1f, Design.Space.XS * k);
-            var ic = NextIcon(ref iconCur);
-            ic.Texture = tex;
-            if (cover) ic.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
-            ic.SetPosition(new Vector2(c.AbilityX, by)); ic.SetSize(new Vector2(med, med));
-        }
-        else Box(ref boxCur, c.AbilityX, by, med, med, Design.Button, Design.Edge, 1f, Design.Space.XS * k);
-        if (row.Count > 1)
-        {
-            var nl = Text(ref cur, $"×{row.Count}", 0f, 0f, Design.Type.Small, Design.Ink, FontRole.Bold);
-            float nw = MeasureLabel(nl) + Design.Space.XS * k, nh = LineHeight(Design.Type.Small);
-            float nx = c.AbilityX + med - nw * 0.5f, ny = by + med - nh * 0.5f;
-            Box(ref boxCur, nx, ny, nw, nh, Design.Inset, default, 0f, Design.Space.XS * k);
-            nl.SetPosition(new Vector2(nx + Design.Space.XS * k * 0.5f, ny));
-        }
+        var cv = new LogCanvas(this, cur, boxCur, iconCur, barCur);
+        LogRowPainter.Ability(cv, tex, cover, row.Count, c.AbilityX, by, med);
+        cv.Done(ref cur, ref boxCur, ref iconCur, ref barCur);
 
         float ty = y + (rowH - small) * 0.5f;
         if (row.TargetSlot >= 0) PlayerBadge(ref cur, ref boxCur, ref iconCur, row.TargetSlot, c.TargetX, ty, small, palette);
@@ -305,27 +291,53 @@ internal sealed partial class DamageDetailView
                          long left, long right, float pxPer, Color leftBar, Color leftNum, Color rightBar, Color rightNum,
                          bool showZero = false)
     {
-        float mid = c.Mid, gap = c.Gap;
-        float cy = y + rowH * 0.5f, ly = cy - LineHeight(Design.Type.Body) * 0.5f, by = cy - barH * 0.5f;
-        if (left > 0 || showZero)
+        var cv = new LogCanvas(this, cur, boxCur, 0, barCur);
+        LogRowPainter.Split(cv, c, y, rowH, barH, left, right, pxPer, leftBar, leftNum, rightBar, rightNum, showZero,
+            left > 0 || showZero ? CountText(left, 2) : null, right > 0 || showZero ? CountText(right, 2) : null);
+        int ic = 0;
+        cv.Done(ref cur, ref boxCur, ref ic, ref barCur);
+    }
+
+    // The shared row painter's canvas over this view's pools (LogRowPainter draws every log surface's rows).
+    private sealed class LogCanvas : ILogCanvas
+    {
+        private readonly DamageDetailView _v;
+        private int _cur, _box, _icon, _bar;
+        public LogCanvas(DamageDetailView v, int cur, int box, int icon, int bar = -1) { _v = v; _cur = cur; _box = box; _icon = icon; _bar = bar; }
+        public float K => _v._fontScale;
+
+        public void Done(ref int cur, ref int box, ref int icon) { cur = _cur; box = _box; icon = _icon; }
+        public void Done(ref int cur, ref int box, ref int icon, ref int bar) { Done(ref cur, ref box, ref icon); if (_bar >= 0) bar = _bar; }
+
+        public void Box(float x, float y, float w, float h, Color bg, Color border, float borderW, float radius, bool left = true, bool right = true) =>
+            _v.Box(ref _box, x, y, w, h, bg, border, borderW, radius, left, right);
+
+        public void Rect(float x, float y, float w, float h, Color c)
         {
-            var l = Text(ref cur, CountText(left, 2), 0f, ly, Design.Type.Body, leftNum, FontRole.Numeric);
-            float w = MeasureLabel(l);
-            l.SetPosition(new Vector2(mid - gap - w, ly));
-            float bw = Math.Min(left * pxPer, Math.Max(0f, c.TakenRoom - w - 2f * gap));
-            if (bw > 0f) Box(ref boxCur, mid - gap - w - gap - bw, by, bw, barH, leftBar, default, 0f, barH * 0.5f, right: false);
+            if (_bar < 0) { Box(x, y, w, h, c, default, 0f, 0f); return; }
+            var r = _v.NextBar(ref _bar);
+            r.Color = c;
+            r.SetPosition(new Vector2(x, y));
+            r.SetSize(new Vector2(w, h));
         }
-        if (right > 0 || showZero)
+
+        public void Icon(Texture2D tex, float x, float y, float w, float h, bool cover)
         {
-            var l = Text(ref cur, CountText(right, 2), mid + gap, ly, Design.Type.Body, rightNum, FontRole.Numeric);
-            float w = MeasureLabel(l);
-            float bw = Math.Min(right * pxPer, Math.Max(0f, c.DealtRoom - w - 2f * gap));
-            if (bw > 0f) Box(ref boxCur, mid + gap + w + gap, by, bw, barH, rightBar, default, 0f, barH * 0.5f, left: false);
+            var ic = _v.NextIcon(ref _icon);
+            ic.Texture = tex;
+            if (cover) ic.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
+            ic.SetPosition(new Vector2(x, y));
+            ic.SetSize(new Vector2(w, h));
         }
-        var line = NextBar(ref barCur);
-        line.Color = Design.Axis;
-        line.SetPosition(new Vector2(mid - 0.5f, y));
-        line.SetSize(new Vector2(Math.Max(1f, _fontScale), rowH));
+
+        public float Text(string text, float x, float y, int size, Color color, LogTextRole role, float width = 0f,
+                          HorizontalAlignment align = HorizontalAlignment.Left)
+        {
+            var fr = role switch { LogTextRole.Bold => FontRole.Bold, LogTextRole.Numeric => FontRole.Numeric, _ => FontRole.Body };
+            return MeasureLabel(_v.Text(ref _cur, text, x, y, size, color, fr, width, align));
+        }
+
+        public float LineHeight(int size) => _v.LineHeight(size);
     }
 
     // The fight screen's per-player totals: the same split bar, its centre line in the middle of `w`, one scale.
