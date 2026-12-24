@@ -121,8 +121,9 @@ doesn't reliably reach controls on these layers.
     attack intent. Every lookup falls back to the drawn badge (letter circle, initials square). `FightMeta` carries
     `EncounterId`/`BossNodePath` for this (never written to the runs file).
   - the **run recap**: player cards sized to their content (`RecapRows.FitCards`: top 8 sources with one or two
-    players, top 4 with more, fewer only when space runs out) and a per-fight chart below them (boss / elite icons
-    as markers), from `Tracking/RecapRows.cs` (pure: top N + "Everything else", share bars, the chart split,
+    players, top 4 with more, fewer only when space runs out) and the act chart below them (one slot per floor of
+    the current act, `Tracking/ActChart.cs` + `ScreenLayout.ActChart`; fights fill their floor, other floors and
+    floors ahead are dashed; boss / elite icons as markers), from `Tracking/RecapRows.cs` (pure: top N + "Everything else", share bars, the chart split,
     hover-card details). The mod passes `Run` (the
     `RunAggregate`), which now also keeps each fight's raw hits (`FightHits`), run-wide hit counts and
     potions, and `SourceByFight` for a source row's hover card.

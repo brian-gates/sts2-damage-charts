@@ -33,6 +33,7 @@ Every colour comes from one token file, `Ui/Design.cs`. There are no hex values 
 | `Gold` | #EFC851 | titles, headings, the highlight band |
 | `Taken` / `TakenDark` | #FF5555 / #5A1F22 | bars for damage taken or by enemies, always striped: 135°, 3 px each, scaled (`TakenFill`) |
 | `TakenSmall` | #B8383A | a taken bar under 6 px (scaled) on its short side, too small for stripes: solid darker red |
+| `SlotPassed` / `SlotAhead` | #4B6470 / #2F444C | the recap's act chart: dashed slots for a floor passed without a fight / a floor ahead |
 | `TakenText` | #FF8A80 | numbers for damage taken (contrast 4.5:1 on panels) |
 | `Dealt` | #7FC4EF | bars for damage dealt by players, when no player colour applies |
 | `Healed` | #9FE39B | heals |
@@ -73,6 +74,11 @@ There are five sizes at ui_scale 1, from `Design.Type`. There are no other font 
 - **B4.** A one-sided list, such as the sources in a column, has its bars all starting at the same x, with the number on the left of the bar. **layout**
 - **B5.** All bars in one view use one scale. The view states what fills a bar, for example "largest hit". **layout**
 - **B6.** Damage per round always uses the in-combat chart component (RoundChart). No surface draws its own per-round chart. **static**
+- **B7.** The run recap charts the floors of the act being viewed (the current act), not the fights: "Act N · damage per
+  floor" with "floor 4 of 17", one slot per floor, all the same width whatever the number of fights. A fight fills its
+  floor (dealt above the centre line in the class colour, taken below, striped; boss and elite markers under it; hover
+  card and click as before). A floor passed without a fight is a dashed slot in `SlotPassed`; a floor ahead is fainter,
+  `SlotAhead`. Dashes are `Design.Dashes` (3 px, 2 px gaps, 1 px thick, scaled). **layout** (`ScreenLayout.ActChart`)
 
 ## 4. Rows and icons
 
@@ -109,14 +115,15 @@ There are five sizes at ui_scale 1, from `Design.Type`. There are no other font 
 
 The unit tests are `tests/Design/DesignRulesTests.cs` (static) and `tests/Design/LayoutRulesTests.cs` (layout). The layout
 code they check is pure: `Charts/SummaryLayout.cs` (S3), `Charts/CombatLogLayout.cs` (the shared log's columns),
-`Charts/ScreenLayout.cs` (S2/S4 fight screen, S5 recap, the back button), `Charts/ClassicLayout.cs` (the classic C view)
+`Charts/ScreenLayout.cs` (S2/S4 fight screen, S5 recap and its act chart, the back button), `Charts/ClassicLayout.cs` (the classic C view)
 `Charts/RoundChart.cs` (S1 and the fight screen's chart) and `Forecast/ForecastLayout.cs` (S7 panel and hover). Every layout test runs at 1280×720, 1920×1080 and
 3840×2160, at ui_scale 1 and 1.5, solo and with 2 or 4 players, plus a 40-round fight for the log.
 
 Met and enforced by tests: C (no colour literal outside `Ui/Design*.cs`), C2 (taken bars are striped), C3 (text tokens on every panel token), T1
 (every font-size helper floors at Small), T3 (nothing shrinks text to fit), R1 (no "→" in drawn text), L1, B6, G2 and
 G3 for S2-S5, S7 and the chart, B2/B3 for the shared log (and the S7 hover, which draws its rows with the log's
-`Charts/LogRowPainter.cs`), B4 for the summary's columns.
+`Charts/LogRowPainter.cs`), B4 for the summary's columns, B7 for the recap's act chart (1 fight, none, a full act, a
+boss floor, 15 to 19 floors).
 
 Not met yet, or only partly checked:
 

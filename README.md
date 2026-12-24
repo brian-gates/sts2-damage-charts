@@ -36,8 +36,9 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
   laid out like Spire Sync's run page. Each player gets a card with dealt / taken / healed / saved tiles,
   block (plus absorbed, when a pet like Wuppy or Osty took hits for you), potions used, and their top
   sources dealt and taken (8 each with one or two players, 4 with more) plus an "Everything else" row. Each bar shows that source's share of the
-  player's total. Below that, a per-fight chart shows dealt above the line and taken below, with boss
-  and elite fights marked with their icons. Hover a source row, "Everything else" or a fight for details. Click a fight
+  player's total. Below that, the act chart has one slot per floor of the current act: each fight shows dealt above
+  the line and taken below, boss and elite fights are marked with their icons, and floors without a fight or still
+  ahead are dashed. Hover a source row, "Everything else" or a fight for details. Click a fight
   to open its fight screen (with arrows to the previous and next fight).
 - **Share** (victory and death screens): a Share button that makes the run public on
   [Spire Sync](https://spiresync.app/) and copies its link. Works with Spire Sync 0.3.3 or later,
