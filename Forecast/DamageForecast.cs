@@ -5,6 +5,25 @@ namespace STS2_DamageCharts.Forecast;
 
 internal enum ForecastKind { Attack, Dot, SelfCard, NonAttackHpLoss, Hidden }
 
+// Damage an effect on the player already took off a hit before the forecast saw it: the game's intent number
+// (AttackIntent.GetSingleDamage) runs the target's own damage hooks, so an ally's Tank (GuardedPower, x0.5), an ally's
+// Intercept (CoveredPower, x0) and Intangible's cap of 1 are already in DamagePerHit. The reader works out what each
+// took off per hit so the hover can show the attack before them and credit the effect. Slot: the player whose effect
+// it is (an ally's, or the local player's own), -1 when unknown. Art: a power or card type name for its icon.
+internal readonly record struct ForecastReduction(string Key, string Label, int PerHit, int Slot, string? Art);
+
+// Where part of the player's Block comes from, for the hover's credits. Block already on the player (EndTurn false) or
+// gained at the end of their turn (EndTurn true: Plating, Frost, an ally's Hibernate Frost). Slot: the player who gave
+// it (an ally's Lift / Demonic Shield / Hibernate), the local player for their own end-of-turn sources.
+internal readonly record struct BlockSource(string Key, string Label, int Amount, int Slot, string? Art, bool EndTurn);
+
+// HP loss the guaranteed case avoids, per kind (after the shown damage): Wuppy's HP, Block (the whole pool), Osty
+// (block and HP), Tungsten Rod, Beating Remnant, Buffer and Intangible's cap on self damage.
+internal readonly record struct ForecastCredits(int Wuppy, int Block, int Osty, int Rod, int Remnant, int Buffer, int Intangible)
+{
+    public int Total => Wuppy + Block + Osty + Rod + Remnant + Buffer + Intangible;
+}
+
 // One contributing source of predicted HP loss. Attacks are Blockable; DoTs / non-attack HP loss /
 // self-damage cards bypass block. Conditional items (e.g. self-damage-if-played) count toward the
 // range MAXIMUM only, never the guaranteed minimum.
@@ -19,9 +38,16 @@ internal readonly struct ForecastItem
     // Lands at the start of the player's next turn, after the enemy turn (Poison: PoisonPower.AfterSideTurnStart).
     public readonly bool NextTurnStart;
 
+    // Reductions already in DamagePerHit (see ForecastReduction); empty for most items.
+    public readonly IReadOnlyList<ForecastReduction> Reductions;
+    // The power or card type behind a DoT / self-damage item, for its icon (null: by label).
+    public readonly string? Art;
+
     public ForecastItem(string label, ForecastKind kind, int hits, int damagePerHit, bool blockable, bool conditional,
-                        bool nextTurnStart = false)
+                        bool nextTurnStart = false, IReadOnlyList<ForecastReduction>? reductions = null, string? art = null)
     {
+        Reductions = reductions ?? Array.Empty<ForecastReduction>();
+        Art = art;
         NextTurnStart = nextTurnStart;
         Label = label;
         Kind = kind;
@@ -32,6 +58,12 @@ internal readonly struct ForecastItem
     }
 
     public int Total => Hits * DamagePerHit;
+    // Per hit before the reductions: what the hit would do without them.
+    public int GrossPerHit
+    {
+        get { int g = DamagePerHit; foreach (var r in Reductions) g += Math.Max(0, r.PerHit); return g; }
+    }
+    public int GrossTotal => Hits * GrossPerHit;
 }
 
 internal readonly struct ForecastInputs
@@ -67,14 +99,19 @@ internal readonly struct ForecastInputs
     // What prevents the player's death this turn, if anything: Fairy in a Bottle (ShouldDie), else an unused
     // Lizard Tail (ShouldDieLate). Null when nothing does.
     public readonly string? Revive;
+    // What makes up Block + EndTurnBlock, for the hover's credits (may cover only part of it; the rest is the player's
+    // own Block). Descriptive only: the calculator uses the totals.
+    public readonly IReadOnlyList<BlockSource> BlockSources;
 
     // ostyHp < 0: the HP/block split is unknown, so all of OstyAbsorb is treated as HP.
     public ForecastInputs(int currentHp, int maxHp, int block, int ostyAbsorb, bool hasHidden, IReadOnlyList<ForecastItem> items,
                           int endTurnBlock = 0, int ostyHp = -1, int buffer = 0, bool intangible = false,
                           int wuppyHp = 0, int hpLossReduction = 0,
                           int turnHpLossLimit = 0, int turnHpLossSoFar = 0, bool reductionBeforeLimit = true,
-                          int endTurnHeal = 0, string? revive = null, int intangibleStacks = -1)
+                          int endTurnHeal = 0, string? revive = null, int intangibleStacks = -1,
+                          IReadOnlyList<BlockSource>? blockSources = null)
     {
+        BlockSources = blockSources ?? Array.Empty<BlockSource>();
         IntangibleStacks = intangibleStacks >= 0 ? intangibleStacks : (intangible ? 1 : 0);
         EndTurnHeal = Math.Max(0, endTurnHeal);
         Revive = string.IsNullOrEmpty(revive) ? null : revive;
@@ -128,12 +165,17 @@ internal readonly struct ForecastResult
     // HP the losses come out of, and the worst case left afterwards (negative when lethal: how far short).
     public int HpBeforeLoss => CurrentHp + Heal;
     public int HpLeft => HpBeforeLoss - MaxLoss;
+    // The guaranteed case's HP loss avoided per kind, and what the forecast was computed from (the hover's ledger).
+    public readonly ForecastCredits Credits;
+    public readonly ForecastInputs Inputs;
 
     public ForecastResult(int incoming, int mitigated, int minLoss, int maxLoss,
         int block, int ostyAbsorb, int currentHp, int maxHp, bool hasHidden, IReadOnlyList<ForecastItem> items,
         int overblock = 0, int ostyHp = 0, int ostyHpLoss = 0, int wuppyHp = 0, int wuppyHpLoss = 0,
-        int heal = 0, string? revive = null)
+        int heal = 0, string? revive = null, ForecastCredits credits = default, ForecastInputs inputs = default)
     {
+        Credits = credits;
+        Inputs = inputs;
         Heal = Math.Max(0, heal);
         Revive = revive;
         WuppyHp = Math.Max(0, wuppyHp);
@@ -198,7 +240,7 @@ internal static class DamageForecast
             inp.WuppyHp, w.WuppyHpLoss,
             // Regen heals at the start of end-of-turn (before Plating's block and end-of-turn self damage), so it is
             // simply added to the HP the turn's losses come out of.
-            Math.Min(inp.EndTurnHeal, Math.Max(0, inp.MaxHp - inp.CurrentHp)), inp.Revive);
+            Math.Min(inp.EndTurnHeal, Math.Max(0, inp.MaxHp - inp.CurrentHp)), inp.Revive, g.Credits, inp);
     }
 
     private readonly record struct Wuppy(int Hp);
@@ -206,7 +248,8 @@ internal static class DamageForecast
     private readonly record struct HpLossRelics(int Reduction, int Limit, int SoFar, bool ReductionFirst);
     private static HpLossRelics Relics(ForecastInputs inp) =>
         new(inp.HpLossReduction, inp.TurnHpLossLimit, inp.TurnHpLossSoFar, inp.ReductionBeforeLimit);
-    private readonly record struct Outcome(int Incoming, int Mitigated, int Loss, int BlockLeft, int OstyHpLoss, int WuppyHpLoss);
+    private readonly record struct Outcome(int Incoming, int Mitigated, int Loss, int BlockLeft, int OstyHpLoss, int WuppyHpLoss,
+                                           ForecastCredits Credits);
 
     private static bool IsSelf(ForecastItem it) => it.Kind == ForecastKind.Dot || it.Kind == ForecastKind.SelfCard;
 
@@ -216,6 +259,7 @@ internal static class DamageForecast
         int ostyBlock = osty - ostyHp, ostyHpLeft = ostyHp;
         int wuppyHpLeft = wuppy.Hp;
         int incoming = 0, mitigated = 0, loss = 0;
+        int cWuppy = 0, cBlock = 0, cOsty = 0, cRod = 0, cRemnant = 0, cBuffer = 0, cIntangible = 0;
         bool limited = relics.Limit > 0;
         int budget = limited ? Math.Max(0, relics.Limit - relics.SoFar) : int.MaxValue;
         for (int phase = 0; phase < 3; phase++)
@@ -234,34 +278,45 @@ internal static class DamageForecast
                     bool capped = phase == 2 ? intangibleNextTurn : intangible;
                     int dmg = capped ? Math.Min(1, it.DamagePerHit) : it.DamagePerHit;
                     if (dmg <= 0) continue;
+                    cIntangible += it.DamagePerHit - dmg;
                     if (!it.Conditional) incoming += dmg;
                     int rest = dmg;
                     if (attack && wuppyHpLeft > 0)
                     {
                         // Wuppy takes the hit off its HP; what a killing hit has left over goes on to the player.
-                        int wh = Math.Min(wuppyHpLeft, rest); wuppyHpLeft -= wh; rest -= wh; mitigated += wh;
+                        int wh = Math.Min(wuppyHpLeft, rest); wuppyHpLeft -= wh; rest -= wh; mitigated += wh; cWuppy += wh;
                         if (rest == 0) continue;
                     }
                     if (it.Blockable)
                     {
-                        int b = Math.Min(block, rest); block -= b; rest -= b; mitigated += b;
+                        int b = Math.Min(block, rest); block -= b; rest -= b; mitigated += b; cBlock += b;
                         if (attack)
                         {
                             int ob = Math.Min(ostyBlock, rest); ostyBlock -= ob; rest -= ob; mitigated += ob;
                             int oh = Math.Min(ostyHpLeft, rest); ostyHpLeft -= oh; rest -= oh; mitigated += oh;
+                            cOsty += ob + oh;
                         }
                     }
                     if (rest > 0)
                     {
-                        if (relics.ReductionFirst) rest = Math.Min(Math.Max(0, rest - relics.Reduction), budget);
-                        else rest = Math.Max(0, Math.Min(rest, budget) - relics.Reduction);
+                        if (relics.ReductionFirst)
+                        {
+                            int r1 = Math.Max(0, rest - relics.Reduction), r2 = Math.Min(r1, budget);
+                            cRod += rest - r1; cRemnant += r1 - r2; rest = r2;
+                        }
+                        else
+                        {
+                            int r1 = Math.Min(rest, budget), r2 = Math.Max(0, r1 - relics.Reduction);
+                            cRemnant += rest - r1; cRod += r1 - r2; rest = r2;
+                        }
                     }
-                    if (rest > 0 && buffer > 0) { buffer--; rest = 0; }
+                    if (rest > 0 && buffer > 0) { buffer--; cBuffer += rest; rest = 0; }
                     if (limited) budget -= rest;   // Beating Remnant counts the HP actually lost
                     loss += rest;
                 }
             }
         }
-        return new Outcome(incoming, mitigated, loss, block, ostyHp - ostyHpLeft, wuppy.Hp - wuppyHpLeft);
+        return new Outcome(incoming, mitigated, loss, block, ostyHp - ostyHpLeft, wuppy.Hp - wuppyHpLeft,
+            new ForecastCredits(cWuppy, cBlock, cOsty, cRod, cRemnant, cBuffer, cIntangible));
     }
 }
