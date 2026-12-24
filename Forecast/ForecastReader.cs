@@ -6,12 +6,13 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using STS2_DamageCharts.Common;
+using STS2_DamageCharts.Ui;
 
 namespace STS2_DamageCharts.Forecast;
 
 // Reads live combat state into a plain ForecastInputs. Every game access is reflection-by-name so a
 // game rename degrades to "unknown" (hidden flag) rather than crashing combat. Never throws.
-internal static class ForecastReader
+internal static partial class ForecastReader
 {
     // Opt-in (config "forecast_debug": true). Dumps real type/member names once per session so the
     // reflection candidate lists can be confirmed/corrected against the live game. No-op when false.
@@ -26,6 +27,8 @@ internal static class ForecastReader
         int intangibleStacks = 0;
         string? revive = null;
         bool hasHidden = false;
+        var blockSources = new List<BlockSource>();
+        Player? me0 = (localSlot >= 0 && localSlot < players.Count) ? players[localSlot] : null;
 
         try
         {
@@ -38,7 +41,9 @@ internal static class ForecastReader
                 block = GetInt(me, "Block", "CurrentBlock");
                 ostyAbsorb = ReadOstyAbsorb(mePlayer!, out ostyHp);
                 ReadWuppy(mePlayer!, out wuppyHp);
-                endTurnBlock = ReadEndTurnBlock(cs, mePlayer!, me, block) + AllyHibernateBlock(cs, players, mePlayer!);
+                endTurnBlock = ReadEndTurnBlock(cs, mePlayer!, me, block, localSlot, blockSources)
+                               + AllyHibernateBlock(cs, players, mePlayer!, blockSources);
+                blockSources.AddRange(AllyGivenBlock(cs, players, mePlayer!));
                 buffer = ReadPowerAmount(me, "BufferPower");
                 intangibleStacks = ReadPowerAmount(me, "IntangiblePower");
                 intangible = intangibleStacks > 0;
@@ -65,14 +70,14 @@ internal static class ForecastReader
                 bool alive = true;
                 try { alive = enemy.IsAlive; } catch { }
                 if (alive && DiesToPoisonBeforeActing(enemy)) continue;
-                if (!TryReadEnemy(enemy, alive, items)) hasHidden = true;
+                if (!TryReadEnemy(enemy, alive, items, me0, players)) hasHidden = true;
             }
         }
         catch { }
 
         return new ForecastInputs(hp, maxHp, block, ostyAbsorb, hasHidden, items, endTurnBlock, ostyHp, buffer, intangible,
             wuppyHp, hpLossReduction, turnLimit, turnSoFar, reductionFirst, endTurnHeal, revive,
-            intangibleStacks);
+            intangibleStacks, blockSources);
     }
 
     // How much less HP each hit costs the player: Tungsten Rod's HpLossReduction (1), unless melted. Also used for
@@ -210,8 +215,10 @@ internal static class ForecastReader
     //                 ones directly, ones with a turn-end-in-hand effect after it resolves
     //                 (ResolveTurnEndCardEffects), so each one is Amount Block.
     //                 Hook.ShouldEtherealTrigger has no overrides in v0.115.0, so it is taken as true.
-    private static int ReadEndTurnBlock(CombatState cs, Player mePlayer, Creature me, int currentBlock)
+    private static int ReadEndTurnBlock(CombatState cs, Player mePlayer, Creature me, int currentBlock, int slot = -1,
+                                        List<BlockSource>? sources = null)
     {
+        object? plating = null, fnp = null;
         int total = 0;
         int feelNoPain = 0;
         try
@@ -221,13 +228,21 @@ internal static class ForecastReader
                 {
                     if (p == null) continue;
                     string pn = p.GetType().Name;
-                    if (pn == "PlatingPower") total += Math.Max(0, GetInt(p, "Amount"));
-                    else if (pn == "FeelNoPainPower") feelNoPain += Math.Max(0, GetInt(p, "Amount"));
+                    if (pn == "PlatingPower") { total += Math.Max(0, GetInt(p, "Amount")); plating = p; }
+                    else if (pn == "FeelNoPainPower") { feelNoPain += Math.Max(0, GetInt(p, "Amount")); fnp = p; }
                 }
         }
         catch { }
+        if (plating != null && total > 0)
+            sources?.Add(new BlockSource("plating", "Plating", total, slot, PowerArt(plating), EndTurn: true));
         if (feelNoPain > 0)
-            try { total += feelNoPain * EtherealExhaustsAtTurnEnd(cs, mePlayer); } catch { }
+            try
+            {
+                int f = feelNoPain * EtherealExhaustsAtTurnEnd(cs, mePlayer);
+                total += f;
+                if (f > 0 && fnp != null) sources?.Add(new BlockSource("feelnopain", "Feel No Pain: Ethereal cards exhaust", f, slot, PowerArt(fnp), EndTurn: true));
+            }
+            catch { }
         try
         {
             if (GetProp(mePlayer, "Relics") is IEnumerable relics)
@@ -239,23 +254,33 @@ internal static class ForecastReader
                     object? blockVar = GetProp(rel, "DynamicVars") is { } dv ? GetProp(dv, "Block") : null;
                     int amount = blockVar != null ? GetNum(blockVar, "BaseValue", "Value", "IntValue") : 0;
                     if (amount <= 0) continue;
+                    int gained = 0;
                     if (tn == "CloakClasp")
                     {
                         int handCount = 0;
                         if (FindHand(mePlayer, cs) is { } hand && GetProp(hand, "Cards") is IEnumerable cards)
                             foreach (var _ in cards) handCount++;
-                        total += handCount * amount;
+                        gained = handCount * amount;
                     }
                     else if (tn == "RippleBasin")
                     {
                         // Only an affirmative "no Attack this turn" counts; if the history can't be read, add nothing.
-                        if (PlayedAttackThisTurn(cs, mePlayer) == false) total += amount;
+                        if (PlayedAttackThisTurn(cs, mePlayer) == false) gained = amount;
                     }
-                    else if (currentBlock <= 0) total += amount;
+                    else if (currentBlock <= 0) gained = amount;
+                    total += gained;
+                    if (gained > 0) sources?.Add(new BlockSource(tn.ToLowerInvariant(), Title(rel, tn), gained, slot, RelicArt(rel), EndTurn: true));
                 }
         }
         catch { }
-        try { total += FrostOrbBlock(cs, mePlayer); } catch { }
+        try
+        {
+            int frost = FrostOrbBlock(cs, mePlayer);
+            total += frost;
+            if (frost > 0) sources?.Add(new BlockSource("frost", "Frost orbs", frost, slot,
+                GameArt.OrbIconPath("FROST_ORB") is { } op ? "orb:" + op : null, EndTurn: true));
+        }
+        catch { }
         return total;
     }
 
@@ -278,11 +303,12 @@ internal static class ForecastReader
     // end-of-turn Block go to ALL allies, so it lands on the local player too, before enemies act. The local
     // player's own Frost is already counted in ReadEndTurnBlock, Hibernate or not.
     private static bool _hibernateLogged;
-    private static int AllyHibernateBlock(CombatState cs, IReadOnlyList<Player> players, Player mePlayer)
+    private static int AllyHibernateBlock(CombatState cs, IReadOnlyList<Player> players, Player mePlayer, List<BlockSource>? sources = null)
     {
         int total = 0;
-        foreach (var ally in players)
+        for (int slot = 0; slot < players.Count; slot++)
         {
+            var ally = players[slot];
             try
             {
                 if (ally == null || ReferenceEquals(ally, mePlayer) || ally.Creature is not { } c) continue;
@@ -291,6 +317,10 @@ internal static class ForecastReader
                 if (!alive || !HasPower(c, "HibernatePower")) continue;
                 int frost = FrostOrbBlock(cs, ally);
                 total += frost;
+                object? power = FindPower(c, "HibernatePower");
+                if (frost > 0)
+                    sources?.Add(new BlockSource($"hibernate:{slot}", "Hibernate: their Frost gives you Block", frost, slot,
+                        power != null ? PowerArt(power) : null, EndTurn: true));
                 if (!_hibernateLogged) { _hibernateLogged = true; Godot.GD.Print($"[STS2 Damage] forecast ally Hibernate: +{frost} Block from their Frost"); }
             }
             catch { }
@@ -444,6 +474,18 @@ internal static class ForecastReader
         catch { hp = 0; }
     }
 
+    private static object? FindPower(Creature c, string powerType)
+    {
+        try
+        {
+            if (GetProp(c, "Powers") is IEnumerable powers)
+                foreach (var p in powers)
+                    if (p != null && p.GetType().Name == powerType) return p;
+        }
+        catch { }
+        return null;
+    }
+
     private static bool HasPower(Creature c, string powerType)
     {
         try
@@ -459,7 +501,8 @@ internal static class ForecastReader
     // Returns true if this enemy's intent was concretely readable (attack or a known non-attack move);
     // false when the intent is hidden/unreadable, so the caller raises the hidden flag. IntentRules decides
     // what each intent contributes (attacks, death blows like the Waterfall Giant's Explode, hidden ones).
-    private static bool TryReadEnemy(Creature enemy, bool alive, List<ForecastItem> items)
+    private static bool TryReadEnemy(Creature enemy, bool alive, List<ForecastItem> items, Player? me = null,
+                                     IReadOnlyList<Player>? players = null)
     {
         var intents = ResolveIntents(enemy);
         if (intents.Count == 0) return !alive;
@@ -477,7 +520,10 @@ internal static class ForecastReader
             if (outcome != IntentRules.Outcome.Add) continue;
 
             int hits = IntentHits(intent);
-            items.Add(new ForecastItem(name, ForecastKind.Attack, hits, perHit, blockable: true, conditional: false));
+            var reductions = me != null && players != null && outcome == IntentRules.Outcome.Add
+                ? ReadReductions(intent, enemy, me, players, perHit) : null;
+            items.Add(new ForecastItem(name, ForecastKind.Attack, hits, perHit, blockable: true, conditional: false,
+                reductions: reductions));
         }
         return readable;
     }
