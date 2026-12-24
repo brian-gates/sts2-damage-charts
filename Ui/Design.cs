@@ -1,3 +1,5 @@
+using System;
+
 namespace STS2_DamageCharts.Ui;
 
 // The design tokens every surface draws with (docs/superpowers/specs/2026-12-22-design-guidelines.md): colours, the
@@ -13,7 +15,9 @@ internal static partial class Design
         public const string Ink = "fff6e2";         // body text, numbers for damage dealt
         public const string Muted = "a9b8b8";       // secondary text, counts, axis labels
         public const string Gold = "efc851";        // titles, headings, the highlight band
-        public const string Taken = "ff5555";       // bars for damage taken / by enemies
+        public const string Taken = "ff5555";       // bars for damage taken / by enemies: always striped (TakenFill)
+        public const string TakenDark = "5a1f22";   // the taken bars' dark stripe
+        public const string TakenSmall = "b8383a";  // a taken bar too small for stripes: solid darker red
         public const string TakenText = "ff8a80";   // numbers for damage taken (4.5:1 on the panels)
         public const string Dealt = "7fc4ef";       // bars for damage dealt when no player colour applies
         public const string Healed = "9fe39b";      // heals
@@ -44,7 +48,6 @@ internal static partial class Design
         public const string ShareInk = "211405";        // label on the gold Share face
         public const string ShareHover = "ffcc5c", SharePressed = "d6991f", ShareRim = "6b4008";
         public const string ShareShadow = "0000008c";   // the Share button's drop shadow (55%)
-        public const string ForecastLoss = "e63333";    // the forecast's HP-loss bar
         public const string LethalTint = "ff8080";      // the forecast panel's tint when the hit is lethal
         public const string HpOutline = "900000";       // the game's HP label outline
         public const string ScrollTint = "2a4a52";      // the game's scrollbar track
@@ -83,6 +86,16 @@ internal static partial class Design
     }
 
     // Spacing steps (G1). Panel padding is M.
+    // The taken fill (C2): every bar for damage taken is red striped at 135°, Taken and TakenDark alternating,
+    // Width px each (scaled with the surface), so dealt in a red class colour (Ironclad) never reads as taken. A bar
+    // under MinBar px on its short side can't show stripes and is solid TakenSmall instead.
+    public static class Stripe
+    {
+        public const float Width = 3f;
+        public const float MinBar = 6f;
+        public static bool Fits(float w, float h, float scale) => Math.Min(w, h) >= MinBar * Math.Max(1f, scale) - 0.01f;
+    }
+
     public static class Space
     {
         public const float XS = 4f, S = 8f, M = 12f, L = 16f;

@@ -9,6 +9,7 @@ internal static partial class Design
 
     public static readonly Color Ink = C(Hex.Ink), Muted = C(Hex.Muted), Gold = C(Hex.Gold);
     public static readonly Color Taken = C(Hex.Taken), TakenText = C(Hex.TakenText), Dealt = C(Hex.Dealt);
+    public static readonly Color TakenDark = C(Hex.TakenDark), TakenSmall = C(Hex.TakenSmall);
     public static readonly Color Healed = C(Hex.Healed), Saved = C(Hex.Saved);
     public static readonly Color Panel = C(Hex.Panel), Track = C(Hex.Track), Edge = C(Hex.Edge);
     public static readonly Color Axis = C(Hex.Axis), Rule = C(Hex.Rule), Raised = C(Hex.Raised), Hover = C(Hex.Hover);
@@ -20,7 +21,7 @@ internal static partial class Design
     public static readonly Color Shadow = C(Hex.Shadow), HpTrack = C(Hex.HpTrack);
     public static readonly Color ShareInk = C(Hex.ShareInk), ShareHover = C(Hex.ShareHover), SharePressed = C(Hex.SharePressed),
         ShareRim = C(Hex.ShareRim), ShareShadow = C(Hex.ShareShadow);
-    public static readonly Color ForecastLoss = C(Hex.ForecastLoss), LethalTint = C(Hex.LethalTint), HpOutline = C(Hex.HpOutline),
+    public static readonly Color LethalTint = C(Hex.LethalTint), HpOutline = C(Hex.HpOutline),
         ScrollTint = C(Hex.ScrollTint);
     // A modulate above white: brightens a texture (the Share icon on hover).
     public static readonly Color Lit = new(1.25f, 1.25f, 1.25f);

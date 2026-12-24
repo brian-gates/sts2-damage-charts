@@ -943,6 +943,7 @@ internal sealed partial class DamageDetailView
             _boxes.Add(b);
         }
         cursor++;
+        bg = TakenFill.Paint(b.Panel, bg, w, h, _fontScale);   // taken bars are striped (C2)
         int bw = borderW > 0f ? Math.Max(1, (int)Math.Round(borderW)) : 0;
         int r = (int)Math.Round(Math.Min(radius, Math.Min(w, h) * 0.5f));
         var want = (bg, border, bw, r, left, right);
@@ -1174,7 +1175,7 @@ internal sealed partial class DamageDetailView
     {
         if (w <= 0f) return;
         var line = NextBar(ref barCur);
-        line.Color = color;
+        line.Color = TakenFill.Paint(line, color, w, thick, _fontScale);
         line.SetPosition(new Vector2(x, y));
         line.SetSize(new Vector2(w, thick));
     }
@@ -1241,6 +1242,7 @@ internal sealed partial class DamageDetailView
         if (cursor < _bars.Count) bar = _bars[cursor];
         else { bar = new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore }; _barLayer.AddChild(bar); _bars.Add(bar); }
         bar.Visible = true;
+        if (bar.Material != null) bar.Material = null;   // a reused taken bar's stripes (TakenFill.Paint sets them again)
         cursor++;
         return bar;
     }

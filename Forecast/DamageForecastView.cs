@@ -54,10 +54,7 @@ internal sealed class DamageForecastView
         _container.AddChild(_bg);
 
         _number = NewLabel(); _unit = NewLabel(); _revive = NewLabel();
-        _hpTrack = NewRect(Design.HpTrack);
-        _hpLeft = NewRect(Design.Healed);
-        _hpLoss = NewRect(Design.ForecastLoss);
-        _hpLossRange = NewRect(Design.Alpha(Design.ForecastLoss, 0.35f));
+        _hpTrack = NewRect(); _hpLeft = NewRect(); _hpLoss = NewRect(); _hpLossRange = NewRect();   // filled by LayoutHpBar
 
         _chip = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
         _container.AddChild(_chip);
@@ -80,9 +77,9 @@ internal sealed class DamageForecastView
         return l;
     }
 
-    private ColorRect NewRect(Color color)
+    private ColorRect NewRect()
     {
-        var r = new ColorRect { Color = color, MouseFilter = Control.MouseFilterEnum.Ignore };
+        var r = new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore };
         _container.AddChild(r);
         return r;
     }
@@ -194,7 +191,7 @@ internal sealed class DamageForecastView
             SetLabel(_number, p.Number, num, Design.Type.Display, numColor, GameAssets.NumericFont ?? GameAssets.KreonBold, sc);
             SetLabel(_unit, p.Unit, r.IsSafe ? "safe" : "HP", Design.Type.Heading, r.IsSafe ? Design.Healed : Design.Muted, GameAssets.KreonBold, sc);
 
-            LayoutHpBar(r, p.Bar);
+            LayoutHpBar(r, p.Bar, sc);
 
             _chip.Visible = showChip;
             if (showChip && chip is { } c)
@@ -270,22 +267,24 @@ internal sealed class DamageForecastView
 
     // Scaled to max HP like the game's health bar: what survives the worst case, then the uncertain tail, then the
     // guaranteed loss ending at current HP.
-    private void LayoutHpBar(ForecastResult r, Box bar)
+    private void LayoutHpBar(ForecastResult r, Box bar, float sc)
     {
         Put(_hpTrack, bar);
+        _hpTrack.Color = Design.HpTrack;
         float max = Math.Max(1, Math.Max(r.MaxHp, r.HpBeforeLoss));
         float Px(int hp) => bar.W * Math.Clamp(hp, 0, (int)max) / max;
         int cur = Math.Max(0, r.HpBeforeLoss);
         int certain = Math.Min(cur, Math.Max(0, r.MinLoss));
         int worst = Math.Min(cur, Math.Max(0, r.MaxLoss));
         float leftW = Px(cur - worst), certainW = Px(cur) - Px(cur - certain), rangeW = Px(cur - certain) - Px(cur - worst);
-        Segment(_hpLeft, bar.X, bar.Y, leftW, bar.H);
-        Segment(_hpLossRange, bar.X + leftW, bar.Y, rangeW, bar.H);
-        Segment(_hpLoss, bar.X + leftW + rangeW, bar.Y, certainW, bar.H);
+        Segment(_hpLeft, Design.Healed, bar.X, bar.Y, leftW, bar.H, sc);
+        Segment(_hpLossRange, Design.Alpha(Design.Taken, 0.35f), bar.X + leftW, bar.Y, rangeW, bar.H, sc);
+        Segment(_hpLoss, Design.Taken, bar.X + leftW + rangeW, bar.Y, certainW, bar.H, sc);
     }
 
-    private static void Segment(ColorRect r, float x, float y, float w, float h)
+    private static void Segment(ColorRect r, Color fill, float x, float y, float w, float h, float sc)
     {
+        r.Color = TakenFill.Paint(r, fill, w, h, sc);
         r.SetPosition(new Vector2(x, y));
         r.SetSize(new Vector2(w, h));
         r.Visible = w > 0.5f;

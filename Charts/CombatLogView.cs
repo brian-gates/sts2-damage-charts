@@ -316,7 +316,7 @@ internal sealed partial class DamageDetailView
         {
             if (_bar < 0) { Box(x, y, w, h, c, default, 0f, 0f); return; }
             var r = _v.NextBar(ref _bar);
-            r.Color = c;
+            r.Color = TakenFill.Paint(r, c, w, h, K);
             r.SetPosition(new Vector2(x, y));
             r.SetSize(new Vector2(w, h));
         }

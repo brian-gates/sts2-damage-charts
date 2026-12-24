@@ -403,7 +403,7 @@ internal sealed partial class DamageDetailView
         public void Rect(ChartBox b, Color c, bool under)
         {
             var r = _v.NextBar(ref BarCur);
-            r.Color = c;
+            r.Color = TakenFill.Paint(r, c, b.W, b.H, _v._fontScale);
             r.SetPosition(new Vector2(b.X, b.Y));
             r.SetSize(new Vector2(b.W, b.H));
         }

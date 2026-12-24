@@ -377,7 +377,7 @@ internal sealed class DamageChartView
         public void Rect(ChartBox b, Color c, bool under)
         {
             var r = under ? _v.NextGrid(ref GridCur) : _v.NextBar(ref BarCur);
-            r.Color = c;
+            r.Color = TakenFill.Paint(r, c, b.W, b.H, _sc);   // taken bars are striped (C2)
             r.SetPosition(new Vector2(b.X, b.Y));
             r.SetSize(new Vector2(b.W, b.H));
         }
@@ -434,6 +434,7 @@ internal sealed class DamageChartView
         if (cursor < _bars.Count) bar = _bars[cursor];
         else { bar = new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore }; _barLayer.AddChild(bar); _bars.Add(bar); }
         bar.Visible = true;
+        if (bar.Material != null) bar.Material = null;
         cursor++;
         return bar;
     }
@@ -444,6 +445,7 @@ internal sealed class DamageChartView
         if (cursor < _grid.Count) g = _grid[cursor];
         else { g = new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore }; _gridLayer.AddChild(g); _grid.Add(g); }
         g.Visible = true;
+        if (g.Material != null) g.Material = null;
         cursor++;
         return g;
     }

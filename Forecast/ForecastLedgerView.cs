@@ -225,6 +225,7 @@ internal sealed class ForecastLedgerView
             _boxes.Add(p);
         }
         _boxCur++;
+        bg = TakenFill.Paint(p, bg, w, h, _scale);   // incoming bars are striped (C2)
         if (p.GetThemeStylebox("panel") is StyleBoxFlat sb)
         {
             sb.BgColor = bg;
