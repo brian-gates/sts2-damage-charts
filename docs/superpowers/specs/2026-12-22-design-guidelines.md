@@ -1,0 +1,98 @@
+# Damage Charts design guidelines (draft)
+
+These rules cover every surface the mod draws. Each rule has an ID and the way it is checked:
+- **static:** a unit test that reads the source;
+- **layout:** a unit test of the layout code;
+- **audit:** a check of a live dump of the drawn nodes, taken in game;
+- **review:** a person compares a screenshot with the mockup.
+
+A surface is done when it passes every rule that applies to it.
+
+## Surfaces
+
+| ID | Surface | Opened by |
+|---|---|---|
+| S1 | In-combat chart, compact and full | always on in combat |
+| S2 | In-combat C view | C during a fight |
+| S3 | End-of-combat summary, with Share fight | shown after a fight |
+| S4 | Fight screen | clicking a fight in the run recap |
+| S5 | Run recap | C on the map, and the game-over screen |
+| S6 | Hover cards | hovering any bar, row, icon or round |
+
+S2, S3 and S4 show the same fight, so they use the same components: header, totals, per-round chart and combat log. They differ only in size and in which rounds start open.
+
+## 1. Colour (tokens)
+
+Every colour comes from one token file, `Ui/Design.cs`. There are no hex values or `new Color(r,g,b)` anywhere else. **static**
+
+| Token | Value | Used for |
+|---|---|---|
+| `Ink` | #FFF6E2 | body text, the numbers for damage dealt |
+| `Muted` | #A9B8B8 | secondary text, counts, axis labels |
+| `Gold` | #EFC851 | titles, headings, the highlight band |
+| `Taken` | #FF5555 | bars for damage taken or by enemies |
+| `TakenText` | #FF8A80 | numbers for damage taken (contrast 4.5:1 on panels) |
+| `Dealt` | #7FC4EF | bars for damage dealt by players, when no player colour applies |
+| `Healed` | #9FE39B | heals |
+| `Saved` | #A8D8FF | HP saved by Buffer |
+| `Panel` / `Track` / `Edge` | #12222A / #1D2F36 / #3B5560 | backgrounds, empty bar tracks, borders |
+| `Class(id)` | ClassColors, with shades for players of the same class | anything that identifies a player |
+
+- **C1.** A player is always the same colour on every surface. Use `Class(id)`. Seat colours (`UiTheme.Players`) are used only when a character has no class colour. **static + audit**
+- **C2.** Red means damage taken, and nothing else. Gold means heading or highlight, and nothing else. **review**
+- **C3.** Every text colour reaches 4.5:1 contrast on the panel it is drawn on. **static** (extends LogPaletteTests)
+
+## 2. Type
+
+There are four sizes at ui_scale 1, from `Design.Type`. There are no other font sizes. **static**
+
+| Role | Size | Style |
+|---|---|---|
+| `Title` | 16 | bold, gold (panel title) |
+| `Heading` | 13 | bold, gold (section: "Combat log", "Dealt") |
+| `Body` | 12 | regular, ink (rows, numbers) |
+| `Small` | 10 | regular, muted (counts, axis, "N lines") |
+
+- **T1.** Text is never smaller than `Small` after scaling. **audit**
+- **T2.** The same element has the same role on every surface. For example, a log row is `Body` in S2, S3 and S4. **audit**
+- **T3.** Text never overflows its box. When it does not fit, it is shortened with "…" and the hover card shows it in full. Text is never shrunk below its role to make it fit. **layout + audit**
+
+## 3. Bars and numbers
+
+- **B1.** Every number shown has a bar. **audit**: each numeric label has a bar on the same row.
+- **B2.** Taken and dealt share one vertical centre line per view. Taken grows left and dealt grows right. This applies to totals, round summaries and log rows. **layout**
+- **B3.** The number sits next to its bar on the centre-line side, with a 5-6 px gap, and never touches the line. **layout**
+- **B4.** A one-sided list, such as the sources in a column, has its bars all starting at the same x, with the number on the left of the bar. **layout**
+- **B5.** All bars in one view use one scale. The view states what fills a bar, for example "largest hit". **layout**
+- **B6.** Damage per round always uses the in-combat chart component (RoundChart). No surface draws its own per-round chart. **static**
+
+## 4. Rows and icons
+
+- **R1.** A row lays out who, source and target in fixed columns with no arrows or "→" text. **static** (no "→" in drawn strings) **+ layout**
+- **R2.** Rows use game art: class icons in rings, card art, relic, potion and power icons, and the intent sword for enemies. There are no letter badges. **review**
+- **R3.** Icon sizes are 16, 20 or 28 px at ui_scale 1, from `Design.Icon`. **static**
+- **R4.** Names that the icons already show are not repeated in the row. They go in the hover card. **review**
+
+## 5. Combat log
+
+- **L1.** S2, S3 and S4 use one log component: one chronology, each round a collapsible summary row, "Expand all" in the header, and the outcome line at the end. **static**: one log renderer is referenced. RoundCards is removed.
+- **L2.** Which rounds start open: S4 none; S2 the current round, following the bottom; S3 the last round.
+- **L3.** Only the log scrolls. Nothing else on any surface needs scrolling at 1280×720 or larger. **layout + audit**
+
+## 6. Layout
+
+- **G1.** Spacing comes from `Design.Space`: 4, 8, 12, 16. Panel padding is 12. **static**
+- **G2.** No two drawn elements overlap, unless one is the background of the other. **audit**
+- **G3.** Everything is inside its panel and the panel is inside the window. This is checked at 1280×720, 1920×1080 and 3840×2160. **layout + audit**
+- **G4.** Columns line up: the left edges in a column of rows match within 1 px. **audit**
+
+## 7. Interaction
+
+- **I1.** Hovering shows a hover card. Clicking opens or pins. C opens and closes. Nothing happens on hover alone except the card and highlights. **review**
+- **I2.** Hover cards follow S6's layout. The title is the thing hovered, then one row per contribution, each with a bar. **review**
+
+## How it is validated
+
+1. **Unit tests (static and layout),** run in the existing test project. A token test scans the source for colour literals, font sizes, icon sizes and "→" outside `Ui/Design.cs`. Layout tests feed sample fights into each surface's layout code and assert B2-B5, G3 and T3 at three window sizes.
+2. **In-game audit.** A dev-only config flag (`design_audit=true`) makes each surface write its drawn nodes to `design_audit.json`: rect, text, font size, colour and role. `scripts/design_audit.py` checks C1, T1-T3, B1, G2-G4 and reports each failure with the surface, element and rule ID.
+3. **Screenshots.** For each surface, capture the screen in game and put it beside its mockup on the design canvas, for the review rules.
