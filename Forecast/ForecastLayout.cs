@@ -73,10 +73,41 @@ internal static class ForecastLayout
     // under the number (a revive replaces its text) and the change chip's row, both always reserved. "compact"
     // (chart = false): the number with its unit on one line and the HP bar under it, nothing else (no HP line, no chip;
     // the change and a revive are in the hover card). Its width is fixed by the widest number it shows (CompactChars
-    // at Display, "99–99" plus a space, then "HP" / "safe"), never by the number showing. Either way the frame and
-    // every section keep their place whether a chip, a revive, "safe" or the forecast column is showing.
+    // at Display, "−99–99" plus a space, then "HP"), never by the number showing. Either way the frame and every
+    // section keep their place whether a chip, a revive, the safe turn's heart or the forecast column is showing.
     // CompactChars: "−99–99" (the loss's minus included) plus a space before the unit.
     public const float CompactChars = 7f;
+
+    // A safe turn (nothing can be lost, no hidden intent) shows a green heart in the number's slot instead of "0 safe":
+    // a square the number's cap height (0.7 em at Display), at the slot's left, centred on the number's line. The slot
+    // and everything around it stay put.
+    public static bool ShowsHeart(int maxLoss, bool hidden) => maxLoss <= 0 && !hidden;
+    public static Box Heart(Box number, float s)
+    {
+        float cap = Px(Design.Type.Display, s) * 0.7f;
+        return new Box(number.X, number.Y + (number.H - cap) * 0.5f, cap, cap);
+    }
+
+    // The fallback heart's outline (when the game's heart art isn't there), in a box: two lobes and a point, clockwise.
+    public static (float X, float Y)[] HeartShape(Box b, int perLobe = 10)
+    {
+        var pts = new List<(float, float)>();
+        float r = b.W * 0.25f, cy = b.Y + b.H * 0.3f;
+        // Lobes: circles of radius W/4 centred at (X + W/4, cy) and (X + 3W/4, cy); the point at the bottom middle.
+        float lx = b.X + b.W * 0.25f, rx = b.X + b.W * 0.75f;
+        for (int i = 0; i <= perLobe; i++)
+        {
+            double t = Math.PI * (0.75 + 1.0 * i / perLobe);          // 135 .. 315 degrees (screen y down: up and over)
+            pts.Add((lx + r * (float)Math.Cos(t), cy + r * (float)Math.Sin(t)));
+        }
+        for (int i = 0; i <= perLobe; i++)
+        {
+            double t = Math.PI * (1.25 + 1.0 * i / perLobe);          // 225 .. 405 degrees
+            pts.Add((rx + r * (float)Math.Cos(t), cy + r * (float)Math.Sin(t)));
+        }
+        pts.Add((b.X + b.W * 0.5f, b.Y + b.H));                        // the point
+        return pts.ToArray();
+    }
 
     // The panel's number for a loss: one leading minus for the whole range ("−9", "−12–18", "−12–18 +?"); no sign when
     // nothing can be lost ("0", or "0 +?" for an unknown intent). Minus is U+2212 (both of the game's Kreon fonts carry
@@ -107,7 +138,7 @@ internal static class ForecastLayout
         {
             float numH = Line(Design.Type.Display, s), unitW = Px(Design.Type.Heading, s) * 2.8f, unitH = Line(Design.Type.Heading, s);
             number = new Box(pad, pad, leftW - unitW - xs, numH);
-            // The unit's slot: the view draws "HP" / "safe" right after the number's text, inside this slot's row.
+            // The unit's slot: the view draws "HP" right after the number's text, inside this slot's row (none with the heart).
             unit = new Box(number.Right + xs, pad + numH - unitH - xs, unitW, unitH);
             leftBottom = number.Bottom;
             if (chart)

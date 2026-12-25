@@ -123,7 +123,9 @@ There are five sizes at ui_scale 1, from `Design.Type`. There are no other font 
   alone: the number with "safe" or "HP" on one line and the HP bar under it, sized to that content (its width set
   by the widest number, "−99–99"), no "HP X to Y" line and no change chip; the change and a revive are in the hover
   card. In both modes a loss reads with one leading minus (U+2212, which both Kreon fonts carry; "-" if a font lacks
-  it): "−9 HP", "−12–18 HP", "−12–18 +?"; nothing to lose stays "0 safe". The hover card's "You lose" row and the
+  it): "−9 HP", "−12–18 HP", "−12–18 +?"; nothing to lose (no hidden intent) is a green heart in
+  the number's slot, the number's cap height, with no number or unit: the game's top-bar HP heart recoloured to
+  `Healed` (R2), else a drawn heart in `Healed`; an unknown intent with 0 known keeps "0 +?". The hover card's "You lose" row and the
   chart's labels keep plain numbers. **layout** (`TheCombatPanelFitsAndKeepsItsSectionsApart`)
 - **P3.** No layout shift in the in-combat panel. Its frame and every section are the same whether a change chip, a
   revive, "safe" or a lethal turn is showing: in merged the chip row and the HP line are always reserved and a revive

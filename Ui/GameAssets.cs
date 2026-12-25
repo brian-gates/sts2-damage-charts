@@ -54,7 +54,13 @@ internal static class GameAssets
         public const string DamageNumScene = "res://scenes/vfx/vfx_damage_num.tscn";
         public const string ScrollbarScene = "res://scenes/ui/scrollbar.tscn";
         public const string UiAtlasSprites = "res://images/atlases/ui_atlas.sprites/";
+        // The top bar's HP heart: the atlas sprite, then its packed source PNG.
+        public const string TopBarHeart = UiAtlasSprites + "top_bar/top_bar_heart.tres";
+        public const string TopBarHeartPng = "res://images/packed/common_ui/top_bar/top_bar_heart.png";
     }
+
+    // The game's HP heart (top bar), for the in-combat panel's safe turn; null when native_visuals is off or missing.
+    public static Texture2D? HeartIcon => Enabled ? Texture(Paths.TopBarHeart) ?? Texture(Paths.TopBarHeartPng) : null;
 
     private static readonly object _lock = new();
     private static readonly Dictionary<string, Resource?> _cache = new();

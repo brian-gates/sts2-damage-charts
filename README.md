@@ -9,7 +9,7 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
   enemy intents, damage over time, Infection and self-damage cards, Block, Osty and Wuppy, Buffer, Intangible,
   Tungsten Rod, Beating Remnant, Regen, and end-of-turn Block
   (Plating, Orichalcum, Cloak Clasp, Frost orbs, and an ally's Frost while their Hibernate is up); ignores enemies that will die to Poison before they act. A thin
-  HP bar previews the loss. Reads **Safe** when nothing can hurt you and pulses when the turn can kill
+  HP bar previews the loss. Shows a green heart when nothing can hurt you and pulses when the turn can kill
   you; when a Lizard Tail or Fairy in a Bottle would revive you, it names it instead of pulsing. Hover it for the per-round HP-lost history and an itemized list of sources.
 - **Damage Out | In / Round**: a small always-on chart beside the forecast, in the same panel: damage dealt (up)
   vs taken (down, striped) for the most recent rounds that fit, ending with the coming enemy turn as a dashed bar

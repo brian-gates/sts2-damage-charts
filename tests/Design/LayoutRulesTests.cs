@@ -536,6 +536,25 @@ public class LayoutRulesTests
             }
     }
 
+    // A safe turn: a green heart the number's cap height in the number's slot, in both modes; the slot doesn't move.
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void TheSafeHeartSitsInTheNumbersSlot(float vw, float vh, float ui)
+    {
+        foreach (bool chart in new[] { true, false })
+            foreach (int players in new[] { 1, 4 })
+            {
+                var p = ForecastLayout.Combat(vw, vh, ui, true, chart, players);
+                string at = $"{vw}x{vh} ui {ui} chart {chart} {players}p";
+                var h = ForecastLayout.Heart(p.Number, p.Scale);
+                AllInside(at, p.Number, ("heart", h));
+                Assert.Equal(ForecastLayout.Px(Design.Type.Display, p.Scale) * 0.7f, h.H, 3);
+                Assert.Equal(h.W, h.H, 3);
+                foreach (var (x, y) in ForecastLayout.HeartShape(h))
+                    Assert.True(x >= h.X - Eps && x <= h.Right + Eps && y >= h.Y - Eps && y <= h.Bottom + Eps, $"{at}: the drawn heart leaves its box");
+            }
+    }
+
     // No layout shift (Brian, live): the panel and every section stay put whether a change chip, a revive, "safe" or a
     // lethal turn is showing, and whether the forecast column (ghost) is there. The plan takes none of those as input
     // (so the chip row and the HP line are always reserved), and the chart's columns don't move with the ghost.

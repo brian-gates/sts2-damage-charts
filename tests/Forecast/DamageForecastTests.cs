@@ -667,4 +667,12 @@ public class DamageForecastTests
 
     [Fact]
     public void TheMinusFallsBackWhenTheFontLacksIt() => Assert.Equal("-9", ForecastLayout.LossText(9, 9, false, "-"));
+
+    // Brian: nothing to lose shows a green heart; an unknown intent with 0 known keeps "0 +?"; a loss keeps its number.
+    [Theory]
+    [InlineData(0, false, true)]
+    [InlineData(0, true, false)]
+    [InlineData(9, false, false)]
+    [InlineData(-3, false, true)]
+    public void ASafeTurnShowsTheHeart(int maxLoss, bool hidden, bool heart) => Assert.Equal(heart, ForecastLayout.ShowsHeart(maxLoss, hidden));
 }

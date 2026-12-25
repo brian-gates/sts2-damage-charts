@@ -231,6 +231,17 @@ public class DesignRulesTests
         Assert.True(bad.Count == 0, "P1: an inner card with a literal corner radius\n" + string.Join("\n", bad));
     }
 
+    // The safe turn is a green heart (the game's top-bar heart, else a drawn one), never the words "0 safe".
+    [Fact]
+    public void TheSafeTurnIsAHeartNotText()
+    {
+        string v = Code("Forecast/DamageForecastView.cs");
+        Assert.DoesNotContain("\"safe\"", v);
+        Assert.Contains("ForecastLayout.ShowsHeart(", v);
+        Assert.Contains("GameAssets.HeartIcon", v);
+        Assert.Contains("if (heart) { _number.Visible = false; _unit.Visible = false; }", v);
+    }
+
     // R2: rows use game art, never letter badges. The painter's badges draw no text at all, and the act chart's floor
     // labels are numbers (no "B" / "E").
     [Fact]

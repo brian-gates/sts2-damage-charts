@@ -9,7 +9,7 @@ using STS2_DamageCharts.Ui;
 namespace STS2_DamageCharts.Forecast;
 
 // Always-on, draggable incoming-damage readout, mostly one number: the HP the coming enemy turn takes (a min–max range
-// when uncertain, "+?" when an intent is hidden; "0 safe" in green). Under it the HP bar: what survives in green,
+// when uncertain, "+?" when an intent is hidden; a green heart when nothing can be lost). Under it the HP bar: what survives in green,
 // guaranteed loss in solid red, the uncertain tail in faint red. Under that a gold chip names what last moved the
 // number ("▼6" with the player's class ring and the card or power art), fading after a few seconds or at turn end.
 // A turn that could kill you gets a red border; a revive (Fairy, Lizard Tail) is named.
@@ -74,6 +74,12 @@ internal sealed class DamageForecastView
         _ringIcon = NewIcon(_chip);
         _art = NewIcon(_chip);
 
+        // A safe turn: the game's HP heart recoloured to Healed (its shading kept), else a drawn heart in Healed.
+        _heart = NewIcon(_container);
+        _heart.Material = HeartTint();
+        _heartShape = new Polygon2D { Color = Design.Healed, Visible = false };
+        _container.AddChild(_heartShape);
+
         if (savedPosFrac.HasValue) { _posFrac = savedPosFrac.Value; _posFracInit = true; }
     }
 
@@ -90,6 +96,30 @@ internal sealed class DamageForecastView
         var r = new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore };
         _container.AddChild(r);
         return r;
+    }
+
+    private readonly TextureRect _heart;
+    private readonly Polygon2D _heartShape;
+    private static ShaderMaterial? _heartTint;
+
+    // Recolours the (red) top-bar heart to Design.Healed: each pixel's brightest channel scales the tint, so the art's
+    // shading and outline survive the colour change.
+    private static ShaderMaterial? HeartTint()
+    {
+        try
+        {
+            if (_heartTint != null) return _heartTint;
+            var sh = new Shader
+            {
+                Code = "shader_type canvas_item;\nuniform vec4 tint : source_color;\n" +
+                       "void fragment() { vec4 t = texture(TEXTURE, UV); float v = max(t.r, max(t.g, t.b));" +
+                       " COLOR = vec4(tint.rgb * v, t.a * tint.a); }",
+            };
+            _heartTint = new ShaderMaterial { Shader = sh };
+            _heartTint.SetShaderParameter("tint", Design.Healed);
+            return _heartTint;
+        }
+        catch { return null; }
     }
 
     private static TextureRect NewIcon(Control parent)
@@ -222,19 +252,36 @@ internal sealed class DamageForecastView
             Place(sc);
             if (!has)
             {
-                foreach (var item in new CanvasItem[] { _number, _unit, _range, _revive, _chip, _hpTrack, _hpLeft, _hpLoss, _hpLossRange }) item.Visible = false;
+                foreach (var item in new CanvasItem[] { _number, _unit, _range, _revive, _chip, _hpTrack, _hpLeft, _hpLoss, _hpLossRange, _heart, _heartShape })
+                    item.Visible = false;
                 return;
             }
 
-            // The number: loss (range, "+?"), or "0" + "safe".
+            // A safe turn: a green heart in the number's slot, no number and no unit (the hover card says it in words).
+            bool heart = ForecastLayout.ShowsHeart(r.MaxLoss, r.HasHidden);
+            var hb = ForecastLayout.Heart(p.Number, sc);
+            var heartTex = heart ? GameAssets.HeartIcon : null;
+            _heart.Visible = heartTex != null;
+            if (heartTex != null) { _heart.Texture = heartTex; Put(_heart, hb); }
+            _heartShape.Visible = heart && heartTex == null;
+            if (_heartShape.Visible)
+            {
+                var pts = ForecastLayout.HeartShape(hb);
+                var poly = new Vector2[pts.Length];
+                for (int i = 0; i < pts.Length; i++) poly[i] = new Vector2(pts[i].X, pts[i].Y);
+                _heartShape.Polygon = poly;
+            }
+            if (heart) { _number.Visible = false; _unit.Visible = false; }
+
+            // The number: loss (range, "+?").
             // A loss reads as one: "−9 HP", "−12–18 HP", "−12–18 +?"; the true minus when the font has it, else "-".
             var numFont = GameAssets.NumericFont ?? GameAssets.KreonBold;
             string minus = ForecastLayout.Minus;
             try { var f = numFont ?? ThemeDB.FallbackFont; if (f != null && !f.HasChar(0x2212)) minus = "-"; } catch { }
-            string num = r.IsSafe ? "0" : ForecastLayout.LossText(r.MinLoss, r.MaxLoss, r.HasHidden, minus);
-            var numColor = r.IsSafe ? Design.Healed : Design.TakenText;
-            SetLabel(_number, p.Number, num, Design.Type.Display, numColor, GameAssets.NumericFont ?? GameAssets.KreonBold, sc);
-            // The unit follows the number's text on its baseline ("0 safe", "12 HP"), inside the number's row.
+            string num = ForecastLayout.LossText(r.MinLoss, r.MaxLoss, r.HasHidden, minus);
+            var numColor = Design.TakenText;
+            if (!heart) SetLabel(_number, p.Number, num, Design.Type.Display, numColor, GameAssets.NumericFont ?? GameAssets.KreonBold, sc);
+            // The unit follows the number's text on its baseline ("−12 HP"), inside the number's row.
             float numW = p.Number.W;
             try
             {
@@ -244,7 +291,7 @@ internal sealed class DamageForecastView
             }
             catch { }
             var unitBox = new Box(p.Number.X + numW + Design.Space.XS * sc, p.Unit.Y, p.Unit.W, p.Unit.H);
-            SetLabel(_unit, unitBox, r.IsSafe ? "safe" : "HP", Design.Type.Heading, r.IsSafe ? Design.Healed : Design.Muted, GameAssets.KreonBold, sc);
+            if (!heart) SetLabel(_unit, unitBox, "HP", Design.Type.Heading, Design.Muted, GameAssets.KreonBold, sc);
             int now = Math.Max(0, r.HpBeforeLoss), after = Math.Max(0, now - Math.Max(0, r.MaxLoss));
             // Merged: the HP line, or (same row) the revive that saves you. Compact has neither.
             if (revive) SetLabel(_range, p.Revive, $"{r.Revive} revives you", Design.Type.Small, Design.Gold, null, sc);
