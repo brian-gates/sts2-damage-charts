@@ -483,12 +483,14 @@ public class LayoutRulesTests
                 Assert.True(p.Range.IsEmpty && p.Chip.IsEmpty && p.Revive.IsEmpty, $"{at}: compact has only the number and the bar");
                 float pad = Design.Space.PanelPad * p.Scale;
                 Assert.True(Math.Abs(p.Frame.H - (pad + p.Number.H + Design.Space.S * p.Scale + p.Bar.H + pad)) < Eps, $"{at}: compact is two rows tall");
-                // Wide enough for the widest number it shows ("99–99 " at Display) beside "safe", and no wider.
-                Assert.True(p.Number.W >= ForecastLayout.Px(Design.Type.Display, p.Scale) * 0.6f * 6f - Eps, $"{at}: no room for 99–99");
+                // Wide enough for the widest number it shows (checked below for both modes) beside "safe", and no wider.
                 var merged = ForecastLayout.Combat(vw, vh, ui, true, true, players);
                 Assert.True(p.Frame.W < merged.Frame.W * 0.6f && p.Frame.W <= 208f * p.Scale, $"{at}: compact {p.Frame.W} isn't compact");
             }
             TextRoom(at, "number", p.Number, Design.Type.Display, p.Scale);
+            // Both modes fit the widest loss, "−99–99", in the number's slot (the minus is part of the worst case).
+            Assert.True(p.Number.W >= ForecastLayout.Px(Design.Type.Display, p.Scale) * 0.6f * ForecastLayout.CompactChars - Eps,
+                $"{at}: no room for the widest loss");
             // The HP bar runs the panel's full inner width, under both sections.
             Assert.True(Math.Abs(p.Bar.W - (frame.W - 2f * Design.Space.PanelPad * p.Scale)) < Eps, $"{at}: the HP bar isn't full width");
             if (chart) Assert.True(p.Bar.Y >= p.Chart.Bottom - Eps && p.Bar.Y >= p.Chip.Bottom - Eps, $"{at}: the bar isn't under both");

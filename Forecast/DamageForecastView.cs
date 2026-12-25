@@ -227,7 +227,11 @@ internal sealed class DamageForecastView
             }
 
             // The number: loss (range, "+?"), or "0" + "safe".
-            string num = r.IsSafe ? "0" : (r.MinLoss == r.MaxLoss ? r.MinLoss.ToString() : $"{r.MinLoss}–{r.MaxLoss}") + (r.HasHidden ? " +?" : "");
+            // A loss reads as one: "−9 HP", "−12–18 HP", "−12–18 +?"; the true minus when the font has it, else "-".
+            var numFont = GameAssets.NumericFont ?? GameAssets.KreonBold;
+            string minus = ForecastLayout.Minus;
+            try { var f = numFont ?? ThemeDB.FallbackFont; if (f != null && !f.HasChar(0x2212)) minus = "-"; } catch { }
+            string num = r.IsSafe ? "0" : ForecastLayout.LossText(r.MinLoss, r.MaxLoss, r.HasHidden, minus);
             var numColor = r.IsSafe ? Design.Healed : Design.TakenText;
             SetLabel(_number, p.Number, num, Design.Type.Display, numColor, GameAssets.NumericFont ?? GameAssets.KreonBold, sc);
             // The unit follows the number's text on its baseline ("0 safe", "12 HP"), inside the number's row.

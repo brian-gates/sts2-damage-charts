@@ -184,7 +184,7 @@ After the first publish, subscribe in-client and verify the overlay loads in a r
 - `bars_style`: `"compact"` (default), the chart inside the in-combat panel beside the forecast, or `"full"` for the
   larger one in its own panel (dragged freely).
 - `combat_panel`: `"merged"` (default) shows the forecast and the compact chart in one panel; `"compact"` shows the
-  forecast alone: the number and the HP bar in a small panel (hover it for what changed and any revive). Right-click the panel in combat to switch; the choice is saved. The forecast card's footer reminds
+  forecast alone: the number (a loss reads "−9 HP") and the HP bar in a small panel (hover it for what changed and any revive). Right-click the panel in combat to switch; the choice is saved. The forecast card's footer reminds
   you.
 - `bars_anchor`: no longer used. The compact chart is part of the in-combat panel, which goes where the forecast
   goes; the full chart is always placed freely. Old values are kept in the file and ignored.

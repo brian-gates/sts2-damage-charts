@@ -653,4 +653,18 @@ public class DamageForecastTests
         Assert.False(ForecastCheck.IsMiss(r, 15));   // all 15 HP (10 + 5 healed) lost: as forecast
         Assert.True(ForecastCheck.IsMiss(r, 14));
     }
+
+    // Brian: the red loss carries a minus (U+2212), one for a whole range; nothing to lose has no sign.
+    [Theory]
+    [InlineData(9, 9, false, "\u22129")]
+    [InlineData(12, 18, false, "\u221212\u201318")]
+    [InlineData(12, 18, true, "\u221212\u201318 +?")]
+    [InlineData(0, 0, false, "0")]
+    [InlineData(0, 0, true, "0 +?")]
+    [InlineData(0, 7, false, "\u22120\u20137")]
+    public void ALossHasOneLeadingMinus(int min, int max, bool hidden, string want) =>
+        Assert.Equal(want, ForecastLayout.LossText(min, max, hidden));
+
+    [Fact]
+    public void TheMinusFallsBackWhenTheFontLacksIt() => Assert.Equal("-9", ForecastLayout.LossText(9, 9, false, "-"));
 }

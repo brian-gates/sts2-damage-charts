@@ -75,14 +75,28 @@ internal static class ForecastLayout
     // the change and a revive are in the hover card). Its width is fixed by the widest number it shows (CompactChars
     // at Display, "99–99" plus a space, then "HP" / "safe"), never by the number showing. Either way the frame and
     // every section keep their place whether a chip, a revive, "safe" or the forecast column is showing.
-    public const float CompactChars = 6f;
+    // CompactChars: "−99–99" (the loss's minus included) plus a space before the unit.
+    public const float CompactChars = 7f;
+
+    // The panel's number for a loss: one leading minus for the whole range ("−9", "−12–18", "−12–18 +?"); no sign when
+    // nothing can be lost ("0", or "0 +?" for an unknown intent). Minus is U+2212 (both of the game's Kreon fonts carry
+    // it); the view passes "-" when its font lacks the glyph.
+    public const string Minus = "\u2212";
+    public static string LossText(int minLoss, int maxLoss, bool hidden, string minus = Minus)
+    {
+        int lo = Math.Max(0, minLoss), hi = Math.Max(lo, maxLoss);
+        string core = hi <= 0 ? "0" : lo == hi ? $"{minus}{hi}" : $"{minus}{lo}–{hi}";
+        return hidden ? core + " +?" : core;
+    }
     public static CombatPanelPlan Combat(float vw, float vh, float ui, bool forecast, bool chart, int players)
     {
         float s = BaseScale(vh, ui);
         if (!forecast && !chart) forecast = true;   // never an empty frame
         float pad = Design.Space.PanelPad * s, gap = Design.Space.S * s, xs = Design.Space.XS * s;
         float unitW0 = Px(Design.Type.Heading, s) * 2.8f;
-        float leftW = !forecast ? 0f : chart ? CombatLeftW * s : Px(Design.Type.Display, s) * 0.6f * CompactChars + xs + unitW0;
+        // Both modes fit "−99–99" in the number's slot; merged keeps at least its old column width.
+        float numberRow = Px(Design.Type.Display, s) * 0.6f * CompactChars + xs + unitW0;
+        float leftW = !forecast ? 0f : chart ? Math.Max(CombatLeftW * s, numberRow) : numberRow;
         float chartW = chart ? CombatChartW * s : 0f;
         float between = forecast && chart ? Design.Space.M * s : 0f;
         float w = pad + leftW + between + chartW + pad;
