@@ -284,7 +284,12 @@ internal sealed partial class DamageDetailView
         cover = false;
         try
         {
-            if (row.Kind == HitKind.Healed) return HealIcon();
+            // A heal shows what healed (Burning Blood's icon, a potion, a card); the generic + only when unknown.
+            if (row.Kind == HitKind.Healed)
+            {
+                if (row.Icon != null && LoadTex(row.Icon) is { } src) { cover = GameArt.IsCardPortrait(row.Icon); return src; }
+                return HealIcon();
+            }
             if (row.Kind == HitKind.Buffered && GameAssets.Enabled) return LoadTex(EBufferIcon);
             if (row.Icon != null && LoadTex(row.Icon) is { } own) { cover = GameArt.IsCardPortrait(row.Icon); return own; }
             if (row.Ability != null && FallbackIcon(row.Ability, row.Amount, false) is { } byName) return byName;

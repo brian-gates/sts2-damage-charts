@@ -185,7 +185,7 @@ public static class DamageChartsMod
             TryApplyBufferHook();
             TryApplySelfKillHook();
             TryApplySuppressHook();
-            if (_sourceHooks) TryApplyPowerSourceHooks();
+            if (_sourceHooks) { TryApplyPowerSourceHooks(); TryApplyHealSourceHooks(); }
             else GD.Print("[STS2 Damage] power-source hooks DISABLED via config");
             TryApplyGameOverHook();
             _initialized = true;
@@ -2412,7 +2412,8 @@ public static class DamageChartsMod
                 if (hslot < 0) return;
                 int healed = -lost;
                 _tracker.AddHealed(hslot, healed);
-                _tracker.AddHit(new Hit(round, HitKind.Healed, hslot, null, null, -1, MaybeName(creature), hslot, healed));
+                var (hl, hi, hid) = ConsumeHealSource();   // Burning Blood, Regen, a potion... (null: unknown)
+                _tracker.AddHit(new Hit(round, HitKind.Healed, hslot, hl, hid, -1, MaybeName(creature), hslot, healed, hi));
                 return;
             }
 
@@ -2505,6 +2506,107 @@ public static class DamageChartsMod
             return TextHelper.SafeGetText(() => c.Monster!.Title) ?? "?";
         }
         catch { return "?"; }
+    }
+
+    // ===== Heal sources =====
+    // A heal is labelled with what healed (Burning Blood, Regen, Blood Potion, a card): every relic, power, potion and
+    // card method that calls CreatureCmd.Heal is found by its IL (no hand list to fall behind the game) and stamps
+    // itself as the heal source on entry. Heal applies HP before its first await, so the stamp is read in the same
+    // call. Kept apart from the damage stamp so damage attribution is unchanged.
+    private static (string Label, string? Icon, string? Id)? _healSource;
+    private static long _healFrame;
+
+    private static void TryApplyHealSourceHooks()
+    {
+        try
+        {
+            var cmd = AccessTools.TypeByName("MegaCrit.Sts2.Core.Commands.CreatureCmd");
+            var heals = cmd?.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                .Where(m => m.Name == "Heal").ToList();
+            if (cmd == null || heals == null || heals.Count == 0) return;
+            var tokens = new HashSet<int>(heals.Select(m => m.MetadataToken));
+            var module = cmd.Module;
+            var stamp = new HarmonyMethod(typeof(DamageChartsMod).GetMethod(nameof(HealSourcePrefix), BindingFlags.NonPublic | BindingFlags.Static));
+            var resume = new HarmonyMethod(typeof(DamageChartsMod).GetMethod(nameof(HealResumePrefix), BindingFlags.NonPublic | BindingFlags.Static));
+            var h = new Harmony("com.sts2damagecharts.heals");
+            Type[] types;
+            try { types = cmd.Assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException e) { types = e.Types.Where(t => t != null).ToArray()!; }
+            int n = 0;
+            foreach (var t in types)
+            {
+                string? ns = t.Namespace;
+                if (ns == null || !(ns.EndsWith(".Relics") || ns.EndsWith(".Powers") || ns.EndsWith(".Potions") || ns.EndsWith(".Cards"))) continue;
+                if (t.ContainsGenericParameters) continue;
+                bool stateMachine = t.DeclaringType != null && typeof(System.Runtime.CompilerServices.IAsyncStateMachine).IsAssignableFrom(t);
+                foreach (var m in t.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    if (m.IsAbstract || m.IsStatic || m.IsGenericMethod || m.Module != module || !CallsAny(m, tokens)) continue;
+                    // An async method's body (and its Heal call) is its state machine's MoveNext.
+                    if (stateMachine && m.Name != "MoveNext") continue;
+                    try { h.Patch(m, prefix: stateMachine ? resume : stamp); n++; } catch { }
+                }
+            }
+            GD.Print($"[STS2 Damage] heal sources: {n} methods");
+        }
+        catch (Exception e) { GD.PrintErr($"[STS2 Damage] heal source hooks failed: {e.Message}"); }
+    }
+
+    // Whether m's IL calls one of `tokens` (methods of m's own module): a call/callvirt opcode followed by the token.
+    private static bool CallsAny(MethodInfo m, HashSet<int> tokens)
+    {
+        byte[]? il;
+        try { il = m.GetMethodBody()?.GetILAsByteArray(); } catch { return false; }
+        if (il == null) return false;
+        for (int i = 0; i + 4 < il.Length; i++)
+            if ((il[i] == 0x28 || il[i] == 0x6F) && tokens.Contains(BitConverter.ToInt32(il, i + 1))) return true;
+        return false;
+    }
+
+    private static void HealSourcePrefix(object __instance)
+    {
+        try
+        {
+            if (HealSourceOf(__instance) is { } src) { _healSource = src; _healFrame = _frame; }
+        }
+        catch { }
+    }
+
+    private static void HealResumePrefix(object __instance)
+    {
+        try
+        {
+            var t = __instance.GetType();
+            if (!_stateMachineThis.TryGetValue(t, out var f))
+                _stateMachineThis[t] = f = t.GetField("<>4__this", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (f?.GetValue(__instance) is { } model) HealSourcePrefix(model);
+        }
+        catch { }
+    }
+
+    // A model's display name, art and id: a card's portrait, else the power/relic/potion sprite.
+    private static (string Label, string? Icon, string? Id)? HealSourceOf(object model)
+    {
+        var t = model.GetType();
+        string? label = TextHelper.SafeGetText(() => t.GetProperty("Title")?.GetValue(model));
+        if (string.IsNullOrEmpty(label)) return null;
+        string? icon = null;
+        if (model is CardModel card) { try { icon = GameAssets.CardPortraitPath(card); } catch { } }
+        if (icon == null)
+            foreach (var prop in new[] { "PackedIconPath", "ImagePath", "IconPath" })
+            {
+                try { if (t.GetProperty(prop)?.GetValue(model) is string p && ResourceLoader.Exists(p)) { icon = p; break; } }
+                catch { }
+            }
+        return (label!, icon, ModelIdOf(model));
+    }
+
+    // The heal source stamped this frame (or the last), cleared once read.
+    private static (string? Label, string? Icon, string? Id) ConsumeHealSource()
+    {
+        if (_healSource is { } v && _frame - _healFrame <= 1) { _healSource = null; return (v.Label, v.Icon, v.Id); }
+        _healSource = null;
+        return (null, null, null);
     }
 
     // Read and clear the active power/relic source (set by a patched hook just before it changed HP).

@@ -203,4 +203,24 @@ public class FightRoundsTests
         Assert.Equal("Heal 1", d.Players[0].Dealt[0].Name);
         Assert.Equal("+ 1 more hit", d.Players[0].Dealt[^1].Name);
     }
+
+    // A heal carries what healed (the mod stamps the relic / power / potion / card): its row is labelled with it, and
+    // two sources in one round stay apart (the Mac test showed Burning Blood's +6 as a bare green +).
+    [Fact]
+    public void AHealRowIsLabelledWithItsSource()
+    {
+        const string blood = "res://images/relics/burning_blood.png";
+        var hits = new List<Hit>
+        {
+            new(4, HitKind.Healed, 0, "Burning Blood", "RELIC.BURNING_BLOOD", -1, "The Ironclad", 0, 6, blood),
+            new(4, HitKind.Healed, 0, "Blood Potion", "POTION.BLOOD_POTION", -1, "The Ironclad", 0, 10, "res://p.png"),
+            new(4, HitKind.Healed, 0, null, null, -1, "The Ironclad", 0, 2),
+        };
+        var rows = FightRounds.Build(hits, 1).Rounds[0].Rows;
+        Assert.Equal(3, rows.Count);
+        Assert.Equal(("Burning Blood", blood, "RELIC.BURNING_BLOOD", 6L), (rows[0].Ability, rows[0].Icon, rows[0].AbilityId, rows[0].Amount));
+        Assert.Equal("Burning Blood", FightRounds.RowDetail(rows[0], 4, _ => "The Ironclad").Title);
+        Assert.Null(rows[2].Ability);   // unknown source: the generic heal
+        Assert.Equal("Heal", FightRounds.RowDetail(rows[2], 4, _ => "The Ironclad").Title);
+    }
 }
