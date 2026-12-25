@@ -144,7 +144,7 @@ copying. Enable it in **Settings → Mods** and restart the game.
 
 Publishing uses MegaCrit's official [`sts2-mod-uploader`](https://github.com/megacrit/sts2-mod-uploader),
 which talks to Steam directly — so it runs **locally with the Steam client open and logged in**, never
-in CI. The workspace lives in `dist/workshop/` (`workshop.json` + `image.png`); built content is staged
+in CI. The workspace lives in `dist/workshop/` (`workshop.json`, `image.png`, and the gallery in `previews/`, each under 1 MB); built content is staged
 into `dist/workshop/content/` (git-ignored).
 
 ```bash
