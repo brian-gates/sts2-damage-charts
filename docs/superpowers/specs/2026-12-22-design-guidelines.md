@@ -120,10 +120,12 @@ There are five sizes at ui_scale 1, from `Design.Type`. There are no other font 
   (`ForecastLayout.Combat`, `RoundChart.BuildCombat`), sections removed. In co-op the forecast column is in the local
   player's row only, since the forecast is the local player's. Two modes (config `combat_panel`, right-click on the
   panel toggles and remembers it; the forecast card's footer says so): "merged" (default) and "compact", the forecast
-  alone: just the number (with "safe" or "HP"), the chip row and the HP bar, no "HP X to Y" line. **layout** (`TheCombatPanelFitsAndKeepsItsSectionsApart`)
+  alone: the number with "safe" or "HP" on one line and the HP bar under it, sized to that content (its width set
+  by the widest number, "99–99"), no "HP X to Y" line and no change chip; the change and a revive are in the hover
+  card. **layout** (`TheCombatPanelFitsAndKeepsItsSectionsApart`)
 - **P3.** No layout shift in the in-combat panel. Its frame and every section are the same whether a change chip, a
-  revive, "safe" or a lethal turn is showing: the chip row (and in merged the HP line) is always reserved; a revive
-  replaces the HP line's text in merged, and in compact takes the chip row's slot (the chip gives way while it shows), the chip's delta ellipsizes in a fixed slot, the unit ("HP" / "safe") follows the number's text
+  revive, "safe" or a lethal turn is showing: in merged the chip row and the HP line are always reserved and a revive
+  replaces the HP line's text; compact draws neither (its rect is the same in every case), the chip's delta ellipsizes in a fixed slot, the unit ("HP" / "safe") follows the number's text
   inside the number's row, and the lethal border draws inside the frame. This round always has the chart's last column
   (empty until its first bar), so the forecast column appearing or going moves nothing. The scale has a floor: each
   side of the line spans at least a tenth of the local player's max HP and never under 10 damage

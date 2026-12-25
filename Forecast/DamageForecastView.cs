@@ -206,9 +206,12 @@ internal sealed class DamageForecastView
 
             bool showChip = has && chip is { Alpha: > 0.01f, Delta: not 0 };
             bool revive = has && r.Revived && r.Revive != null;
+            // Compact (no chart) shows neither the change chip nor a revive; both stay in the hover card.
             // The plan never depends on the chip, a revive or "safe": those fill reserved slots (no layout shift).
             var p = ForecastLayout.Combat(_vp.X, _vp.Y, Math.Clamp(UiScaleMul, 0.5f, 4f), has, ShowChart, ChartPlayers);
             Plan = p;
+            if (p.Chip.IsEmpty) showChip = false;
+            if (p.Revive.IsEmpty) revive = false;
             float sc = p.Scale;
             _w = p.Frame.W; _h = p.Frame.H;
             _container.SetSize(new Vector2(_w, _h));
@@ -239,12 +242,10 @@ internal sealed class DamageForecastView
             var unitBox = new Box(p.Number.X + numW + Design.Space.XS * sc, p.Unit.Y, p.Unit.W, p.Unit.H);
             SetLabel(_unit, unitBox, r.IsSafe ? "safe" : "HP", Design.Type.Heading, r.IsSafe ? Design.Healed : Design.Muted, GameAssets.KreonBold, sc);
             int now = Math.Max(0, r.HpBeforeLoss), after = Math.Max(0, now - Math.Max(0, r.MaxLoss));
-            // Merged: the HP line, or (same row) the revive that saves you. Compact has no HP line; its revive takes the
-            // chip row's slot (and the chip gives way while it shows).
+            // Merged: the HP line, or (same row) the revive that saves you. Compact has neither.
             if (revive) SetLabel(_range, p.Revive, $"{r.Revive} revives you", Design.Type.Small, Design.Gold, null, sc);
             else if (!p.Range.IsEmpty) SetLabel(_range, p.Range, after == now ? $"HP {now}" : $"HP {now} to {after}", Design.Type.Small, Design.Muted, null, sc);
             else _range.Visible = false;
-            if (revive && p.Range.IsEmpty) showChip = false;
 
             LayoutHpBar(r, p.Bar, sc);
 

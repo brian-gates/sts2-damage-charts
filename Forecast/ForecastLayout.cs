@@ -70,16 +70,19 @@ internal static class ForecastLayout
     public static float GroupMin(int players) => Math.Max(20f, Math.Clamp(players, 1, 8) * 8f + 6f);
 
     // Mode "merged" (config combat_panel, the default): forecast and chart side by side, with the "HP X to Y" row
-    // under the number (a revive replaces its text). "compact": the forecast alone at the slim panel's width
-    // (chart = false): the number, the chip row and the HP bar, no HP line; a revive takes the chip row's slot. The
-    // chip row (and in merged the HP line) is always reserved, so the frame and every section keep their place
-    // whether a chip, a revive, "safe" or the forecast column is showing (no layout shift).
+    // under the number (a revive replaces its text) and the change chip's row, both always reserved. "compact"
+    // (chart = false): the number with its unit on one line and the HP bar under it, nothing else (no HP line, no chip;
+    // the change and a revive are in the hover card). Its width is fixed by the widest number it shows (CompactChars
+    // at Display, "99–99" plus a space, then "HP" / "safe"), never by the number showing. Either way the frame and
+    // every section keep their place whether a chip, a revive, "safe" or the forecast column is showing.
+    public const float CompactChars = 6f;
     public static CombatPanelPlan Combat(float vw, float vh, float ui, bool forecast, bool chart, int players)
     {
         float s = BaseScale(vh, ui);
         if (!forecast && !chart) forecast = true;   // never an empty frame
         float pad = Design.Space.PanelPad * s, gap = Design.Space.S * s, xs = Design.Space.XS * s;
-        float leftW = forecast ? (chart ? CombatLeftW : PanelW - 2f * Design.Space.PanelPad) * s : 0f;
+        float unitW0 = Px(Design.Type.Heading, s) * 2.8f;
+        float leftW = !forecast ? 0f : chart ? CombatLeftW * s : Px(Design.Type.Display, s) * 0.6f * CompactChars + xs + unitW0;
         float chartW = chart ? CombatChartW * s : 0f;
         float between = forecast && chart ? Design.Space.M * s : 0f;
         float w = pad + leftW + between + chartW + pad;
@@ -92,15 +95,19 @@ internal static class ForecastLayout
             number = new Box(pad, pad, leftW - unitW - xs, numH);
             // The unit's slot: the view draws "HP" / "safe" right after the number's text, inside this slot's row.
             unit = new Box(number.Right + xs, pad + numH - unitH - xs, unitW, unitH);
-            if (chart) range = new Box(pad, number.Bottom, leftW, Line(Design.Type.Small, s));
-            float ic = Design.Icon.Small * s, th = Line(Design.Type.Body, s), h = Math.Max(ic, th) + xs;
-            chipBox = new Box(pad, (chart ? range.Bottom : number.Bottom) + xs, leftW, h);
-            float cy = chipBox.Y + (h - ic) * 0.5f;
-            // Fixed slots: the delta text ellipsizes in its box, the ring and the art never move.
-            chipText = new Box(pad + xs, chipBox.Y + (h - th) * 0.5f, Math.Min(Px(Design.Type.Body, s) * 0.6f * 4.5f, leftW - 2f * (ic + xs) - xs), th);
-            ring = new Box(chipText.Right + xs, cy, ic, ic);
-            art = new Box(ring.Right + xs, cy, ic, ic);
-            leftBottom = chipBox.Bottom;
+            leftBottom = number.Bottom;
+            if (chart)
+            {
+                range = new Box(pad, number.Bottom, leftW, Line(Design.Type.Small, s));
+                float ic = Design.Icon.Small * s, th = Line(Design.Type.Body, s), h = Math.Max(ic, th) + xs;
+                chipBox = new Box(pad, range.Bottom + xs, leftW, h);
+                float cy = chipBox.Y + (h - ic) * 0.5f;
+                // Fixed slots: the delta text ellipsizes in its box, the ring and the art never move.
+                chipText = new Box(pad + xs, chipBox.Y + (h - th) * 0.5f, Math.Min(Px(Design.Type.Body, s) * 0.6f * 4.5f, leftW - 2f * (ic + xs) - xs), th);
+                ring = new Box(chipText.Right + xs, cy, ic, ic);
+                art = new Box(ring.Right + xs, cy, ic, ic);
+                leftBottom = chipBox.Bottom;
+            }
         }
 
         Box chartBox = default, plot = default;
@@ -122,9 +129,8 @@ internal static class ForecastLayout
         Box bar = default;
         float bottom = top;
         if (forecast) { bar = new Box(pad, top + gap, w - 2f * pad, Design.Space.S * s); bottom = bar.Bottom; }
-        // The revive's row: the HP line in merged; in compact the chip row (the revive replaces the chip there).
-        Box revive = !forecast ? default : chart ? range : new Box(chipBox.X + xs, chipBox.Y + (chipBox.H - Line(Design.Type.Small, s)) * 0.5f,
-            chipBox.W - 2f * xs, Line(Design.Type.Small, s));
+        // The revive's row: the HP line in merged; compact has none (the hover card names it).
+        Box revive = forecast && chart ? range : default;
         return new CombatPanelPlan(s, new Box(0f, 0f, w, bottom + pad), forecast, chart, number, unit, range, chipBox, chipText,
             ring, art, revive, bar, chartBox, plot, labelsY, capacity);
     }
