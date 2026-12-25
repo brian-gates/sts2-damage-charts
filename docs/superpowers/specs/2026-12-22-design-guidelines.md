@@ -118,7 +118,9 @@ There are five sizes at ui_scale 1, from `Design.Type`. There are no other font 
   (most recent rounds that fit, then the coming enemy turn at the same damage per pixel), the HP bar under both.
   Forecast off leaves the chart alone in the frame; the compact chart off leaves the forecast alone. Same layout code
   (`ForecastLayout.Combat`, `RoundChart.BuildCombat`), sections removed. In co-op the forecast column is in the local
-  player's row only, since the forecast is the local player's. Two modes (config `combat_panel`, right-click on the
+  player's row only, since the forecast is the local player's. A left click anywhere on the panel's frame toggles
+  combat stats (`ForecastLayout.OpensStats`); a press that travels past `PanelDrag.MoveThreshold` (scaled with the
+  panel) is a drag and never a click. Two modes (config `combat_panel`, right-click on the
   panel toggles and remembers it; the forecast card's footer says so): "merged" (default) and "compact", the forecast
   alone: the number with "safe" or "HP" on one line and the HP bar under it, sized to that content (its width set
   by the widest number, "−99–99"), no "HP X to Y" line and no change chip; the change and a revive are in the hover
@@ -140,8 +142,8 @@ There are five sizes at ui_scale 1, from `Design.Type`. There are no other font 
 
 - **I1.** Hovering shows a hover card. Clicking opens or pins. C opens and closes. Nothing happens on hover alone except the card and highlights. **review** No text explains the UI ("click…", "hover…",
   "the wheel…"): headers hold their title and controls only (the log header is "Combat log" and "Expand all"), legends
-  say what marks mean. The exception is the forecast card's footer naming the right-click toggle, which has no other
-  cue. Header text is never cut off (`LogHeaderFits` at every size, the act chart's legend).
+  say what marks mean. The exception is the forecast card's footer naming the click (combat stats) and the right-click
+  toggle, which have no other cue (`ForecastLayout.PanelHint`, one Small line at every size). Header text is never cut off (`LogHeaderFits` at every size, the act chart's legend).
 - **I2.** Hover cards follow S6's layout. The title is the thing hovered, then one row per contribution, each with a bar. **review**
 
 ## How it is validated

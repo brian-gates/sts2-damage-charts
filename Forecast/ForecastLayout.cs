@@ -259,6 +259,16 @@ internal static class ForecastLayout
     }
 
     // ---- Hover ----
+    // A left click anywhere on the in-combat panel toggles combat stats: the number and heart, the HP line, the chip row,
+    // the HP bar and the chart are all inside the frame, so the frame is the hit area (panel-local px).
+    public static bool OpensStats(CombatPanelPlan p, float x, float y) =>
+        p.Frame.W > 0f && x >= p.Frame.X && x <= p.Frame.Right && y >= p.Frame.Y && y <= p.Frame.Bottom;
+
+    // The forecast card's footer: how to open combat stats, and the merged/compact toggle when the chart is on.
+    public const string StatsHint = "Click: combat stats";
+    public static string PanelHint(bool chartOn, bool compact) =>
+        !chartOn ? StatsHint : StatsHint + " · Right-click: " + (compact ? "round chart" : "compact");
+
     public static ForecastHoverPlan Hover(float vw, float vh, float ui, int incoming, int prevented, bool changed)
     {
         float s = BaseScale(vh, ui);
@@ -328,7 +338,7 @@ internal static class ForecastLayout
         var totalLabel = new Box(cols.WhoX, y + (totalH - Line(Design.Type.Heading, s)) * 0.5f,
             Math.Max(0f, cols.Mid - cols.TakenRoom - cols.WhoX - gap), Line(Design.Type.Heading, s));
         var totalHp = new Box(cols.StripX, y + (totalH - Line(Design.Type.Body, s)) * 0.5f, Math.Max(0f, w - pad - cols.StripX), Line(Design.Type.Body, s));
-        // The footer: a muted hint (the panel's right-click toggle), always reserved.
+        // The footer: a muted hint (click for combat stats, right-click to toggle the chart), always reserved.
         var footer = new Box(pad, total.Bottom + Design.Space.XS * s, inner, Line(Design.Type.Small, s));
         y = footer.Bottom + pad;
 

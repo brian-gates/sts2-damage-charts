@@ -72,4 +72,41 @@ public class PanelDragTests
         Assert.Equal(1.5f, d.ResizeScale(400f, 350f), 3);  // corner dragged to 1.5x the size
         Assert.Equal(0.5f, d.ResizeScale(200f, 250f), 3);  // unclamped here; ChartScale clamps
     }
+
+    // The in-combat panel: a left click opens combat stats, a drag moves it. The threshold scales with the panel.
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(2f)]
+    public void TheClickThresholdScalesWithThePanel(float scale)
+    {
+        float t = PanelDrag.MoveThreshold * scale;
+        var d = new PanelDrag();
+        d.Press(250f, 280f, true, false, 100f, 200f, 200f, 100f, 1f, scale);
+        d.Move(250f + t - 0.5f, 280f);              // just under the threshold: still a click
+        Assert.False(d.IsMoving);
+        Assert.Equal(PanelRelease.Click, d.Release(250f + t - 0.5f, 280f));
+
+        d.Press(250f, 280f, true, false, 100f, 200f, 200f, 100f, 1f, scale);
+        d.Move(250f + t + 0.5f, 280f);              // past it: a drag, and a drag never clicks
+        Assert.True(d.IsMoving);
+        d.Move(250f, 280f);                          // even back where it started
+        Assert.Equal(PanelRelease.Moved, d.Release(250f, 280f));
+    }
+
+    [Fact]
+    public void AQuickFlickPastTheThresholdIsADragNotAClick()
+    {
+        var d = new PanelDrag();
+        d.Press(250f, 280f, true, false, 100f, 200f, 200f, 100f, 1f, 1.5f);
+        Assert.Equal(PanelRelease.Moved, d.Release(260f, 280f));   // no Move poll in between
+    }
+
+    [Fact]
+    public void AScaleUnderOneKeepsTheBaseThreshold()
+    {
+        var d = new PanelDrag();
+        d.Press(250f, 280f, true, false, 100f, 200f, 200f, 100f, 1f, 0.75f);
+        Assert.Equal(PanelRelease.Click, d.Release(250f + PanelDrag.MoveThreshold - 0.5f, 280f));
+    }
 }
+

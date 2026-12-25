@@ -1425,7 +1425,7 @@ public static class DamageChartsMod
                             Perf.Stop("bars", pbar);
                             // Poll-based drag + click + hover (no input overrides).
                             if (_bars.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left))) SaveConfig();
-                            if (_bars.TakeClick()) { _detailVisible = !_detailVisible; _detail?.SetVisible(_detailVisible); } // click chart → toggle details
+                            if (_bars.TakeClick()) ToggleCombatStats(); // click the free chart → toggle combat stats
                             if (_tooltip != null) _tooltip.UiScaleMul = _uiScale;
                             if (!_bars.IsDragging && _bars.TryGetHover(out var hv) && _tooltip != null)
                             {
@@ -1569,8 +1569,9 @@ public static class DamageChartsMod
     // combat_panel "compact": the in-combat panel is the forecast alone (no round chart); "merged" (default) puts the
     // compact chart beside it. Right-click on the panel toggles it in game.
     private static bool _panelCompact;
-    private static string PanelHint => _panelCompact ? "Right-click: show the round chart" : "Right-click: compact";
+    private static string PanelHint => ForecastLayout.PanelHint(_showBars && _barsCompact, _panelCompact);
     private static bool _fcPlanningNow;   // the player side is acting (the forecast is live, not frozen)
+    private static void ToggleCombatStats() { _detailVisible = !_detailVisible; _detail?.SetVisible(_detailVisible); }
 
     // The forecast is off but the compact chart is on: the panel frames the chart alone, where the forecast would be.
     private static void UpdateChartOnlyPanel()
@@ -1586,6 +1587,7 @@ public static class DamageChartsMod
             _forecast.AnchorRect = _fcAnchorPlayer ? LocalPlayerHitboxRect() : null;
             _forecast.Render(null, null);
             if (_forecast.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left))) { _fcAnchorPlayer = _forecast.AnchorToPlayer; SaveConfig(); }
+            if (_forecast.TakeClick()) ToggleCombatStats();
         }
         catch (Exception ex) { ErrorLog.Once("panel", ex); }
     }
@@ -1644,10 +1646,11 @@ public static class DamageChartsMod
                 _fcAnchorPlayer = _forecast.AnchorToPlayer;   // a drag undocks it
                 SaveConfig();
             }
+            if (_forecast.TakeClick()) ToggleCombatStats();   // a left click anywhere on the panel (never a drag)
             // The forecast card: over the number, or over the chart's coming-enemy-turn column.
             if (!_forecast.IsDragging && (_forecast.IsHovered() || (MergedChart && _bars != null && _bars.GhostHovered())))
             {
-                if (_forecastLedger != null) _forecastLedger.Hint = _showBars && _barsCompact ? PanelHint : null;
+                if (_forecastLedger != null) _forecastLedger.Hint = PanelHint;
                 _forecastLedger?.Render(ledger, change, cs.RoundNumber, _fcPeople, RootMouse());
             }
             else _forecastLedger?.Hide();

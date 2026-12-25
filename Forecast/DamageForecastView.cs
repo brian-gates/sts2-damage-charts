@@ -161,7 +161,7 @@ internal sealed class DamageForecastView
     }
 
     // A right-click released over the panel (combat_panel's in-game toggle); poll once a tick. Right-click because
-    // left-click on the chart opens combat stats and a left drag moves the panel.
+    // a left click anywhere on the panel opens combat stats and a left drag moves it.
     private bool _rightLast;
     public bool TakeRightClick(bool rightDown)
     {
@@ -179,6 +179,10 @@ internal sealed class DamageForecastView
         return clicked;
     }
 
+    // A left click (press and release without a drag) on the panel: the caller toggles combat stats.
+    private bool _clicked;
+    public bool TakeClick() { var c = _clicked; _clicked = false; return c; }
+
     public bool UpdateMouse(bool leftDown)
     {
         if (!IsValid()) return false;
@@ -187,12 +191,14 @@ internal sealed class DamageForecastView
         {
             Vector2 global = _container.GetViewport().GetMousePosition();   // viewport coords, like _posFrac * _vp
             Vector2 local = _container.GetLocalMousePosition();
-            bool overPanel = _mount.Visible && local.X >= 0 && local.X <= _w && local.Y >= 0 && local.Y <= _h;
+            bool overPanel = _mount.Visible && (Plan.Frame.W > 0f ? ForecastLayout.OpensStats(Plan, local.X, local.Y)
+                : local.X >= 0 && local.X <= _w && local.Y >= 0 && local.Y <= _h);
 
             if (leftDown && !_leftLast)
             {
                 Vector2 at = _container.Position;   // where the panel is drawn, so the grab point stays put
-                _drag.Press(global.X, global.Y, overPanel, overGrip: false, at.X, at.Y, _w, _h, 1f);
+                // Past PanelDrag's threshold (scaled with the panel) it's a move; released before that, a click.
+                _drag.Press(global.X, global.Y, overPanel, overGrip: false, at.X, at.Y, _w, _h, 1f, Plan.Scale);
             }
             else if (leftDown && _drag.IsActive)
             {
@@ -208,7 +214,11 @@ internal sealed class DamageForecastView
             }
             else if (!leftDown && _leftLast)
             {
-                if (_drag.Release(global.X, global.Y) == PanelRelease.Moved) { savedNow = true; AnchorToPlayer = false; }
+                switch (_drag.Release(global.X, global.Y))
+                {
+                    case PanelRelease.Moved: savedNow = true; AnchorToPlayer = false; break;
+                    case PanelRelease.Click: _clicked = true; break;   // never after a drag
+                }
             }
             _leftLast = leftDown;
         }

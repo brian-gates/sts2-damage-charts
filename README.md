@@ -14,8 +14,10 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
 - **Damage Out | In / Round**: a small always-on chart beside the forecast, in the same panel: damage dealt (up)
   vs taken (down, striped) for the most recent rounds that fit, ending with the coming enemy turn as a dashed bar
   at the same scale (its round number in gold). One small early round doesn't fill the chart: each side spans at
-  least a tenth of your max HP. Right-click the panel to switch to the forecast alone (`combat_panel`). Hover a player's bar for that round's breakdown, the dashed bar for
-  the forecast's breakdown; click it for combat stats. Players are drawn in the website's class
+  least a tenth of your max HP. Click anywhere on the panel (the number, the HP line, the bar or the chart) for combat
+  stats; drag it to move it (a press that travels a few px is a drag, never a click). Right-click the panel to switch
+  to the forecast alone (`combat_panel`). Hover a player's bar for that round's breakdown, the dashed bar for
+  the forecast's breakdown. Players are drawn in the website's class
   colours (Ironclad, Silent, Defect, Regent, Necrobinder; other characters keep the game's own colour), a second
   player of the same class in a shade of it. `show_bars: false` leaves the forecast alone in the panel, `forecast:
   false` the chart alone; `bars_style: "full"` swaps in the larger chart in its own panel.
@@ -185,8 +187,9 @@ After the first publish, subscribe in-client and verify the overlay loads in a r
 - `bars_style`: `"compact"` (default), the chart inside the in-combat panel beside the forecast, or `"full"` for the
   larger one in its own panel (dragged freely).
 - `combat_panel`: `"merged"` (default) shows the forecast and the compact chart in one panel; `"compact"` shows the
-  forecast alone: the number (a loss reads "−9 HP") and the HP bar in a small panel (hover it for what changed and any revive). Right-click the panel in combat to switch; the choice is saved. The forecast card's footer reminds
-  you.
+  forecast alone: the number (a loss reads "−9 HP") and the HP bar in a small panel (hover it for what changed and any revive). Right-click the panel in combat to switch; the choice is saved. In either mode a left click on the panel
+  opens combat stats (compact has no chart, so this is its way in). The forecast card's footer reminds you of both
+  ("Click: combat stats · Right-click: compact").
 - `bars_anchor`: no longer used. The compact chart is part of the in-combat panel, which goes where the forecast
   goes; the full chart is always placed freely. Old values are kept in the file and ignored.
 - `bars_scale`: a number (default `1.0`, range `0.75` to `2.5`) that sizes the full chart on top of `ui_scale`.

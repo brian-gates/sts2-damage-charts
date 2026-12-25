@@ -150,12 +150,7 @@ internal sealed class DamageChartView
             bool overGrip = overPanel && local.X >= _w - _gripSize && local.Y >= _h - _gripSize;
             if (Embedded)
             {
-                // The panel (DamageForecastView) moves; here only a click on the chart column counts.
-                var c = EmbedPlan.Chart;
-                bool overChart = _mount.Visible && local.X >= c.X && local.X <= c.Right && local.Y >= c.Y && local.Y <= c.Bottom;
-                if (leftDown && !_leftLast) _drag.Press(global.X, global.Y, overChart, false, 0f, 0f, _w, _h, 1f);
-                else if (leftDown && _drag.IsActive) _drag.Move(global.X, global.Y);
-                else if (!leftDown && _leftLast && _drag.Release(global.X, global.Y) == PanelRelease.Click) _clicked = true;
+                // The panel (DamageForecastView) owns clicks and drags on the whole frame, the chart included.
                 _leftLast = leftDown;
                 _grip.Visible = false;
                 return false;

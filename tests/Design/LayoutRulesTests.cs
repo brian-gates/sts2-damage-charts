@@ -653,6 +653,51 @@ public class LayoutRulesTests
         }
     }
 
+    // A left click anywhere on the in-combat panel opens combat stats, merged and compact; outside it doesn't.
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void AClickAnywhereOnThePanelOpensCombatStats(float vw, float vh, float ui)
+    {
+        foreach (int players in new[] { 1, 4 })
+            foreach (var (f, c) in new[] { (true, true), (true, false), (false, true) })
+            {
+                var p = ForecastLayout.Combat(vw, vh, ui, f, c, players);
+                string at = $"panel click {vw}x{vh} ui {ui} {players}p forecast {f} chart {c}";
+                var parts = new[] { ("number", p.Number), ("unit", p.Unit), ("HP line", p.Range), ("chip", p.Chip),
+                    ("bar", p.Bar), ("chart", p.Chart) };
+                foreach (var (name, b) in parts)
+                {
+                    if (b.W <= 0f || b.H <= 0f) continue;
+                    Assert.True(ForecastLayout.OpensStats(p, b.X + b.W * 0.5f, b.Y + b.H * 0.5f), $"{at}: a click on the {name} misses");
+                    Assert.True(ForecastLayout.OpensStats(p, b.X, b.Y) && ForecastLayout.OpensStats(p, b.Right, b.Bottom), $"{at}: the {name}'s corners miss");
+                }
+                if (f) Assert.True(p.Number.W > 0f && p.Bar.W > 0f, $"{at}: no number or bar to click");
+                Assert.True(ForecastLayout.OpensStats(p, p.Frame.X + 1f, p.Frame.Y + 1f), $"{at}: the padding misses");
+                Assert.False(ForecastLayout.OpensStats(p, p.Frame.Right + 2f, p.Frame.Y + 2f), $"{at}: right of the panel hits");
+                Assert.False(ForecastLayout.OpensStats(p, p.Frame.X + 2f, p.Frame.Bottom + 2f), $"{at}: below the panel hits");
+            }
+    }
+
+    // The card's footer says how to open combat stats (and toggle the chart), on one line at Small size.
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void TheForecastFooterHintFits(float vw, float vh, float ui)
+    {
+        var p = ForecastLayout.Hover(vw, vh, ui, 3, 2, changed: true);
+        foreach (var (chart, compact) in new[] { (true, false), (true, true), (false, false) })
+        {
+            string hint = ForecastLayout.PanelHint(chart, compact);
+            Assert.StartsWith(ForecastLayout.StatsHint, hint);
+            float need = hint.Length * ForecastLayout.Px(Design.Type.Small, p.Scale) * 0.6f;
+            Assert.True(p.Footer.W >= need - Eps, $"forecast hint {vw}x{vh} ui {ui} '{hint}': {need} in {p.Footer.W}");
+            Assert.True(p.Footer.H >= ForecastLayout.Line(Design.Type.Small, p.Scale) - Eps);
+            AllInside($"forecast hint {vw}x{vh} ui {ui}", p.Frame, ("footer", p.Footer));
+        }
+        Assert.Contains("Right-click: compact", ForecastLayout.PanelHint(true, false));
+        Assert.Contains("Right-click: round chart", ForecastLayout.PanelHint(true, true));
+        Assert.DoesNotContain("Right-click", ForecastLayout.PanelHint(false, false));
+    }
+
     [Theory]
     [MemberData(nameof(ForecastCases))]
     public void ForecastHoverIsOneLogRoundInsideTheWindow(float vw, float vh, float ui, int incoming, int prevented, bool coop)
