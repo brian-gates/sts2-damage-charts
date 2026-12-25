@@ -37,6 +37,7 @@
     <Compile Include="../Overlay/OverlayTransform.cs" Link="OverlayTransform.cs" />
     <Compile Include="../Overlay/PanelTop.cs" Link="PanelTop.cs" />
     <Compile Include="../Overlay/PanelDrag.cs" Link="PanelDrag.cs" />
+    <Compile Include="../Overlay/ClickGuard.cs" Link="ClickGuard.cs" />
     <Compile Include="../Charts/ChartScale.cs" Link="ChartScale.cs" />
     <Compile Include="../Charts/LogLayout.cs" Link="LogLayout.cs" />
     <Compile Include="../Charts/LogPalette.cs" Link="LogPalette.cs" />

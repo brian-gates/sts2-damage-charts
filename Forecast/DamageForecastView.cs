@@ -162,22 +162,27 @@ internal sealed class DamageForecastView
 
     // A right-click released over the panel (combat_panel's in-game toggle); poll once a tick. Right-click because
     // a left click anywhere on the panel opens combat stats and a left drag moves it.
-    private bool _rightLast;
+    // Press and release both on the panel with no game control over it (ClickGuard), so a right-click the game
+    // handled (a potion's popup over us) never toggles.
+    private readonly GuardedClick _right = new();
     public bool TakeRightClick(bool rightDown)
     {
-        bool clicked = false;
         try
         {
-            if (IsValid() && _mount.Visible && rightDown && !_rightLast && !_drag.IsActive)
+            bool over = false;
+            if (IsValid() && _mount.Visible && !_drag.IsActive)
             {
                 var m = _container.GetLocalMousePosition();
-                clicked = m.X >= 0 && m.X <= _w && m.Y >= 0 && m.Y <= _h;
+                over = m.X >= 0 && m.X <= _w && m.Y >= 0 && m.Y <= _h;
             }
+            return _right.Update(rightDown, over, over ? Hovered() : HoverOwner.None);
         }
-        catch { }
-        _rightLast = rightDown;
-        return clicked;
+        catch { return false; }
     }
+
+    // Our holders: this panel's, and the embedded chart's (drawn in the same frame).
+    public Control? ChartHolder;
+    private HoverOwner Hovered() => GuiOwner.Of(_container, _mount.Holder, ChartHolder);
 
     // A left click (press and release without a drag) on the panel: the caller toggles combat stats.
     private bool _clicked;
@@ -198,7 +203,9 @@ internal sealed class DamageForecastView
             {
                 Vector2 at = _container.Position;   // where the panel is drawn, so the grab point stays put
                 // Past PanelDrag's threshold (scaled with the panel) it's a move; released before that, a click.
-                _drag.Press(global.X, global.Y, overPanel, overGrip: false, at.X, at.Y, _w, _h, 1f, Plan.Scale);
+                // Only a press the game didn't take: no popup (Drink / Discard, card selection, the map...) over us.
+                bool ours = overPanel && ClickGuard.Owns(overPanel, Hovered());
+                _drag.Press(global.X, global.Y, ours, overGrip: false, at.X, at.Y, _w, _h, 1f, Plan.Scale);
             }
             else if (leftDown && _drag.IsActive)
             {
@@ -214,7 +221,7 @@ internal sealed class DamageForecastView
             }
             else if (!leftDown && _leftLast)
             {
-                switch (_drag.Release(global.X, global.Y))
+                switch (_drag.Release(global.X, global.Y, overPanel && ClickGuard.Owns(overPanel, Hovered())))
                 {
                     case PanelRelease.Moved: savedNow = true; AnchorToPlayer = false; break;
                     case PanelRelease.Click: _clicked = true; break;   // never after a drag

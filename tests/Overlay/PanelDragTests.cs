@@ -108,5 +108,77 @@ public class PanelDragTests
         d.Press(250f, 280f, true, false, 100f, 200f, 200f, 100f, 1f, 0.75f);
         Assert.Equal(PanelRelease.Click, d.Release(250f + PanelDrag.MoveThreshold - 0.5f, 280f));
     }
+
+    // ----- Only clicks the game didn't take (a potion's Drink / Discard popup over the panel, etc.) -----
+
+    [Fact]
+    public void APressWithAGameControlHoveredIsIgnored()
+    {
+        Assert.False(ClickGuard.Owns(true, HoverOwner.Game));
+        Assert.True(ClickGuard.Owns(true, HoverOwner.Ours));
+        Assert.True(ClickGuard.Owns(true, HoverOwner.None));
+        Assert.False(ClickGuard.Owns(false, HoverOwner.Ours));
+        Assert.False(ClickGuard.Owns(false, HoverOwner.None));
+    }
+
+    [Fact]
+    public void ADrinkClickOverThePanelNeitherClicksNorDrags()
+    {
+        var d = new PanelDrag();
+        bool ours = ClickGuard.Owns(true, HoverOwner.Game);   // the popup's button is under the cursor
+        d.Press(250f, 280f, ours, false, 100f, 200f, 200f, 100f, 1f);
+        d.Move(300f, 300f);
+        Assert.False(d.IsMoving);
+        Assert.Equal(PanelRelease.None, d.Release(250f, 280f, true));
+    }
+
+    [Fact]
+    public void APressElsewhereReleasedOnThePanelIsIgnored()
+    {
+        var d = new PanelDrag();
+        d.Press(10f, 10f, false, false, 100f, 200f, 200f, 100f, 1f);
+        Assert.Equal(PanelRelease.None, d.Release(250f, 280f, true));
+    }
+
+    [Fact]
+    public void APressOnThePanelReleasedOffItIsNotAClick()
+    {
+        var d = new PanelDrag();
+        d.Press(250f, 280f, true, false, 100f, 200f, 200f, 100f, 1f);
+        Assert.Equal(PanelRelease.None, d.Release(251f, 280f, false));   // a popup opened under the release
+        d.Press(250f, 280f, true, false, 100f, 200f, 200f, 100f, 1f);
+        Assert.Equal(PanelRelease.Click, d.Release(251f, 280f, true));
+    }
+
+    [Fact]
+    public void ADrinkClickNeverResizes()
+    {
+        var d = new PanelDrag();
+        d.Press(295f, 295f, ClickGuard.Owns(true, HoverOwner.Game), true, 100f, 200f, 200f, 100f, 1f);
+        Assert.False(d.IsResizing);
+    }
+
+    [Fact]
+    public void TheRightClickToggleNeedsAnOwnedPressAndRelease()
+    {
+        var r = new GuardedClick();
+        // Ours, press and release on the panel: fires once, on the release.
+        Assert.False(r.Update(true, true, HoverOwner.Ours));
+        Assert.True(r.Update(false, true, HoverOwner.Ours));
+        // The game's popup under the press: never fires, even if the release is ours.
+        Assert.False(r.Update(true, true, HoverOwner.Game));
+        Assert.False(r.Update(false, true, HoverOwner.Ours));
+        // Pressed elsewhere, released on the panel.
+        Assert.False(r.Update(true, false, HoverOwner.None));
+        Assert.False(r.Update(false, true, HoverOwner.Ours));
+        // Pressed on the panel, a game control under the release.
+        Assert.False(r.Update(true, true, HoverOwner.Ours));
+        Assert.False(r.Update(false, true, HoverOwner.Game));
+        // Held: no repeat.
+        Assert.False(r.Update(true, true, HoverOwner.Ours));
+        Assert.False(r.Update(true, true, HoverOwner.Ours));
+        Assert.True(r.Update(false, true, HoverOwner.Ours));
+    }
 }
+
 

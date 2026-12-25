@@ -2356,7 +2356,7 @@ public static class DamageChartsMod
             Vector2? fcPos = (_fcPosXFrac.HasValue && _fcPosYFrac.HasValue) ? new Vector2(_fcPosXFrac.Value, _fcPosYFrac.Value) : (Vector2?)null;
             if (_forecast != null && !_forecast.IsValid()) { _forecast.Dispose(); _forecast = null; }
             if (_forecast == null) _forecast = new DamageForecastView(root, fcPos);
-            if (_forecast != null) _forecast.UiScaleMul = _uiScale;
+            if (_forecast != null) { _forecast.UiScaleMul = _uiScale; _forecast.ChartHolder = _bars?.Holder; }
             if (_forecastLedger == null || !_forecastLedger.IsValid()) _forecastLedger = new ForecastLedgerView(root);
             // _detail may have been freed by the game (its content can be reparented under NGlobalUi).
             if (_detail != null && !_detail.IsValid()) { _detail.Dispose(); _detail = null; }

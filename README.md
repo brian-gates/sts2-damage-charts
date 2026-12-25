@@ -15,7 +15,8 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
   vs taken (down, striped) for the most recent rounds that fit, ending with the coming enemy turn as a dashed bar
   at the same scale (its round number in gold). One small early round doesn't fill the chart: each side spans at
   least a tenth of your max HP. Click anywhere on the panel (the number, the HP line, the bar or the chart) for combat
-  stats; drag it to move it (a press that travels a few px is a drag, never a click). Right-click the panel to switch
+  stats; drag it to move it (a press that travels a few px is a drag, never a click). Clicks the game handles, like a
+  potion's Drink button over the panel, are left to the game. Right-click the panel to switch
   to the forecast alone (`combat_panel`). Hover a player's bar for that round's breakdown, the dashed bar for
   the forecast's breakdown. Players are drawn in the website's class
   colours (Ironclad, Silent, Defect, Regent, Necrobinder; other characters keep the game's own colour), a second

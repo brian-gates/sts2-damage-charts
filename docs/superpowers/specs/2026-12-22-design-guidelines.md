@@ -120,7 +120,9 @@ There are five sizes at ui_scale 1, from `Design.Type`. There are no other font 
   (`ForecastLayout.Combat`, `RoundChart.BuildCombat`), sections removed. In co-op the forecast column is in the local
   player's row only, since the forecast is the local player's. A left click anywhere on the panel's frame toggles
   combat stats (`ForecastLayout.OpensStats`); a press that travels past `PanelDrag.MoveThreshold` (scaled with the
-  panel) is a drag and never a click. Two modes (config `combat_panel`, right-click on the
+  panel) is a drag and never a click. Only clicks the game didn't take count (`ClickGuard`): the press and the
+  release must both be on the panel with our control under the cursor (`GuiOwner`), so a potion's Drink / Discard,
+  card selection or any game popup over the panel never toggles, drags or resizes it. The same holds for right-click. Two modes (config `combat_panel`, right-click on the
   panel toggles and remembers it; the forecast card's footer says so): "merged" (default) and "compact", the forecast
   alone: the number with "safe" or "HP" on one line and the HP bar under it, sized to that content (its width set
   by the widest number, "−99–99"), no "HP X to Y" line and no change chip; the change and a revive are in the hover

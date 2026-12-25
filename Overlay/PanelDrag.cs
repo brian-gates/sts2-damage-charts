@@ -38,7 +38,9 @@ internal sealed class PanelDrag
         if (_mode == Mode.Pending && Travelled(x, y)) _mode = Mode.Moving;
     }
 
-    public PanelRelease Release(float x, float y)
+    // `overPanel`: the release is ours (on the panel, no game control over it). A click needs press and release
+    // both on the panel; released elsewhere before moving, nothing happens.
+    public PanelRelease Release(float x, float y, bool overPanel = true)
     {
         var mode = _mode;
         _mode = Mode.None;
@@ -46,7 +48,7 @@ internal sealed class PanelDrag
         {
             Mode.Resizing => PanelRelease.Resized,
             Mode.Moving => PanelRelease.Moved,
-            Mode.Pending => Travelled(x, y) ? PanelRelease.Moved : PanelRelease.Click,
+            Mode.Pending => Travelled(x, y) ? PanelRelease.Moved : overPanel ? PanelRelease.Click : PanelRelease.None,
             _ => PanelRelease.None,
         };
     }
