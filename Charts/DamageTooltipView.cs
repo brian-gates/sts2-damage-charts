@@ -32,9 +32,6 @@ internal sealed class DamageTooltipView
     public float UiScaleMul = 1f;   // config ui_scale, like the other views
     private readonly Control _container;
     private readonly Panel _bg;
-    private readonly Panel _frameShadow;
-    private readonly Panel _frame;
-    private bool _frameStyled;
     private readonly List<Label> _labels = new();
     private readonly List<TextureRect> _icons = new();
 
@@ -53,14 +50,10 @@ internal sealed class DamageTooltipView
         _container = new Control { Name = "Tooltip", MouseFilter = Control.MouseFilterEnum.Ignore };
         _layer.AddChild(_container);
 
-        _bg = UiTheme.MakePanel(0.95f, 1f);
+        _bg = PanelFrame.Make();   // the shared flat frame (P1), like the panel it belongs to
+        _bg.MouseFilter = Control.MouseFilterEnum.Ignore;
         _bg.SetPosition(Vector2.Zero);
         _container.AddChild(_bg);
-
-        _frameShadow = NativeLook.MakeFramePanel();
-        _container.AddChild(_frameShadow);
-        _frame = NativeLook.MakeFramePanel();
-        _container.AddChild(_frame);
     }
 
     public bool IsValid() => GodotObject.IsInstanceValid(_layer);
@@ -76,7 +69,7 @@ internal sealed class DamageTooltipView
             Vector2 vp;
             try { vp = _container.GetViewportRect().Size; } catch { vp = new Vector2(1920, 1080); }
             float sc = UiTheme.Scale(vp) * Math.Clamp(UiScaleMul, 0.5f, 4f);
-            bool native = NativeLook.EnsureFrame(_frame, _frameShadow, ref _frameStyled);
+            const bool native = false;   // flat frame and type throughout (P1); no hover-tip bevel
 
             if (!ReferenceEquals(detail, _shown) || sc != _shownSc || native != _shownNative || vp != _shownVp)
             {
@@ -179,19 +172,10 @@ internal sealed class DamageTooltipView
         }
 
         float height = y + (native ? NativeLook.InsetB : FlatPad) * u;
-        if (native)
-        {
-            _bg.Visible = false;
-            NativeLook.LayoutFrame(_frame, _frameShadow, W, height, sc, 1f);
-        }
-        else
-        {
-            NativeLook.HideFrame(_frame, _frameShadow);
-            _bg.Visible = true;
-            UiTheme.RestylePanel(_bg, 0.95f, sc);
-            _bg.SetPosition(Vector2.Zero);
-            _bg.SetSize(new Vector2(W, height));
-        }
+        _bg.Visible = true;
+        PanelFrame.Apply(_bg, sc);
+        _bg.SetPosition(Vector2.Zero);
+        _bg.SetSize(new Vector2(W, height));
         return new Vector2(W, height);
     }
 

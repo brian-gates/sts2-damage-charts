@@ -23,16 +23,11 @@ internal sealed class DamageChartView
     // enough to hold one (solo fights; co-op cells are too narrow). Hover still breaks it down.
     private const float CompactWidth = 216f;
     private const float CompactHeight = 92f;
-    private const float ChartFrameAlpha = 0.92f; // always-on: let a sliver of the fight show through
 
     private readonly OverlayMount _mount;
     private readonly Control _container;
-    private readonly Panel _bg;
-    private readonly Panel _frameShadow;  // native_visuals: the game's hover-tip frame + its drop shadow
-    private readonly Panel _frame;
-    private bool _frameStyled;
-    private readonly StyleBoxEmpty _emptyBox = new();
-    private bool _native;                 // this render uses the game's look (frame loaded, native_visuals on)
+    private readonly Panel _bg;           // the shared flat frame (PanelFrame), standalone only
+    private readonly bool _native = false; // the game's fonts on chart text: off, the flat look throughout (P1)
     private readonly Control _gridLayer;
     private readonly Control _barLayer;
     private readonly Control _iconLayer;
@@ -60,6 +55,17 @@ internal sealed class DamageChartView
     public bool Docked { get; set; }
     public Rect2? DockRect { get; set; }
 
+    // Embedded (the compact style, option B): no frame or title of its own; drawn into the in-combat panel's chart
+    // column (DamageForecastView frames it) at EmbedOrigin (the panel's top-left, viewport), per EmbedPlan, ending
+    // with the coming enemy turn (Ghost: its round, the forecast loss and the local player's slot; null when the
+    // forecast is off). The panel moves it; a click on it still toggles the detail view.
+    public bool Embedded { get; set; }
+    public Vector2 EmbedOrigin { get; set; }
+    public CombatPanelPlan EmbedPlan { get; set; }
+    public (int Round, long Loss, int Slot)? Ghost { get; set; }
+    private ChartBox? _ghostCell;
+    private readonly List<ColorRect> _ghostRects = new();
+
     private Vector2 _posFrac;     // top-left as fraction of viewport
     private bool _posFracInit;
     private readonly PanelDrag _drag = new();   // press anywhere moves (past 5 px) or clicks; the grip resizes
@@ -77,7 +83,8 @@ internal sealed class DamageChartView
 
     public DamageChartView(Node root, Vector2? savedPosFrac)
     {
-        var layer = new CanvasLayer { Layer = 128, Name = "Sts2DamageChartsBars" };
+        // Over the forecast panel (129): embedded, the chart draws on that panel's surface.
+        var layer = new CanvasLayer { Layer = 130, Name = "Sts2DamageChartsBars" };
         root.AddChild(layer);
         // Content mounts beneath the game's hover tips so potion/relic/power tips draw over the chart.
         _mount = new OverlayMount(root, layer, "Sts2DamageChartsBarsMount", belowGameUi: true);
@@ -85,16 +92,9 @@ internal sealed class DamageChartView
         _container = new Control { Name = "Bars", MouseFilter = Control.MouseFilterEnum.Ignore };
         _mount.Holder.AddChild(_container);
 
-        _bg = UiTheme.MakePanel(0.5f, 1f);
-        _bg.MouseFilter = Control.MouseFilterEnum.Stop; // block click-through over the panel
+        _bg = PanelFrame.Make();   // blocks click-through over the panel
         _bg.SetPosition(Vector2.Zero);
         _container.AddChild(_bg);
-
-        // Native frame sits where _bg does (only one of the two is visible), styled once its art loads.
-        _frameShadow = NativeLook.MakeFramePanel();
-        _container.AddChild(_frameShadow);
-        _frame = NativeLook.MakeFramePanel();
-        _container.AddChild(_frame);
 
         // Gridlines sit just above the bg and below the bars.
         _gridLayer = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -144,6 +144,18 @@ internal sealed class DamageChartView
             Vector2 global = _container.GetViewport().GetMousePosition();   // viewport coords, like _posFrac * _vp
             bool overPanel = _mount.Visible && local.X >= 0 && local.X <= _w && local.Y >= 0 && local.Y <= _h;
             bool overGrip = overPanel && local.X >= _w - _gripSize && local.Y >= _h - _gripSize;
+            if (Embedded)
+            {
+                // The panel (DamageForecastView) moves; here only a click on the chart column counts.
+                var c = EmbedPlan.Chart;
+                bool overChart = _mount.Visible && local.X >= c.X && local.X <= c.Right && local.Y >= c.Y && local.Y <= c.Bottom;
+                if (leftDown && !_leftLast) _drag.Press(global.X, global.Y, overChart, false, 0f, 0f, _w, _h, 1f);
+                else if (leftDown && _drag.IsActive) _drag.Move(global.X, global.Y);
+                else if (!leftDown && _leftLast && _drag.Release(global.X, global.Y) == PanelRelease.Click) _clicked = true;
+                _leftLast = leftDown;
+                _grip.Visible = false;
+                return false;
+            }
 
             if (leftDown && !_leftLast) // press
             {
@@ -197,6 +209,14 @@ internal sealed class DamageChartView
 
     private const float DockGap = 6f;   // between a docked chart and the forecast, at scale 1
 
+    // Over the coming enemy turn's column (embedded): the panel shows the forecast card there.
+    public bool GhostHovered()
+    {
+        if (!IsValid() || !Embedded || _ghostCell is not { } g || !_mount.Visible) return false;
+        try { var m = _container.GetLocalMousePosition(); return g.Contains(m.X, m.Y); }
+        catch { return false; }
+    }
+
     public bool TryGetHover(out GroupDetail info)
     {
         info = null!;
@@ -204,6 +224,7 @@ internal sealed class DamageChartView
         try
         {
             Vector2 local = _container.GetLocalMousePosition();
+            if (_ghostCell is { } gc && gc.Contains(local.X, local.Y)) return false;   // the forecast card instead
             foreach (var c in _cellRects)
             {
                 if (!c.Rect.HasPoint(local)) continue;
@@ -247,6 +268,9 @@ internal sealed class DamageChartView
             _mount.Visible = true;
             _lastSnap = snap;
             _cellRects.Clear();
+            _ghostCell = null;
+            if (Embedded) { RenderEmbedded(snap, palette); return; }
+            HideRest(_ghostRects, 0);
 
             _vp = _container.GetViewportRect().Size;
             // Below the top bar and relic row (PanelTop), measured each frame so it follows a wrapped row.
@@ -265,22 +289,9 @@ internal sealed class DamageChartView
             _gridLayer.SetSize(new Vector2(_w, _h));
             _barLayer.SetSize(new Vector2(_w, _h));
             _iconLayer.SetSize(new Vector2(_w, _h));
-            _native = NativeLook.EnsureFrame(_frame, _frameShadow, ref _frameStyled);
-            if (_native)
-            {
-                // _bg stays (it blocks click-through to the game) but draws nothing; the frame is the visual.
-                _bg.Visible = true;
-                Th.Stylebox(_bg, "panel", _emptyBox);
-                NativeLook.LayoutFrame(_frame, _frameShadow, _w, _h, sc, ChartFrameAlpha);
-            }
-            else
-            {
-                _bg.Visible = true;
-                NativeLook.HideFrame(_frame, _frameShadow);
-                UiTheme.RestylePanel(_bg, 0.5f, sc);
-            }
-            // Native: keep content clear of the frame's bevelled border (the flat look needs no inset).
-            float ix = _native ? 6f * sc : 0f, iy = _native ? 5f * sc : 0f;
+            _bg.Visible = true;
+            PanelFrame.Apply(_bg, sc);
+            float ix = 0f, iy = 0f;
 
             if (!_posFracInit)
             {
@@ -342,7 +353,86 @@ internal sealed class DamageChartView
         }
     }
 
-    // Three short diagonal strokes tucked into the bottom-right corner (inside the native frame's bevel).
+    // The embedded chart (option B): the most recent rounds that fit the panel's chart column, then the coming enemy
+    // turn (RoundChart.BuildCombat), on the panel's surface; no frame, title or grip.
+    private void RenderEmbedded(ChartSnapshot snap, Color[] palette)
+    {
+        var plan = EmbedPlan;
+        float sc = plan.Scale;
+        _vp = _container.GetViewportRect().Size;
+        _w = plan.Chart.Right; _h = plan.Chart.Bottom;
+        _container.SetPosition(EmbedOrigin);
+        _container.SetSize(new Vector2(_w, _h));
+        foreach (var l in new Control[] { _gridLayer, _barLayer, _iconLayer }) l.SetSize(new Vector2(_w, _h));
+        _bg.Visible = false;   // the forecast panel's frame is under it
+        _title.Visible = false;
+        _grip.Visible = false;
+
+        var plot = new ChartBox(plan.Plot.X, plan.Plot.Y, plan.Plot.W, plan.Plot.H);
+        var g = Ghost;
+        var cc = RoundChart.BuildCombat(snap.Rows, snap.PlayerCount, plot, plan.LabelsY, sc, plan.Capacity,
+            g?.Round, g?.Loss ?? 0, g?.Slot ?? 0);
+        foreach (var c in cc.Bars.Cells) _cellRects.Add((new Rect2(c.Box.X, c.Box.Y, c.Box.W, c.Box.H), c.Round, c.Slot));
+        _ghostCell = g != null ? cc.GhostCell : null;
+        ChartCell? hover = null;
+        try { var m = _container.GetLocalMousePosition(); hover = cc.Bars.CellAt(m.X, m.Y); } catch { }
+        if (hover is { } hv && _ghostCell is { } gcell && gcell.Contains(hv.Box.X + 1f, hv.Box.Y + 1f)) hover = null;
+        var cv = new Canvas(this, sc);
+        RoundChartPainter.Paint(cv, cc.Bars, palette, sc, hover);
+        int labelCur = cv.LabelCur;
+
+        // The coming enemy turn: a lightly hatched taken bar with a dashed outline, its round number in gold.
+        int gr = 0;
+        if (cc.Ghost is { } bar)
+        {
+            var fill = NextGhost(ref gr);
+            fill.Color = TakenFill.Paint(fill, Design.Taken, bar.W, bar.H, sc);
+            fill.Modulate = Design.Alpha(Colors.White, 0.4f);   // lightly hatched: the stripe shader at 40%
+            fill.SetPosition(new Vector2(bar.X, bar.Y)); fill.SetSize(new Vector2(bar.W, bar.H));
+            float dash = Design.Dashes.Dash * sc, gap = Design.Dashes.Gap * sc, t = Math.Max(1f, Design.Dashes.Width * sc);
+            void D(float x, float y, float w, float h)
+            {
+                var d = NextGhost(ref gr);
+                d.Color = Design.TakenText;
+                d.SetPosition(new Vector2(x, y)); d.SetSize(new Vector2(w, h));
+            }
+            for (float x = bar.X; x < bar.X + bar.W; x += dash + gap)
+            {
+                float w = Math.Min(dash, bar.X + bar.W - x);
+                D(x, bar.Y, w, t); D(x, bar.Y + bar.H - t, w, t);
+            }
+            for (float y = bar.Y; y < bar.Y + bar.H; y += dash + gap)
+            {
+                float h = Math.Min(dash, bar.Y + bar.H - y);
+                D(bar.X, y, t, h); D(bar.X + bar.W - t, y, t, h);
+            }
+        }
+        if (cc.GhostLabel is { } gl)
+        {
+            cv.LabelCur = labelCur;
+            cv.Text(gl.Round.ToString(), gl.X, gl.Y, Design.Type.Small, Design.Gold, ChartText.Value, gl.W, center: true);
+            labelCur = cv.LabelCur;
+        }
+        HideRest(_ghostRects, gr);
+        HideRest(_labels, labelCur);
+        HideRest(_bars, cv.BarCur);
+        HideRest(_icons, cv.IconCur);
+        HideRest(_grid, cv.GridCur);
+    }
+
+    private ColorRect NextGhost(ref int cursor)
+    {
+        ColorRect r;
+        if (cursor < _ghostRects.Count) r = _ghostRects[cursor];
+        else { r = new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore }; _barLayer.AddChild(r); _ghostRects.Add(r); }
+        r.Visible = true;
+        if (r.Material != null) r.Material = null;
+        r.Modulate = Colors.White;
+        cursor++;
+        return r;
+    }
+
+    // Three short diagonal strokes tucked into the bottom-right corner.
     // The grab area (_gripSize) is a little larger than the strokes so it's easy to hit.
     private void LayoutGrip(float sc, float ix, float iy)
     {
@@ -478,8 +568,8 @@ internal sealed class DamageChartView
     }
 }
 
-// The game's hover-tip look (scenes/ui/hover_tip.tscn), shared by the chart and its hover popup. Used only
-// while GameAssets.Enabled and the frame art loads; otherwise both views keep their original flat look.
+// The game's hover-tip text look (scenes/ui/hover_tip.tscn): its fonts, insets and source icons. Panels no longer
+// draw its 9-slice bevel; every frame is the flat PanelFrame (P1).
 //
 // Why reproduce instead of instantiating hover_tip.tscn: its labels are the game's MegaLabel /
 // MegaRichTextLabel scripts, whose _Ready asserts theme overrides, applies the locale font substitution
@@ -497,50 +587,6 @@ internal static class NativeLook
     // hover_tip.tscn Title/Description: font_shadow_color (0,0,0,0.25098), shadow offset (3,2) at size 22.
     private static Color ShadowColor => Design.Shadow;
     private const string MetaKey = "sts2dc_native";
-
-    public static Panel MakeFramePanel() => new() { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
-
-    // Styles frame + shadow once their art loads. False => caller keeps its fallback look this frame.
-    public static bool EnsureFrame(Panel frame, Panel shadow, ref bool styled)
-    {
-        if (!GameAssets.Enabled) return false;
-        if (styled) return true;
-        try
-        {
-            var bg = GameAssets.NativePanel();
-            var sh = GameAssets.NativePanelShadow();
-            if (bg == null || sh == null) return false;
-            Th.Stylebox(frame, "panel", bg);
-            Th.Stylebox(shadow, "panel", sh);
-            styled = true;
-        }
-        catch { }
-        return styled;
-    }
-
-    // The 9-slice margins are in texture pixels, so draw the frame at 1080p size and scale the node instead,
-    // keeping the bevel proportional at any resolution.
-    public static void LayoutFrame(Panel frame, Panel shadow, float w, float h, float sc, float alpha)
-    {
-        var size = new Vector2(w / sc + OverhangX, h / sc + OverhangY);
-        Fit(shadow, size, sc, alpha);
-        Fit(frame, size, sc, alpha);
-    }
-
-    private static void Fit(Panel p, Vector2 size, float sc, float alpha)
-    {
-        p.Scale = new Vector2(sc, sc);
-        p.SetPosition(Vector2.Zero);
-        p.SetSize(size);
-        p.SelfModulate = Design.Alpha(Colors.White, alpha);
-        p.Visible = true;
-    }
-
-    public static void HideFrame(Panel frame, Panel shadow)
-    {
-        frame.Visible = false;
-        shadow.Visible = false;
-    }
 
     // UiTheme.Apply plus the hover-tip treatment: the game font for this role, a soft drop shadow, and an
     // outline only where asked (text over bars).

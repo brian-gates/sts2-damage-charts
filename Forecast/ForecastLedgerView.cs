@@ -31,7 +31,6 @@ internal sealed class ForecastLedgerView
     public float UiScaleMul = 1f;   // config ui_scale, like the other views
     private readonly Control _container;
     private readonly Panel _bg;
-    private readonly StyleBoxFlat _bgStyle = new();
     private readonly Control _boxLayer, _iconLayer, _textLayer;
     private readonly List<Panel> _boxes = new();
     private readonly List<TextureRect> _icons = new();
@@ -45,8 +44,8 @@ internal sealed class ForecastLedgerView
         root.AddChild(_layer);
         _container = new Control { Name = "ForecastLedger", MouseFilter = Control.MouseFilterEnum.Ignore };
         _layer.AddChild(_container);
-        _bg = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore };
-        Th.Stylebox(_bg, "panel", _bgStyle);
+        _bg = PanelFrame.Make();   // the shared flat frame (P1)
+        _bg.MouseFilter = Control.MouseFilterEnum.Ignore;
         _container.AddChild(_bg);
         _boxLayer = Layer("Boxes"); _iconLayer = Layer("Icons"); _textLayer = Layer("Text");
     }
@@ -77,10 +76,7 @@ internal sealed class ForecastLedgerView
             _container.SetSize(new Vector2(at.W, at.H));
             _bg.SetPosition(Vector2.Zero);
             _bg.SetSize(new Vector2(at.W, at.H));
-            _bgStyle.BgColor = Design.Button;
-            _bgStyle.BorderColor = ledger.Lethal ? Design.Taken : Design.Edge;
-            _bgStyle.SetBorderWidthAll(1);
-            _bgStyle.SetCornerRadiusAll((int)Math.Round(Design.Space.M * plan.Scale * 0.8f));
+            PanelFrame.Apply(_bg, plan.Scale, alert: ledger.Lethal);
 
             _boxCur = _iconCur = _labelCur = 0;
             Draw(plan, ledger, change, round, people);

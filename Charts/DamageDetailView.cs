@@ -40,11 +40,9 @@ internal sealed partial class DamageDetailView
     private readonly ColorRect _dim;      // full-screen dim backdrop (interactive mode only)
     private readonly Panel _bgShadow;     // native hover-tip drop shadow behind _bg (native summary only)
     private readonly Panel _bg;           // themed panel (summary mode)
-    private bool _nativePanel;            // _bg/_bgShadow restyled with the game's hover-tip art
     private readonly Control _frameLayer; // the game's panel frames (full view, native_visuals), beneath everything
     private readonly List<(Panel Shadow, Panel Frame)> _frames = new();
     private int _frameCur;
-    private StyleBoxTexture? _eFrameStyle, _eShadowStyle;
     private readonly Control _boxLayer;   // rounded panels (full view's sidebar, cards, pill bars), behind bars and text
     private readonly Control _barLayer;   // behind text
     private readonly List<PooledBox> _boxes = new();
@@ -170,7 +168,8 @@ internal sealed partial class DamageDetailView
         _bgShadow = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         _container.AddChild(_bgShadow);
 
-        _bg = UiTheme.MakePanel(0.86f, 1f);
+        _bg = PanelFrame.Make();   // the summary's frame: the shared flat frame (P1)
+        _bg.MouseFilter = Control.MouseFilterEnum.Ignore;
         _bg.SetPosition(Vector2.Zero);
         _bg.SetSize(new Vector2(_w, _h));
         _container.AddChild(_bg);
@@ -511,17 +510,8 @@ internal sealed partial class DamageDetailView
             _bg.Visible = !full;
             if (!full) { _bg.SetPosition(Vector2.Zero); _bg.SetSize(new Vector2(_w, _h)); }
             _bgShadow.Visible = false;
+            if (!full) PanelFrame.Apply(_bg, _fontScale);
             SummaryFrame = full ? new Rect2() : new Rect2(_container.Position, new Vector2(_w, _h));
-            if (!full && EnsureNativePanel())
-            {
-                // The hover-tip frame's art sits in its outer margins (content inset L22 T16 R45 B28), so
-                // grow the frame outward around the unchanged content layout instead of shifting the text.
-                var r = new Rect2(-SummaryLayout.FrameL, -SummaryLayout.FrameT, _w + SummaryLayout.FrameL + SummaryLayout.FrameR,
-                    _h + SummaryLayout.FrameT + SummaryLayout.FrameB);
-                _bg.SetPosition(r.Position); _bg.SetSize(r.Size);
-                _bgShadow.Visible = true; _bgShadow.SetPosition(r.Position); _bgShadow.SetSize(r.Size);
-                SummaryFrame = new Rect2(_container.Position + r.Position, r.Size);
-            }
             _barLayer.SetSize(new Vector2(_w, _h));
             _boxLayer.SetSize(new Vector2(_w, _h));
 
@@ -734,54 +724,34 @@ internal sealed partial class DamageDetailView
         _summaryLog = true;   // its regions take clicks and hover like the summary's
     }
 
-    // The hover-tip frame and shadow styles, made once (shared by every frame panel). False when native_visuals
-    // is off or the art is missing: panels then draw as plain rounded boxes.
+    // Whether native_visuals applies (the game's fonts, title shadows and tile icons); panels are flat either way (P1).
     private bool EnsureFrameStyles()
     {
-        if (!GameAssets.Enabled) return false;
-        try
-        {
-            _eFrameStyle ??= GameAssets.NativePanel();
-            _eShadowStyle ??= GameAssets.NativePanelShadow();
-        }
-        catch { }
-        return _eFrameStyle != null;
+        return GameAssets.Enabled;
     }
 
-    // A panel behind content: the game's hover-tip frame (with its shadow) sized so its VISIBLE box is the rect
-    // (NativeLook: 9-slice margins are texture px, so the node is drawn at 1080p size and scaled), else a plain
-    // rounded box in the mockup's colors.
+    // A panel of the takeover (recap cards, the act chart, the fight screen's boxes): the shared flat frame (P1), the
+    // same as the in-combat panel; no hover-tip bevel. `u` is kept for the callers' signature.
     private void PanelBg(ref int boxCur, float x, float y, float w, float h, float u)
     {
         if (w <= 0f || h <= 0f) return;
-        // The hover-tip 9-slice needs ~75 texture px of height (its top and bottom margins); a card sliver cut by the
-        // scroll edge would squish it, so short panels stay plain boxes.
-        if (!_eNative || h < 75f * _fontScale) { Box(ref boxCur, x, y, w, h, EPanel, EBorder, 1f, 6f * u); return; }
         (Panel Shadow, Panel Frame) f;
         if (_frameCur < _frames.Count) f = _frames[_frameCur];
         else
         {
-            f = (NativeLook.MakeFramePanel(), NativeLook.MakeFramePanel());
+            f = (new Panel { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false }, PanelFrame.Make());
+            f.Frame.MouseFilter = Control.MouseFilterEnum.Ignore;
             _frameLayer.AddChild(f.Shadow);
             _frameLayer.AddChild(f.Frame);
             _frames.Add(f);
         }
         _frameCur++;
-        float sc = Math.Max(0.1f, _fontScale);
-        var size = new Vector2(w / sc + NativeLook.OverhangX, h / sc + NativeLook.OverhangY);
-        Th.Stylebox(f.Frame, "panel", _eFrameStyle!);
-        if (_eShadowStyle != null) Th.Stylebox(f.Shadow, "panel", _eShadowStyle);
-        Place(f.Frame, x, y, size, sc);
-        Place(f.Shadow, x, y, size, sc);
-        f.Shadow.Visible = _eShadowStyle != null;
-
-        static void Place(Panel p, float x, float y, Vector2 size, float sc)
-        {
-            p.Scale = new Vector2(sc, sc);
-            p.SetPosition(new Vector2(x, y));
-            p.SetSize(size);
-            p.Visible = true;
-        }
+        PanelFrame.Apply(f.Frame, Math.Max(0.1f, _fontScale));
+        f.Frame.Scale = Vector2.One;
+        f.Frame.SetPosition(new Vector2(x, y));
+        f.Frame.SetSize(new Vector2(w, h));
+        f.Frame.Visible = true;
+        f.Shadow.Visible = false;
     }
 
     private void RenderSidebar(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, SourceSnapshot snap,
@@ -1127,24 +1097,6 @@ internal sealed partial class DamageDetailView
             if (_dim.Material != _blurMat) _dim.Material = _blurMat;
         }
         catch { try { _dim.Material = null; } catch { } }
-    }
-
-    // Summary frame: the game's hover-tip panel art (plus its drop shadow), applied once when available.
-    private bool EnsureNativePanel()
-    {
-        if (_nativePanel) return true;
-        try
-        {
-            var panel = GameAssets.NativePanel();
-            if (panel == null) return false;
-            var shadow = GameAssets.NativePanelShadow();
-            Th.Stylebox(_bg, "panel", panel);
-            if (shadow != null) Th.Stylebox(_bgShadow, "panel", shadow);
-            else Th.Stylebox(_bgShadow, "panel", new StyleBoxEmpty());
-            _nativePanel = true;
-        }
-        catch { }
-        return _nativePanel;
     }
 
     // native_visuals fallback for a source row with no stamped icon. Taken-side labels never carry an icon

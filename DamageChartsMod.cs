@@ -298,6 +298,7 @@ public static class DamageChartsMod
             if (root.TryGetProperty("enabled", out var en) && en.ValueKind == JsonValueKind.False) return false;
             if (root.TryGetProperty("show_bars", out var sb) && sb.ValueKind == JsonValueKind.False) _showBars = false;
             _barsCompact = !(root.TryGetProperty("bars_style", out var bst) && bst.ValueKind == JsonValueKind.String && bst.GetString() == "full");
+            // bars_anchor: kept in the file (round-tripped) but unused since the compact chart joined the in-combat panel.
             _barsDocked = !(root.TryGetProperty("bars_anchor", out var ban) && ban.ValueKind == JsonValueKind.String && ban.GetString() == "free");
             _barsScale = ChartScale.Read(root);
             if (root.TryGetProperty("forecast", out var fc) && fc.ValueKind == JsonValueKind.False) _showForecast = false;
@@ -1391,23 +1392,33 @@ public static class DamageChartsMod
                     else
                     {
                         _detail?.SetVisible(false);
-                        // Forecast first: the compact chart docks against the rect it just drew.
+                        // The in-combat panel first (option B): its frame holds the forecast and the compact chart's
+                        // column, so the embedded chart draws into the rect it just laid out.
                         if (_showForecast) UpdateForecast(cs);
+                        else if (MergedChart) UpdateChartOnlyPanel();
+                        else _forecast?.Hide();
                         if (_showBars && _bars != null)
                         {
                             _bars.UiScaleMul = _uiScale;
                             _bars.Compact = _barsCompact;
-                            _bars.Docked = _barsCompact && _barsDocked;
-                            _bars.DockRect = _showForecast ? _forecast?.PanelRect : null;
+                            _bars.Embedded = MergedChart && _forecast != null;
+                            if (_bars.Embedded)
+                            {
+                                _bars.EmbedOrigin = _forecast!.Origin;
+                                _bars.EmbedPlan = _forecast.Plan;
+                                // The coming enemy turn: the local player's forecast loss (the forecast is the local
+                                // player's, so co-op draws it in their row only).
+                                // While the enemy turn plays out its real bars arrive, so the forecast column goes.
+                                _bars.Ghost = _showForecast && _fcPlanningNow && _frozenForecast is { } fr
+                                    ? (cs.RoundNumber, (long)fr.MaxLoss, _localSlot) : null;
+                            }
+                            _bars.Docked = false;   // bars_anchor no longer applies: compact is part of the panel, full is free
+                            _bars.DockRect = null;
                             long pbar = Perf.Start();
                             _bars.Render(_tracker.Snapshot(), _playerColors);
                             Perf.Stop("bars", pbar);
                             // Poll-based drag + click + hover (no input overrides).
-                            if (_bars.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left)))
-                            {
-                                if (_barsCompact) _barsDocked = _bars.Docked;   // a drag undocks it
-                                SaveConfig();
-                            }
+                            if (_bars.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left))) SaveConfig();
                             if (_bars.TakeClick()) { _detailVisible = !_detailVisible; _detail?.SetVisible(_detailVisible); } // click chart → toggle details
                             if (_tooltip != null) _tooltip.UiScaleMul = _uiScale;
                             if (!_bars.IsDragging && _bars.TryGetHover(out var hv) && _tooltip != null)
@@ -1546,6 +1557,29 @@ public static class DamageChartsMod
         return GroupDetails.PlayerLabel(_fcLabels, slot);
     }
 
+    // The round chart is part of the in-combat panel (option B) in its compact style; "bars_style": "full" keeps the
+    // big standalone chart.
+    private static bool MergedChart => _showBars && _barsCompact;
+    private static bool _fcPlanningNow;   // the player side is acting (the forecast is live, not frozen)
+
+    // The forecast is off but the compact chart is on: the panel frames the chart alone, where the forecast would be.
+    private static void UpdateChartOnlyPanel()
+    {
+        try
+        {
+            if (_forecast == null) return;
+            _forecastLedger?.Hide();
+            _forecast.UiScaleMul = _uiScale;
+            _forecast.ShowChart = true;
+            _forecast.ChartPlayers = Math.Max(1, _players.Count);
+            _forecast.AnchorToPlayer = _fcAnchorPlayer;
+            _forecast.AnchorRect = _fcAnchorPlayer ? LocalPlayerHitboxRect() : null;
+            _forecast.Render(null, null);
+            if (_forecast.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left))) { _fcAnchorPlayer = _forecast.AnchorToPlayer; SaveConfig(); }
+        }
+        catch (Exception ex) { ErrorLog.Once("panel", ex); }
+    }
+
     private static void UpdateForecast(CombatState cs)
     {
         try
@@ -1561,12 +1595,15 @@ public static class DamageChartsMod
             // value instead of letting the shown loss climb as the animation resolves.
             bool planning = ForecastReader.IsPlanningPhase(cs, _players, _localSlot);
             if (planning || _frozenForecast == null) { _frozenForecast = r; _frozenInputs = inputs; }
+            _fcPlanningNow = planning;
             if (planning) _fcPlanningFrame = _frame;   // fresh for the forecast check's freeze (ObserveForecastCheck)
             r = _frozenForecast.Value;
             _forecast.UiScaleMul = _uiScale;
             if (_forecastLedger != null) _forecastLedger.UiScaleMul = _uiScale;
             _forecast.AnchorToPlayer = _fcAnchorPlayer;
             _forecast.AnchorRect = _fcAnchorPlayer ? LocalPlayerHitboxRect() : null;
+            _forecast.ShowChart = MergedChart;
+            _forecast.ChartPlayers = Math.Max(1, _players.Count);
             // The hover's model and what changed it (pure: ForecastLedger, ForecastChangeTracker).
             if (_frame % 120 == 0) _fcLabels = null;   // names: refetched every couple of seconds, not every tick
             _fcPeople.LocalSlot = _localSlot;
@@ -1590,7 +1627,8 @@ public static class DamageChartsMod
                 _fcAnchorPlayer = _forecast.AnchorToPlayer;   // a drag undocks it
                 SaveConfig();
             }
-            if (!_forecast.IsDragging && _forecast.IsHovered())
+            // The forecast card: over the number, or over the chart's coming-enemy-turn column.
+            if (!_forecast.IsDragging && (_forecast.IsHovered() || (MergedChart && _bars != null && _bars.GhostHovered())))
                 _forecastLedger?.Render(ledger, change, cs.RoundNumber, _fcPeople, RootMouse());
             else _forecastLedger?.Hide();
             Perf.Stop("fc.render", pr);

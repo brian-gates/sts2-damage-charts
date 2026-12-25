@@ -12,15 +12,18 @@ namespace STS2_DamageCharts.Forecast;
 // when uncertain, "+?" when an intent is hidden; "0 safe" in green). Under it the HP bar: what survives in green,
 // guaranteed loss in solid red, the uncertain tail in faint red. Under that a gold chip names what last moved the
 // number ("▼6" with the player's class ring and the card or power art), fading after a few seconds or at turn end.
-// A turn that could kill you gets a red border; a revive (Fairy, Lizard Tail) is named. Laid out by
-// ForecastLayout.Panel; hovering it opens ForecastLedgerView with the whole turn.
+// A turn that could kill you gets a red border; a revive (Fairy, Lizard Tail) is named.
+//
+// It is also the in-combat panel's frame (option B): with the round chart on, the panel widens and the chart
+// (DamageChartView in embedded mode, drawn over this frame) takes the right-hand column, ending with the coming enemy
+// turn; the HP bar runs under both. With the forecast off it frames the chart alone. Laid out by ForecastLayout.Combat;
+// hovering the forecast column (or the chart's forecast column) opens ForecastLedgerView with the whole turn.
 internal sealed class DamageForecastView
 {
     private readonly OverlayMount _mount;
     private readonly Control _container;
     private readonly Panel _bg;
-    private readonly StyleBoxFlat _bgStyle = new();
-    private readonly Label _number, _unit, _chipText, _revive;
+    private readonly Label _number, _unit, _range, _chipText, _revive;
     private readonly ColorRect _hpTrack, _hpLeft, _hpLoss, _hpLossRange;
     private readonly Control _chip;
     private readonly Panel _ring;
@@ -29,6 +32,12 @@ internal sealed class DamageForecastView
 
     public float UiScaleMul = 1f;
     public ForecastResult? LastResult { get; private set; }
+    // The round chart's column (config show_bars, compact style) and how many player rows it has.
+    public bool ShowChart { get; set; }
+    public int ChartPlayers { get; set; } = 1;
+    // The last plan drawn and where the panel is (viewport): the embedded chart draws into Plan.Chart from here.
+    public CombatPanelPlan Plan { get; private set; }
+    public Vector2 Origin => IsValid() ? _container.Position : Vector2.Zero;
 
     private Vector2 _posFrac;
     private bool _posFracInit;
@@ -49,11 +58,10 @@ internal sealed class DamageForecastView
         _container = new Control { Name = "Forecast", MouseFilter = Control.MouseFilterEnum.Ignore };
         _mount.Holder.AddChild(_container);
 
-        _bg = new Panel { MouseFilter = Control.MouseFilterEnum.Stop };
-        Th.Stylebox(_bg, "panel", _bgStyle);
+        _bg = PanelFrame.Make();
         _container.AddChild(_bg);
 
-        _number = NewLabel(); _unit = NewLabel(); _revive = NewLabel();
+        _number = NewLabel(); _unit = NewLabel(); _range = NewLabel(); _revive = NewLabel();
         _hpTrack = NewRect(); _hpLeft = NewRect(); _hpLoss = NewRect(); _hpLossRange = NewRect();   // filled by LayoutHpBar
 
         _chip = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -107,13 +115,17 @@ internal sealed class DamageForecastView
     public bool AnchorToPlayer { get; set; } = true;
     public Rect2? AnchorRect { get; set; }
 
+    // Over the forecast part of the panel (not the chart column, whose past rounds have their own cards).
     public bool IsHovered()
     {
-        if (!IsValid() || _drag.IsMoving) return false;
+        if (!IsValid() || _drag.IsMoving || !_mount.Visible || !Plan.HasForecast) return false;
         try
         {
             Vector2 local = _container.GetLocalMousePosition();
-            return local.X >= 0 && local.X <= _w && local.Y >= 0 && local.Y <= _h;
+            bool over = local.X >= 0 && local.X <= _w && local.Y >= 0 && local.Y <= _h;
+            var c = Plan.Chart;
+            bool overChart = Plan.HasChart && local.X >= c.X && local.X <= c.Right && local.Y >= c.Y && local.Y <= c.Bottom;
+            return over && !overChart;
         }
         catch { return false; }
     }
@@ -160,36 +172,44 @@ internal sealed class DamageForecastView
 
     public void Render(ForecastResult r) => Render(r, null);
 
-    public void Render(ForecastResult r, Chip? chip)
+    // r null: the forecast is off, so the panel frames the chart alone.
+    public void Render(ForecastResult? maybe, Chip? chip)
     {
+        bool has = maybe.HasValue;
+        var r = maybe.GetValueOrDefault();
         if (!IsValid()) return;
         try
         {
             _mount.Place();
             _mount.Visible = true;
-            LastResult = r;
+            LastResult = maybe;
             _vp = _container.GetViewportRect().Size;
 
-            bool showChip = chip is { Alpha: > 0.01f, Delta: not 0 };
-            bool revive = r.Revived && r.Revive != null;
-            var p = ForecastLayout.Panel(_vp.X, _vp.Y, Math.Clamp(UiScaleMul, 0.5f, 4f), showChip, revive);
+            bool showChip = has && chip is { Alpha: > 0.01f, Delta: not 0 };
+            bool revive = has && r.Revived && r.Revive != null;
+            var p = ForecastLayout.Combat(_vp.X, _vp.Y, Math.Clamp(UiScaleMul, 0.5f, 4f), has, ShowChart, ChartPlayers, showChip, revive);
+            Plan = p;
             float sc = p.Scale;
             _w = p.Frame.W; _h = p.Frame.H;
             _container.SetSize(new Vector2(_w, _h));
             _bg.SetPosition(Vector2.Zero);
             _bg.SetSize(new Vector2(_w, _h));
-            _bgStyle.BgColor = Design.Panel;
-            _bgStyle.BorderColor = r.IsLethal ? Design.Taken : Design.Edge;
-            _bgStyle.SetBorderWidthAll(r.IsLethal ? Math.Max(2, (int)Math.Round(2 * sc)) : 1);
-            _bgStyle.SetCornerRadiusAll((int)Math.Round(Design.Space.S * sc));
+            PanelFrame.Apply(_bg, sc, alert: has && r.IsLethal);
 
             Place(sc);
+            if (!has)
+            {
+                foreach (var item in new CanvasItem[] { _number, _unit, _range, _revive, _chip, _hpTrack, _hpLeft, _hpLoss, _hpLossRange }) item.Visible = false;
+                return;
+            }
 
             // The number: loss (range, "+?"), or "0" + "safe".
             string num = r.IsSafe ? "0" : (r.MinLoss == r.MaxLoss ? r.MinLoss.ToString() : $"{r.MinLoss}–{r.MaxLoss}") + (r.HasHidden ? " +?" : "");
             var numColor = r.IsSafe ? Design.Healed : Design.TakenText;
             SetLabel(_number, p.Number, num, Design.Type.Display, numColor, GameAssets.NumericFont ?? GameAssets.KreonBold, sc);
             SetLabel(_unit, p.Unit, r.IsSafe ? "safe" : "HP", Design.Type.Heading, r.IsSafe ? Design.Healed : Design.Muted, GameAssets.KreonBold, sc);
+            int now = Math.Max(0, r.HpBeforeLoss), after = Math.Max(0, now - Math.Max(0, r.MaxLoss));
+            SetLabel(_range, p.Range, after == now ? $"HP {now}" : $"HP {now} to {after}", Design.Type.Small, Design.Muted, null, sc);
 
             LayoutHpBar(r, p.Bar, sc);
 
@@ -266,6 +286,7 @@ internal sealed class DamageForecastView
     private void LayoutHpBar(ForecastResult r, Box bar, float sc)
     {
         Put(_hpTrack, bar);
+        _hpTrack.Visible = true;
         _hpTrack.Color = Design.HpTrack;
         float max = Math.Max(1, Math.Max(r.MaxHp, r.HpBeforeLoss));
         float Px(int hp) => bar.W * Math.Clamp(hp, 0, (int)max) / max;

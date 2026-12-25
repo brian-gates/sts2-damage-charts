@@ -141,6 +141,35 @@ public class DesignRulesTests
         Assert.Contains("ClassColor(palette, slot)", log);
     }
 
+    // P1: every panel (the in-combat panel and its two hover cards, the takeover's panels) gets its frame from the one
+    // shared helper, PanelFrame: no game StyleBox, no hover-tip bevel, no per-view border styling.
+    [Fact]
+    public void EveryPanelFrameComesFromPanelFrame()
+    {
+        var views = new[]
+        {
+            "Forecast/DamageForecastView.cs", "Forecast/ForecastLedgerView.cs", "Charts/DamageChartView.cs",
+            "Charts/DamageTooltipView.cs", "Charts/DamageDetailView.cs",
+        };
+        var bad = new List<string>();
+        foreach (var f in views)
+        {
+            string c = Code(f);
+            if (!c.Contains("PanelFrame.Make()") || !c.Contains("PanelFrame.Apply(")) bad.Add($"{f}: doesn't use PanelFrame");
+            foreach (var banned in new[] { "NativeLook.EnsureFrame", "NativeLook.LayoutFrame", "NativeLook.MakeFramePanel",
+                                           "GameAssets.NativePanel()", "UiTheme.MakePanel", "UiTheme.RestylePanel" })
+                if (c.Contains(banned)) bad.Add($"{f}: {banned}");
+        }
+        // The forecast and its hover no longer style their own frame.
+        foreach (var f in new[] { "Forecast/DamageForecastView.cs", "Forecast/ForecastLedgerView.cs" })
+            if (Regex.IsMatch(Code(f), @"_bgStyle\.")) bad.Add($"{f}: styles its own frame");
+        // The helper itself: the flat tokens.
+        string h = Code("Ui/PanelFrame.cs");
+        foreach (var t in new[] { "Design.Panel", "Design.Edge", "Design.Taken", "Design.Space.S" })
+            if (!h.Contains(t)) bad.Add($"PanelFrame: {t}");
+        Assert.True(bad.Count == 0, "P1: a panel frame not from PanelFrame\n" + string.Join("\n", bad));
+    }
+
     // R2: rows use game art, never letter badges. The painter's badges draw no text at all, and the act chart's floor
     // labels are numbers (no "B" / "E").
     [Fact]
