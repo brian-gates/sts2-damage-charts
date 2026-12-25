@@ -141,6 +141,25 @@ public class DesignRulesTests
         Assert.Contains("ClassColor(palette, slot)", log);
     }
 
+    // C1 on the recap card and the fight sidebar: the DEALT tile is the player's class colour (Design.TileOf over the
+    // palette entry); the other tiles keep their tokens (the 4K recap screenshot showed a fixed light-blue DEALT tile).
+    [Fact]
+    public void DealtTilesAreTheClassColour()
+    {
+        string screens = Code("Charts/DamageDetailView.Screens.cs"), view = Code("Charts/DamageDetailView.cs");
+        Assert.Contains("i == 0 ? Design.TileOf(dealer) : STiles[i].Bg", screens);
+        Assert.Contains("i == 0 ? dealer : STiles[i].Value", screens);
+        Assert.Contains("palette[Math.Clamp(slot, 0, palette.Length - 1)] : Design.Dealt", screens);
+        Assert.Contains("tile with { Bg = Design.TileOf(_sidebarDealer), Value = _sidebarDealer }", view);
+        Assert.Contains("_sidebarDealer = color;", view);
+        // Nothing else draws a tile straight from the fixed Dealt tokens.
+        foreach (var (f, src) in new[] { ("Screens", screens), ("view", view) })
+            foreach (Match m in Regex.Matches(src, @"Box\([^;]*(Design\.TileDealt|STiles\[0\]|ETiles\[0\])"))
+                Assert.Fail($"{f}: a tile drawn in the fixed dealt colour: {m.Value}");
+        Assert.Contains("(\"HEALED\", Design.TileHealed, Design.Healed)", screens);
+        Assert.Contains("(\"SAVED\", Design.TileSaved, Design.Saved)", screens);
+    }
+
     // P1: every panel (the in-combat panel and its two hover cards, the takeover's panels) gets its frame from the one
     // shared helper, PanelFrame: no game StyleBox, no hover-tip bevel, no per-view border styling.
     [Fact]

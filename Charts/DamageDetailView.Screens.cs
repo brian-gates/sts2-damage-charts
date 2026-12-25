@@ -59,7 +59,7 @@ internal sealed partial class DamageDetailView
     private static Color SRestBar => Design.Rest;
     private static readonly (string Label, Color Bg, Color Value)[] STiles =
     {
-        ("DEALT", Design.TileDealt, Design.Dealt),
+        ("DEALT", Design.TileDealt, Design.Dealt),   // drawn in the player's class colour (C1): see RenderPlayerCard
         ("TAKEN", Design.TileTaken, Design.TakenText),
         ("HEALED", Design.TileHealed, Design.Healed),
         ("SAVED", Design.TileSaved, Design.Saved),
@@ -653,12 +653,15 @@ internal sealed partial class DamageDetailView
         // Tiles: Dealt, Taken, Healed, Saved.
         float tg = 6f * k, tw = (iw - 3f * tg) / 4f, th = 46f * k;
         long[] vals = { ps.DealtTotal, ps.TakenTotal, ps.HealTotal, ps.BufferedTotal };
+        Color dealer = palette.Length > 0 ? palette[Math.Clamp(slot, 0, palette.Length - 1)] : Design.Dealt;
         for (int i = 0; i < 4; i++)
         {
             float tx = ix + i * (tw + tg);
-            Box(ref boxCur, tx, cy, tw, th, STiles[i].Bg, default, 0f, 8f * k);
+            // DEALT is the player's class colour (C1); the others keep their tokens.
+            Color bg = i == 0 ? Design.TileOf(dealer) : STiles[i].Bg, value = i == 0 ? dealer : STiles[i].Value;
+            Box(ref boxCur, tx, cy, tw, th, bg, default, 0f, 8f * k);
             Text(ref cur, STiles[i].Label, tx + 7f * k, cy + 5f * k, Design.Type.Small, SMuted, width: tw - 10f * k);
-            Text(ref cur, CountText(vals[i], 2), tx + 7f * k, cy + 18f * k, Design.Type.Title, STiles[i].Value, FontRole.Numeric, tw - 10f * k);
+            Text(ref cur, CountText(vals[i], 2), tx + 7f * k, cy + 18f * k, Design.Type.Title, value, FontRole.Numeric, tw - 10f * k);
         }
         cy += th + 8f * k;
         Text(ref cur, BlockText(ps.BlockTotal, ps.AbsorbedTotal), ix, cy, Design.Type.Small, SMuted, width: iw);

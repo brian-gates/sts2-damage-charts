@@ -33,6 +33,10 @@ internal static partial class Design
     // A token at another alpha (highlights, washes, dimmed rounds).
     public static Color Alpha(Color c, float a) => new(c.R, c.G, c.B, a);
 
+    // A stat tile's background for a colour (the DEALT tile in the dealer's class colour, C1): the panel washed
+    // toward it, as the fixed Tile* tokens are for their colours.
+    public static Color TileOf(Color c) => Panel.Lerp(new Color(c.R, c.G, c.B, 1f), 0.2f);
+
     // A player's colour (C1): the website class colour, else the game's name colour, else the seat colour.
     public static Color Class(string? characterId, Color? nameColor, int seat) =>
         ClassHex(characterId) is { } hex ? C(hex) : nameColor ?? Seats[((seat % Seats.Length) + Seats.Length) % Seats.Length];

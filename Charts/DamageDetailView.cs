@@ -581,6 +581,7 @@ internal sealed partial class DamageDetailView
                 RenderScreens(ref cur, ref barCur, ref iconCur, ref boxCur, snap, palette, top);
             else if (full)
             {
+                _sidebarDealer = color;
                 RenderFull(ref cur, ref barCur, ref iconCur, ref boxCur, snap, ps, palette, top, pad,
                     (recap ? "Run Recap" : "Combat Stats") + who);
             }
@@ -655,9 +656,10 @@ internal sealed partial class DamageDetailView
     private static Color ESavedBar => Design.Saved;
     private static Color EHealedBar => Design.Healed;
     private static Color ECream => Design.Ink;
+    private Color _sidebarDealer = Design.Dealt;   // the sidebar player's class colour, for its Dealt tile
     private static readonly (string Label, Color Bg, Color Caption, Color Value)[] ETiles =
     {
-        ("Dealt", Design.TileDealt, Design.Muted, Design.Dealt),
+        ("Dealt", Design.TileDealt, Design.Muted, Design.Dealt),   // drawn in the player's class colour (C1)
         ("Taken", Design.TileTaken, Design.Muted, Design.TakenText),
         ("Saved", Design.TileSaved, Design.Muted, Design.Saved),
         ("Healed", Design.TileHealed, Design.Muted, Design.Healed),
@@ -784,6 +786,7 @@ internal sealed partial class DamageDetailView
         {
             float tx = ix + (i % 2) * (tw + tg), ty = cy + (i / 2) * (th + tg);
             var tile = ETiles[i];
+            if (i == 0) tile = tile with { Bg = Design.TileOf(_sidebarDealer), Value = _sidebarDealer };   // C1
             Box(ref boxCur, tx, ty, tw, th, tile.Bg, default, 0f, 4f * u);
             // Native: the game's icon for the stat at the tile's left; caption and number centered beside it.
             float textX = tx, textW = tw;
