@@ -96,7 +96,7 @@ There are five sizes at ui_scale 1, from `Design.Type`. There are no other font 
 ## 5. Combat log
 
 - **L1.** S2, S3 and S4 use one log component: one chronology, each round a collapsible summary row, "Expand all" in the header, and the outcome line at the end. **static**: one log renderer is referenced. RoundCards is removed.
-- **L2.** Which rounds start open: S4 none; S2 the current round, following the bottom; S3 the last round.
+- **L2.** Which rounds start open: S3 and S4 none; S2 the current round, following the bottom.
 - **L3.** Only the log scrolls. Nothing else on any surface needs scrolling at 1280×720 or larger. **layout + audit**
 
 ## 6. Layout

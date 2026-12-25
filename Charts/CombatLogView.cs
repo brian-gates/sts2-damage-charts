@@ -11,7 +11,7 @@ namespace STS2_DamageCharts.Charts;
 // (S4): a chronology of collapsible rounds with "Expand all" in its header and the outcome line at the end. The model
 // is Tracking/FightLog.cs, the columns Charts/CombatLogLayout.cs (both pure and tested); every size here is a Design
 // token times k (the surface's scale) and every colour a Design colour. Which rounds start open (L2): the fight screen
-// none, the C view the current round (following the bottom), the summary the last round.
+// and the summary none, the C view the current round (following the bottom).
 internal enum LogMode { Stored, Live, Summary }
 
 internal sealed partial class DamageDetailView
@@ -57,7 +57,6 @@ internal sealed partial class DamageDetailView
             _fold.Clear();
             _logFirst = 0; _logFollow = mode != LogMode.Stored; _revealRound = -1;
             _foldKey = key;
-            if (mode == LogMode.Summary && fv.Rounds.Count > 0) _fold.Open(fv.Rounds[^1].Round);
         }
         _foldCount = hitCount;
         if (mode == LogMode.Live && fv.Rounds.Count > 0) _fold.Follow(fv.Rounds[^1].Round);

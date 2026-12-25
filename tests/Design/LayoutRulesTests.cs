@@ -109,7 +109,7 @@ public class LayoutRulesTests
         NoOverlaps(at, boxes);
         TextRoom(at, "title", p.Title, Design.Type.Title, s);
         TextRoom(at, "dealt heading", dealtHead, Design.Type.Heading, s);
-        // The log always has room for the last round's summary and three lines (L2: it opens on the last round).
+        // The log always has room for the last round's summary and three lines, so opening it needs no scrolling.
         Assert.True(p.Log.H >= SummaryLayout.LogMinH * s - Eps, $"{at}: the log is {p.Log.H} tall, under {SummaryLayout.LogMinH * s}");
         Assert.True(logHead.H >= Design.Icon.Large * s - Eps, $"{at}: the log header has no room for its button");
         LogHeaderFits(at, logHead.W, s);
