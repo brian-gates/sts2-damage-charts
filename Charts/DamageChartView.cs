@@ -183,7 +183,9 @@ internal sealed class DamageChartView
             }
             else if (!leftDown && _leftLast) // release
             {
-                switch (_drag.Release(global.X, global.Y, overPanel && ClickGuard.Owns(overPanel, GuiOwner.Of(_container, _mount.Holder))))
+                bool ownRelease = overPanel && ClickGuard.Owns(overPanel, GuiOwner.Of(_container, _mount.Holder));
+                if (overPanel && !ownRelease) GuiOwner.NoteRefused(_container);
+                switch (_drag.Release(global.X, global.Y, ownRelease))
                 {
                     case PanelRelease.Moved: savedNow = true; Docked = false; break;
                     case PanelRelease.Resized: savedNow = true; break;

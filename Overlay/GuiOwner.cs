@@ -20,7 +20,8 @@ internal static class GuiOwner
             foreach (var h in holders)
                 if (h != null && GodotObject.IsInstanceValid(h) && (hovered == h || h.IsAncestorOf(hovered))) return HoverOwner.Ours;
             if (ClickGuard.GameTakes(Chain(hovered))) return HoverOwner.Game;
-            ErrorLog.NoteOnce("click guard: game control over a panel takes no clicks, panel keeps them: " + Describe(hovered));
+            if (_passedThrough.Add(hovered.GetInstanceId()) && _passedThrough.Count <= 20)
+                ErrorLog.NoteOnce("click guard: game control over a panel takes no clicks, panel keeps them: " + Describe(hovered));
             return HoverOwner.None;
         }
         catch { return HoverOwner.None; }
@@ -32,7 +33,8 @@ internal static class GuiOwner
         try
         {
             var hovered = anchor.GetViewport()?.GuiGetHoveredControl();
-            if (hovered != null) ErrorLog.NoteOnce("click guard: press over a panel left to the game: " + Describe(hovered));
+            if (hovered != null && _refused.Add(hovered.GetInstanceId()) && _refused.Count <= 20)
+                ErrorLog.NoteOnce("click guard: press over a panel left to the game: " + Describe(hovered));
         }
         catch { }
     }
@@ -48,18 +50,32 @@ internal static class GuiOwner
             });
     }
 
+    // Logged once per control (by instance), at most 20 each, before any string is built.
+    private static readonly HashSet<ulong> _passedThrough = new(), _refused = new();
     private static readonly Dictionary<Type, bool> _clickable = new();
 
-    // A button, or one of the game's NClickableControl (by name, so no game type is bound at compile time).
+    // A control that acts on clicks: a button, one of the game's NClickableControl (by name, so no game type is
+    // bound at compile time), a game type with its own _GuiInput, or one with a gui_input handler connected
+    // (a dismiss backdrop, a map node...).
     private static bool IsClickable(Control c)
     {
         if (c is BaseButton) return true;
         var t = c.GetType();
-        if (_clickable.TryGetValue(t, out var v)) return v;
-        v = false;
-        for (var b = t; b != null && b != typeof(Control); b = b.BaseType)
-            if (b.Name == "NClickableControl") { v = true; break; }
-        return _clickable[t] = v;
+        if (!_clickable.TryGetValue(t, out var v))
+        {
+            v = false;
+            for (var b = t; b != null && b != typeof(Control); b = b.BaseType)
+                if (b.Name == "NClickableControl") { v = true; break; }
+            if (!v)
+            {
+                var m = t.GetMethod("_GuiInput", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
+                    | System.Reflection.BindingFlags.NonPublic, null, new[] { typeof(InputEvent) }, null);
+                v = m != null && m.DeclaringType != null && m.DeclaringType.Assembly != typeof(Control).Assembly;
+            }
+            _clickable[t] = v;
+        }
+        if (v) return true;
+        try { return c.GetSignalConnectionList(Control.SignalName.GuiInput).Count > 0; } catch { return false; }
     }
 
     private static string Describe(Control c)
@@ -67,6 +83,6 @@ internal static class GuiOwner
         var parts = new List<string>();
         for (Node? n = c; n is Control k && parts.Count < 6; n = k.GetParent())
             parts.Add($"{k.GetType().Name}'{k.Name}'({k.MouseFilter}{(IsClickable(k) ? ",clickable" : "")})");
-        return string.Join(" < ", parts) + $" rect={c.GetGlobalRect()}";
+        return string.Join(" < ", parts) + $" rect={c.GetGlobalRect()}";   // logged once per control, so rect may vary
     }
 }

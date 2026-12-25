@@ -165,6 +165,8 @@ internal sealed class DamageForecastView
     // Press and release both on the panel with no game control over it (ClickGuard), so a right-click the game
     // handled (a potion's popup over us) never toggles.
     private readonly GuardedClick _right = new();
+    private bool _rightLast;
+    private static bool _notedPressOff;
     public bool TakeRightClick(bool rightDown)
     {
         try
@@ -175,8 +177,11 @@ internal sealed class DamageForecastView
                 var m = _container.GetLocalMousePosition();
                 over = m.X >= 0 && m.X <= _w && m.Y >= 0 && m.Y <= _h;
             }
-            var owner = over ? Hovered() : HoverOwner.None;
-            if (over && owner == HoverOwner.Game && rightDown) GuiOwner.NoteRefused(_container);
+            // The owner matters only on a press or release edge: look it up then, not every tick.
+            bool edge = rightDown != _rightLast;
+            _rightLast = rightDown;
+            var owner = over && edge ? Hovered() : HoverOwner.None;
+            if (edge && over && owner == HoverOwner.Game && rightDown) GuiOwner.NoteRefused(_container);
             return _right.Update(rightDown, over, owner);
         }
         catch { return false; }
@@ -209,6 +214,11 @@ internal sealed class DamageForecastView
                 var owner = overPanel ? Hovered() : HoverOwner.None;
                 bool ours = ClickGuard.Owns(overPanel, owner);
                 if (overPanel) Common.ErrorLog.NoteOnce($"forecast panel: first press over it, owner {owner}");
+                else if (!_notedPressOff)
+                {
+                    _notedPressOff = true;   // once: the message varies with the cursor, so NoteOnce alone won't dedupe it
+                    Common.ErrorLog.NoteOnce($"forecast panel: first press off it, local {local}, panel {_w}x{_h}, scale {Plan.Scale}, viewport {_vp}");
+                }
                 if (overPanel && !ours) GuiOwner.NoteRefused(_container);
                 _drag.Press(global.X, global.Y, ours, overGrip: false, at.X, at.Y, _w, _h, 1f, Plan.Scale);
             }
@@ -226,7 +236,9 @@ internal sealed class DamageForecastView
             }
             else if (!leftDown && _leftLast)
             {
-                switch (_drag.Release(global.X, global.Y, overPanel && ClickGuard.Owns(overPanel, Hovered())))
+                bool ownRelease = overPanel && ClickGuard.Owns(overPanel, Hovered());
+                if (overPanel && !ownRelease) GuiOwner.NoteRefused(_container);
+                switch (_drag.Release(global.X, global.Y, ownRelease))
                 {
                     case PanelRelease.Moved: savedNow = true; AnchorToPlayer = false; break;
                     case PanelRelease.Click: _clicked = true; break;   // never after a drag
