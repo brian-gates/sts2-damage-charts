@@ -73,7 +73,7 @@ internal static class SummaryLayout
         var dealt = Column(pad, colW, s);
         var taken = Column(pad + colW + Design.Space.M, colW, s);
 
-        // Source rows: as many as leave the log its minimum (the last round's summary and three lines).
+        // Source rows: as many as leave the log its minimum (room to open the last round: its summary and three lines).
         float potH = potions ? Design.Space.S + RowH : 0f;
         float avail = H - pad - LogMinH - LogHeadH - Design.Space.M - potH - rowsTop;
         int cap = Math.Clamp((int)Math.Floor(avail / RowH), 1, MaxRows);

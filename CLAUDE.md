@@ -103,7 +103,7 @@ doesn't reliably reach controls on these layers.
   `SuppressPrefix` input hook, not engine GUI callbacks). The summary (S3) is laid out by `Charts/SummaryLayout.cs`
   (pure; it scales like the Share button and leaves room for Share fight below it): the Dealt and Taken columns as
   one-sided lists (bars from one x, the number left of the bar, names ellipsized with the full name in a hover card),
-  potions as icons, then the same combat log as the fight screen, opening on the last round. The classic layout's
+  potions as icons, then the same combat log as the fight screen, every round closed. The classic layout's
   log is that log too. The takeover draws the
   screens in `DamageDetailView.Screens.cs`, sized in mockup px (1440x810) times the viewport scale:
   - the **fight screen** (in combat, live on the last page; and a recap fight's click-through): sidebar split
