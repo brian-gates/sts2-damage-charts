@@ -463,7 +463,8 @@ public class LayoutRulesTests
         var frame = p.Frame;
         Assert.Equal((forecast, chart), (p.HasForecast, p.HasChart));
         var parts = new List<(string, Box)>();
-        if (forecast) parts.AddRange(new[] { ("number", p.Number), ("unit", p.Unit), ("range", p.Range), ("chip", p.Chip), ("bar", p.Bar) });
+        if (forecast) parts.AddRange(new[] { ("number", p.Number), ("unit", p.Unit), ("chip", p.Chip), ("bar", p.Bar) });
+        if (forecast && chart) parts.Add(("range", p.Range));
         if (chart) parts.Add(("chart", p.Chart));
         AllInside(at, frame, parts.ToArray());
         NoOverlaps(at, parts.ToArray());
@@ -472,7 +473,14 @@ public class LayoutRulesTests
         {
             AllInside(at, p.Chip, ("chip text", p.ChipText), ("ring", p.ChipRing), ("art", p.ChipArt));
             NoOverlaps(at, ("chip text", p.ChipText), ("ring", p.ChipRing), ("art", p.ChipArt));
-            Assert.Equal(p.Range, p.Revive);   // a revive replaces the HP line, it never adds a row
+            // A revive never adds a row: merged, it replaces the HP line; compact (no HP line), it takes the chip row.
+            if (chart) Assert.Equal(p.Range, p.Revive);
+            else
+            {
+                Assert.True(p.Range.IsEmpty, $"{at}: compact has no HP line");
+                AllInside(at, p.Chip, ("revive", p.Revive));
+                TextRoom(at, "revive", p.Revive, Design.Type.Small, p.Scale);
+            }
             TextRoom(at, "number", p.Number, Design.Type.Display, p.Scale);
             // The HP bar runs the panel's full inner width, under both sections.
             Assert.True(Math.Abs(p.Bar.W - (frame.W - 2f * Design.Space.PanelPad * p.Scale)) < Eps, $"{at}: the HP bar isn't full width");
@@ -523,7 +531,9 @@ public class LayoutRulesTests
                 string at = $"{vw}x{vh} ui {ui} forecast {f} chart {c} players {players}";
                 var p = ForecastLayout.Combat(vw, vh, ui, f, c, players);
                 Assert.Equal(p, ForecastLayout.Combat(vw, vh, ui, f, c, players));
-                if (f) Assert.True(p.Chip.H > 0f && p.Range.H > 0f, $"{at}: the chip row and the HP line are reserved");
+                if (f) Assert.True(p.Chip.H > 0f && p.Revive.H > 0f && (!c || p.Range.H > 0f), $"{at}: the chip row (and in merged the HP line) are reserved");
+                // Compact is exactly number, chip row, HP bar: nothing between them.
+                if (f && !c) Assert.True(p.Chip.Y - p.Number.Bottom <= Design.Space.XS * p.Scale + Eps, $"{at}: a row between the number and the chip");
                 if (!c) continue;
                 // The ghost on or off, before or after this round's first bar: every column in the same place.
                 var past = Enumerable.Range(1, 20).Select(r => Row(r, players, 6 + r, 3 + r % 4)).ToList();

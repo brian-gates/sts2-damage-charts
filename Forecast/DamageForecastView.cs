@@ -239,9 +239,12 @@ internal sealed class DamageForecastView
             var unitBox = new Box(p.Number.X + numW + Design.Space.XS * sc, p.Unit.Y, p.Unit.W, p.Unit.H);
             SetLabel(_unit, unitBox, r.IsSafe ? "safe" : "HP", Design.Type.Heading, r.IsSafe ? Design.Healed : Design.Muted, GameAssets.KreonBold, sc);
             int now = Math.Max(0, r.HpBeforeLoss), after = Math.Max(0, now - Math.Max(0, r.MaxLoss));
-            // The HP line, or (same row) the revive that saves you.
+            // Merged: the HP line, or (same row) the revive that saves you. Compact has no HP line; its revive takes the
+            // chip row's slot (and the chip gives way while it shows).
             if (revive) SetLabel(_range, p.Revive, $"{r.Revive} revives you", Design.Type.Small, Design.Gold, null, sc);
-            else SetLabel(_range, p.Range, after == now ? $"HP {now}" : $"HP {now} to {after}", Design.Type.Small, Design.Muted, null, sc);
+            else if (!p.Range.IsEmpty) SetLabel(_range, p.Range, after == now ? $"HP {now}" : $"HP {now} to {after}", Design.Type.Small, Design.Muted, null, sc);
+            else _range.Visible = false;
+            if (revive && p.Range.IsEmpty) showChip = false;
 
             LayoutHpBar(r, p.Bar, sc);
 
