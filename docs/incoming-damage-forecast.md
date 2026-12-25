@@ -140,7 +140,9 @@ Found against `sts2.dll` with ilspycmd; read in `Forecast/ForecastAllies.cs`.
 - **Intercept:** card `Intercept` ("Redirect all incoming attacks that would be dealt to another player this
   turn to you"), power `InterceptPower` on the interceptor; the covered player gets **`CoveredPower`**
   (multiplier 0 for powered attacks; `Applier` = the interceptor; removed at the end of the enemy turn).
-  The intent then shows 0 for you; the whole hit is credited to the interceptor.
+  The intent then shows 0 for you; the whole hit is credited to the interceptor. The reader reads an
+  attack's reductions before deciding whether it counts, so an attack shown as 0 with something
+  prevented is still listed (at 0) and credited (`IntentRules.Resolve(..., prevented)`).
 - **Any other ally power** on you with a multiplier under 1 is credited the same way, by `Applier`.
 - **Intangible:** `IntangiblePower`'s `ModifyDamageCap`.
 - **Hibernate:** card `Hibernate`, `HibernatePower` ("This turn, your Frost grants ALL allies Block"). The
@@ -171,6 +173,13 @@ Found against `sts2.dll` with ilspycmd; read in `Forecast/ForecastAllies.cs`.
   not the move (the move's title isn't read). When the rebuilt intent number doesn't match the game's (a
   modifier that depends on more than target and dealer), Tank / Intercept / Intangible credits are dropped
   and the attack shows only the game's number.
+- **Direct game calls.** The credits call a few game members by signature (`AttackIntent.DamageCalc`,
+  `Hook.ModifyDamage`, `PowerModel.Owner` / `Applier`). They sit in `[NoInlining]` methods called inside a
+  try (`SafeReductions`, `SafeAllyGivenBlock`), so a game update that renames one costs the credits, not the
+  forecast. An enemy whose read throws marks the forecast hidden (`+?`) instead of dropping silently.
+- **Rows keep their enemy.** Attack rows are keyed by the enemy's `Creature.CombatId`, so when one of two
+  same-named enemies dies the change chip blames the right one. The chip reacts when either end of the
+  loss range moves (MinLoss or MaxLoss).
 
 - **Splitting enemies.** When a parent dies and spawns (e.g. Phrog Parasite → wrigglers) there is a
   frame with no living enemies. The mid-combat HUD hide uses a **live** fight-ending check (the
