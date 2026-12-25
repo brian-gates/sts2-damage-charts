@@ -1,41 +1,42 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using Godot;
-using HarmonyLib;
+using STS2_DamageCharts.Charts;
 using STS2_DamageCharts.Common;
+using STS2_DamageCharts.Share;
 using STS2_DamageCharts.Tracking;
 using STS2_DamageCharts.Ui;
 
 namespace STS2_DamageCharts.Forecast;
 
-// On-demand hover panel for the always-on threat. Top: an "HP lost / round" timeline — one bar per
-// recent round (frozen actuals) plus the current round as a live bar (potential → net → range), the
-// same visualization the current round settles into when it ends. Below: the current-round source
-// breakdown (attacks, DoTs, self-damage cards, hidden note) and the In/Block/Osty/Loss + HP-after
-// footer. Follows the cursor, flipping near screen edges. Native nodes; poll-driven from the tick.
-// With native_visuals on it reads as a game hover tip: the hover-tip frame and shadow, the tip's
-// title/body Kreon with its soft shadow instead of an outline, numeric Kreon for the footer numbers,
-// and a leading icon per row (the enemy's attack intent, the DoT's power, the self-damage card).
+// Who is in the fight, for the forecast's badges: names, class icons and colours by player slot.
+internal sealed class ForecastPeople
+{
+    public Func<int, string> Name = s => $"P{s + 1}";
+    public string?[] Icons = Array.Empty<string?>();
+    public Color[] Colors = Design.Seats;
+    public int LocalSlot;
+
+    public string? Icon(int slot) => slot >= 0 && slot < Icons.Length ? Icons[slot] : null;
+    public Color Color(int slot) => Colors.Length == 0 ? Design.Gold : Colors[Math.Clamp(slot, 0, Colors.Length - 1)];
+}
+
+// The forecast hover: the coming enemy turn drawn as one round of the combat log (ForecastLedger, laid out by
+// ForecastLayout.Hover, rows by LogRowPainter). Title, a pinned gold "Changed" line naming what last moved the
+// number, INCOMING AT YOU rows (left, red), PREVENTED rows (right, Saved), and the total. Follows the cursor.
+// Hidden when the ledger has nothing to itemize (PR #81).
 internal sealed class ForecastLedgerView
 {
-    private const float BaseWidth = 268f;
-    private const int MaxRows = 10;
-    private const int MaxTimeline = 6; // rounds shown (mirrors DamageChartView.MaxGroups)
-
-    private static readonly Color PotentialCol = new(UiTheme.Red.R, UiTheme.Red.G, UiTheme.Red.B, 0.18f);
-    private static readonly Color RangeCol = new(UiTheme.Red.R, UiTheme.Red.G, UiTheme.Red.B, 0.42f);
-
     private readonly CanvasLayer _layer;
     public float UiScaleMul = 1f;   // config ui_scale, like the other views
     private readonly Control _container;
-    private readonly Panel _shadow;   // hover-tip drop shadow; only shown with the native panel
     private readonly Panel _bg;
-    private readonly Control _barLayer;
-    private readonly List<ColorRect> _rects = new();
-    private readonly List<Label> _labels = new();
+    private readonly Control _boxLayer, _iconLayer, _textLayer;
+    private readonly List<Panel> _boxes = new();
     private readonly List<TextureRect> _icons = new();
-    private bool _nativePanel;
+    private readonly List<Label> _labels = new();
+    private int _boxCur, _iconCur, _labelCur;
+    private float _scale = 1f;
 
     public ForecastLedgerView(Node root)
     {
@@ -43,359 +44,231 @@ internal sealed class ForecastLedgerView
         root.AddChild(_layer);
         _container = new Control { Name = "ForecastLedger", MouseFilter = Control.MouseFilterEnum.Ignore };
         _layer.AddChild(_container);
-        _shadow = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
-        _container.AddChild(_shadow);
-        _bg = UiTheme.MakePanel(0.95f, 1f);
-        _bg.SetPosition(Vector2.Zero);
+        _bg = PanelFrame.Make();   // the shared flat frame (P1)
+        _bg.MouseFilter = Control.MouseFilterEnum.Ignore;
         _container.AddChild(_bg);
-        _barLayer = new Control { MouseFilter = Control.MouseFilterEnum.Ignore }; // bars behind text
-        _barLayer.SetPosition(Vector2.Zero);
-        _container.AddChild(_barLayer);
+        _boxLayer = Layer("Boxes"); _iconLayer = Layer("Icons"); _textLayer = Layer("Text");
+    }
+
+    private Control Layer(string name)
+    {
+        var c = new Control { Name = name, MouseFilter = Control.MouseFilterEnum.Ignore };
+        _container.AddChild(c);
+        return c;
     }
 
     public bool IsValid() => GodotObject.IsInstanceValid(_layer);
     public void Hide() { if (IsValid()) _layer.Visible = false; }
     public void Dispose() { if (IsValid()) _layer.QueueFree(); }
 
-    private readonly struct Round
-    {
-        public readonly int Num, Loss, Potential, MinL, MaxL;
-        public readonly bool Live;
-        public Round(int num, int loss, int potential, int minL, int maxL, bool live)
-        { Num = num; Loss = loss; Potential = potential; MinL = minL; MaxL = maxL; Live = live; }
-    }
+    // A muted hint in the footer (the panel's right-click toggle), or null.
+    public string? Hint { get; set; }
 
-    public void Render(ForecastResult r, ChartSnapshot history, int localSlot, int currentRound, Vector2 mouseGlobal)
+    public void Render(ForecastLedger ledger, ForecastChangeInfo? change, int round, ForecastPeople people, Vector2 mouse)
     {
         if (!IsValid()) return;
+        if (ledger.IsEmpty) { Hide(); return; }
         try
         {
+            var vp = _container.GetViewportRect().Size;
+            var plan = ForecastLayout.Hover(vp.X, vp.Y, Math.Clamp(UiScaleMul, 0.5f, 4f), ledger.Incoming.Count, ledger.Prevented.Count,
+                change is { Cause: not null });
+            _scale = plan.Scale;
+            var at = ForecastLayout.PlaceHover(plan.Frame, mouse.X, mouse.Y, vp.X, vp.Y, plan.Scale);
+            _container.SetPosition(new Vector2(at.X, at.Y));
+            _container.SetSize(new Vector2(at.W, at.H));
+            _bg.SetPosition(Vector2.Zero);
+            _bg.SetSize(new Vector2(at.W, at.H));
+            PanelFrame.Apply(_bg, plan.Scale, alert: ledger.Lethal);
+
+            _boxCur = _iconCur = _labelCur = 0;
+            Draw(plan, ledger, change, round, people);
+            for (int i = _boxCur; i < _boxes.Count; i++) _boxes[i].Visible = false;
+            for (int i = _iconCur; i < _icons.Count; i++) _icons[i].Visible = false;
+            for (int i = _labelCur; i < _labels.Count; i++) _labels[i].Visible = false;
             _layer.Visible = true;
-            Vector2 vp;
-            try { vp = _container.GetViewportRect().Size; } catch { vp = new Vector2(1920, 1080); }
-            float sc = UiTheme.Scale(vp) * Math.Clamp(UiScaleMul, 0.5f, 4f);
-            if (!_nativePanel) _nativePanel = ForecastStyle.TryNativePanel(_bg, _shadow);
-            if (!_nativePanel) UiTheme.RestylePanel(_bg, 0.95f, sc);
-            // The hover-tip frame is ~8px thick; keep text clear of it.
-            float W = BaseWidth * sc, rowH = 20f * sc, pad = (_nativePanel ? 13f : 8f) * sc;
-            _sc = sc;
-            _bodyFont = GameAssets.BodyFont;      // hover_tip Description: kreon_regular_glyph_space_one
-
-            int cur = 0, rect = 0, icon = 0;
-            float y = pad;
-
-            // No title or In/Block/Loss footer: the forecast panel this hovers already shows them. The ledger
-            // adds only what the panel can't: the per-round history and the itemized sources.
-            // ---- Timeline: HP lost per round (frozen history + live current round) ----
-            var rounds = BuildRounds(r, history, localSlot, currentRound);
-            if (rounds.Count > 0)
-            {
-                var tl = Next(ref cur, F(11, sc), new Color(UiTheme.Cream.R, UiTheme.Cream.G, UiTheme.Cream.B, 0.55f), _bodyFont);
-                tl.Text = "HP lost / round";
-                tl.SetPosition(new Vector2(pad, y));
-                y += 17f * sc;
-
-                int scaleMax = 1;
-                foreach (var rd in rounds) scaleMax = Math.Max(scaleMax, Math.Max(Math.Max(rd.Loss, rd.Potential), rd.MaxL));
-
-                float labelW = 22f * sc, barX = pad + labelW, barW = W - barX - pad;
-                float barH = 12f * sc, barRowH = 17f * sc;
-                foreach (var rd in rounds)
-                {
-                    float rowTop = y + (barRowH - barH) * 0.5f;
-                    var rl = Next(ref cur, F(11, sc), new Color(UiTheme.Cream.R, UiTheme.Cream.G, UiTheme.Cream.B, rd.Live ? 0.95f : 0.6f), _bodyFont);
-                    rl.Text = rd.Live ? "now" : rd.Num.ToString();
-                    rl.SetPosition(new Vector2(pad, y));
-
-                    if (rd.Live)
-                    {
-                        // potential (faint) → up-to-max (translucent) → guaranteed min (solid)
-                        PlaceBar(ref rect, barX, rowTop, barW * rd.Potential / scaleMax, barH, PotentialCol);
-                        PlaceBar(ref rect, barX, rowTop, barW * rd.MaxL / scaleMax, barH, RangeCol);
-                        PlaceBar(ref rect, barX, rowTop, barW * rd.MinL / scaleMax, barH, UiTheme.Red);
-                    }
-                    else
-                    {
-                        PlaceBar(ref rect, barX, rowTop, barW * rd.Loss / scaleMax, barH, new Color(UiTheme.Red.R, UiTheme.Red.G, UiTheme.Red.B, 0.8f));
-                    }
-                    y += barRowH;
-                }
-                y += 5f * sc;
-                var sepT = Next(ref cur, F(11, sc), new Color(UiTheme.Cream.R, UiTheme.Cream.G, UiTheme.Cream.B, 0.4f), _bodyFont);
-                sepT.Text = "─────────";
-                sepT.SetPosition(new Vector2(pad, y));
-                y += rowH;
-            }
-
-            // ---- Current-round source breakdown ----
-            // Native: a leading icon column (reserved for every row once any row has an icon, so text aligns).
-            float iconSz = 18f * sc;
-            var rowIcons = new List<Texture2D?>();
-            bool anyIcon = false;
-            {
-                int n = 0;
-                for (int i = 0; i < r.Items.Count && n < MaxRows; i++)
-                {
-                    var it = r.Items[i];
-                    if (it.Kind == ForecastKind.Hidden || it.Total <= 0) continue;
-                    var tex = ForecastIcons.For(it);
-                    anyIcon |= tex != null;
-                    rowIcons.Add(tex);
-                    n++;
-                }
-            }
-            Texture2D? hiddenIcon = r.HasHidden ? GameAssets.Texture(ForecastStyle.UnknownIntentTex) : null;
-            anyIcon |= hiddenIcon != null;
-            float textX = pad + 4f * sc + (anyIcon ? iconSz + 5f * sc : 0f);
-
-            int shown = 0;
-            var items = r.Items;
-            for (int i = 0; i < items.Count && shown < MaxRows; i++)
-            {
-                var it = items[i];
-                if (it.Kind == ForecastKind.Hidden || it.Total <= 0) continue;
-                string text; Color color;
-                switch (it.Kind)
-                {
-                    case ForecastKind.Dot:
-                        text = $"{Truncate(it.Label, 18)}  {it.Total}  (unblock.)"; color = UiTheme.Red; break;
-                    case ForecastKind.SelfCard:
-                        text = $"{Truncate(it.Label, 18)}  +{it.Total}  if played"; color = UiTheme.Gray; break;
-                    default:
-                        string amt = it.Hits > 1 ? $"{it.Hits}×{it.DamagePerHit}  {it.Total}" : it.Total.ToString();
-                        text = $"{Truncate(it.Label, 18)}  {amt}"; color = UiTheme.Cream; break;
-                }
-                var row = Next(ref cur, F(13, sc), color, _bodyFont);
-                row.Text = text;
-                row.SetPosition(new Vector2(textX, y));
-                PlaceIcon(ref icon, rowIcons[shown], pad + 4f * sc, y + (rowH - iconSz) * 0.5f, iconSz);
-                y += rowH; shown++;
-            }
-
-            if (r.HasHidden)
-            {
-                var hid = Next(ref cur, F(13, sc), UiTheme.Gray, _bodyFont);
-                hid.Text = "Hidden intent  ?";
-                hid.SetPosition(new Vector2(textX, y));
-                PlaceIcon(ref icon, hiddenIcon, pad + 4f * sc, y + (rowH - iconSz) * 0.5f, iconSz);
-                y += rowH;
-            }
-
-            float height = y + pad;
-            _container.SetSize(new Vector2(W, height));
-            ForecastStyle.SizeFrame(_bg, _shadow, W, height, sc, _nativePanel);
-            _barLayer.SetSize(new Vector2(W, height));
-
-            float off = 44f * sc;
-            float x = mouseGlobal.X + off;
-            if (x + W > vp.X) x = mouseGlobal.X - W - off;
-            float py = mouseGlobal.Y + off;
-            if (py + height > vp.Y) py = mouseGlobal.Y - height - off;
-            x = Math.Clamp(x, 0f, Math.Max(0f, vp.X - W));
-            py = Math.Clamp(py, 0f, Math.Max(0f, vp.Y - height));
-            _container.SetPosition(new Vector2(x, py));
-
-            for (int i = cur; i < _labels.Count; i++) _labels[i].Visible = false;
-            for (int i = rect; i < _rects.Count; i++) _rects[i].Visible = false;
-            for (int i = icon; i < _icons.Count; i++) _icons[i].Visible = false;
         }
-        catch (Exception ex) { ErrorLog.Once("forecast ledger", ex); }
+        catch (Exception ex) { ErrorLog.Once("forecast hover", ex); }
     }
 
-    // Recent completed rounds (actual taken) + the live current round (forecast potential/net/range).
-    private static List<Round> BuildRounds(ForecastResult r, ChartSnapshot history, int localSlot, int currentRound)
+    private void Draw(ForecastHoverPlan p, ForecastLedger L, ForecastChangeInfo? change, int round, ForecastPeople people)
     {
-        var completed = new List<Round>();
+        var cv = new Canvas(this);
+        float s = p.Scale;
+        Text(p.Title, $"Enemy turn {round} · forecast", Design.Type.Title, Design.Gold, LogTextRole.Bold);
+        Text(p.Legend, "taken │ prevented", Design.Type.Small, Design.Muted, LogTextRole.Body, HorizontalAlignment.Right);
+
+        string? highlight = null;
+        if (change is { Cause: { } cause } ch)
+        {
+            highlight = cause.Key;
+            cv.Box(p.Changed.X, p.Changed.Y, p.Changed.W, p.Changed.H, Design.Alpha(Design.Gold, 0.10f), Design.Alpha(Design.Gold, 0.5f), 1f,
+                Design.Space.XS * s);
+            Text(p.ChangedLabel, "Changed", Design.Type.Body, Design.Gold, LogTextRole.Bold);
+            Who(cv, cause, people, p.ChangedRing.X, p.ChangedRing.Y, p.ChangedRing.W);
+            var tex = ForecastIcons.For(cause.Art, cause.Label, out bool cover);
+            LogRowPainter.Ability(cv, tex, cover, 0, p.ChangedArt.X, p.ChangedArt.Y, p.ChangedArt.W, Design.Gold);
+            Text(p.ChangedText, ForecastChangeTracker.Describe(cause, ch, people.LocalSlot, people.Name), Design.Type.Body, Design.Ink, LogTextRole.Body);
+        }
+
+        long maxL = 1, maxR = 1;
+        foreach (var r in L.Incoming) maxL = Math.Max(maxL, r.Amount);
+        foreach (var r in L.Prevented) maxR = Math.Max(maxR, r.Amount);
+        var c = p.Columns;
+        float px = FightLog.PxPerDamage(c.TakenRoom, c.DealtRoom, maxL, maxR, c.NumberSlot, c.Gap);
+
+        if (!p.IncomingLabel.IsEmpty) Text(p.IncomingLabel, "INCOMING AT YOU", Design.Type.Small, Design.Muted, LogTextRole.Bold);
+        for (int i = 0; i < p.IncomingShown; i++) Row(cv, p, p.Incoming[i], L.Incoming[i], px, people, highlight);
+        if (!p.IncomingMore.IsEmpty) Text(p.IncomingMore, $"+ {L.Incoming.Count - p.IncomingShown} more", Design.Type.Small, Design.Muted, LogTextRole.Body);
+        if (!p.PreventedLabel.IsEmpty) Text(p.PreventedLabel, "PREVENTED", Design.Type.Small, Design.Muted, LogTextRole.Bold);
+        for (int i = 0; i < p.PreventedShown; i++) Row(cv, p, p.Prevented[i], L.Prevented[i], px, people, highlight);
+        if (!p.PreventedMore.IsEmpty) Text(p.PreventedMore, $"+ {L.Prevented.Count - p.PreventedShown} more", Design.Type.Small, Design.Muted, LogTextRole.Body);
+
+        // Total: what you lose (a range when uncertain, "+?" when an intent is hidden), what was prevented, HP a to b.
+        var t = p.Total;
+        cv.Rect(t.X, t.Y, t.W, Math.Max(1f, s), Design.Rule);
+        Text(p.TotalLabel, "You lose", Design.Type.Heading, Design.Ink, LogTextRole.Bold);
+        string loss = (L.MinLoss == L.MaxLoss ? L.MinLoss.ToString() : $"{L.MinLoss}–{L.MaxLoss}") + (L.Hidden ? " +?" : "");
+        LogRowPainter.Split(cv, c, t.Y, t.H, Design.Space.S * s, L.MaxLoss, L.PreventedTotal, px,
+            Design.Taken, Design.TakenText, Design.Saved, Design.Saved, showZero: true, loss, L.PreventedTotal.ToString());
+        string hp = L.HpTo == L.HpToWorst ? $"HP {L.HpFrom} to {L.HpTo}" : $"HP {L.HpFrom} to {L.HpToWorst}–{L.HpTo}";
+        if (L.Revive != null) hp += $", {L.Revive} revives you";
+        Text(p.TotalHp, hp, Design.Type.Body, L.HpToWorst <= 0 && L.Revive == null ? Design.TakenText : Design.Ink, LogTextRole.Numeric);
+        if (!string.IsNullOrEmpty(Hint)) Text(p.Footer, Hint, Design.Type.Small, Design.Muted, LogTextRole.Body);
+    }
+
+    private void Row(Canvas cv, ForecastHoverPlan p, Box b, LedgerRow r, float px, ForecastPeople people, string? highlight)
+    {
+        float s = p.Scale, med = Design.Icon.Medium * s, small = Design.Icon.Small * s;
+        var c = p.Columns;
+        bool hot = r.Key == highlight;
+        if (hot) cv.Box(b.X, b.Y, b.W, b.H, Design.Alpha(Design.Gold, 0.10f), Design.Alpha(Design.Gold, 0.6f), 1f, Design.Space.XS * s);
+
+        float by = b.Y + (b.H - med) * 0.5f;
+        Who(cv, r, people, c.WhoX, by, med);
+        var tex = ForecastIcons.For(r.Art, r.Label, out bool cover);
+        LogRowPainter.Ability(cv, tex, cover, r.Hits, c.AbilityX, by, med, hot ? Design.Gold : null);
+        // Target: always you.
+        LogRowPainter.PlayerBadge(cv, Tex(people.Icon(people.LocalSlot)), people.Color(people.LocalSlot),
+            c.TargetX, b.Y + (b.H - small) * 0.5f, small);
+
+        bool incoming = r.Side == LedgerSide.Incoming;
+        bool dim = !r.InTotal;   // "if played", hidden, Regen: shown, not counted
+        var bar = incoming ? Design.Taken : Design.Saved;
+        var num = incoming ? Design.TakenText : Design.Saved;
+        if (dim) { bar = Design.Alpha(bar, 0.45f); num = Design.Muted; }
+        bool hidden = r.Art.Kind == LedgerArtKind.Hidden;
+        LogRowPainter.Split(cv, c, b.Y, b.H, Design.Space.S * s * 0.75f, incoming ? r.Amount : 0, incoming ? 0 : r.Amount, px,
+            bar, num, bar, num, leftText: hidden ? "?" : null);
+
+        var note = p.Note(b);
+        float lh = ForecastLayout.Line(Design.Type.Body, s), th = ForecastLayout.Line(Design.Type.Small, s);
+        float ny = r.Tag != null ? b.Y + (b.H - lh - th) * 0.5f : b.Y + (b.H - lh) * 0.5f;
+        Text(new Box(note.X, ny, note.W, lh), r.Label, Design.Type.Body, hot ? Design.Gold : Design.Ink, LogTextRole.Body);
+        if (r.Tag != null) Text(new Box(note.X, ny + lh, note.W, th), r.Tag, Design.Type.Small, Design.Muted, LogTextRole.Body);
+    }
+
+    // The row's actor: a player's class ring, an enemy's badge, or nothing for a DoT ticking on you.
+    private void Who(Canvas cv, LedgerRow r, ForecastPeople people, float x, float y, float d)
+    {
+        if (r.WhoSlot >= 0)
+            LogRowPainter.PlayerBadge(cv, Tex(people.Icon(r.WhoSlot)), people.Color(r.WhoSlot), x, y, d);
+        else if (r.WhoName != null)
+            LogRowPainter.FoeBadge(cv, GameAssets.IntentAttackIcon(10), x, y, d);
+    }
+
+
+    private static Texture2D? Tex(string? path) => path != null ? GameAssets.Texture(path) : null;
+
+    private void Text(Box b, string text, int size, Color color, LogTextRole role, HorizontalAlignment align = HorizontalAlignment.Left)
+    {
+        if (b.IsEmpty) return;
+        DrawText(text, b.X, b.Y, size, color, role, b.W, align);
+    }
+
+    // ---- pools ----
+
+    private float DrawText(string text, float x, float y, int size, Color color, LogTextRole role, float width, HorizontalAlignment align)
+    {
+        int fs = (int)Math.Round(ForecastLayout.Px(size, _scale));
+        Label l;
+        if (_labelCur < _labels.Count) l = _labels[_labelCur];
+        else { l = UiTheme.MakeLabel(fs, color); l.MouseFilter = Control.MouseFilterEnum.Ignore; _textLayer.AddChild(l); _labels.Add(l); }
+        _labelCur++;
+        Font? font = role switch { LogTextRole.Bold => GameAssets.KreonBold, LogTextRole.Numeric => GameAssets.NumericFont, _ => null };
+        UiTheme.Apply(l, fs, color, font);
+        if (l.Text != text) l.Text = text;
+        l.HorizontalAlignment = align;
+        l.TextOverrunBehavior = width > 0f ? TextServer.OverrunBehavior.TrimEllipsis : TextServer.OverrunBehavior.NoTrimming;
+        l.ClipText = width > 0f;
+        l.SetPosition(new Vector2(x, y));
+        l.SetSize(new Vector2(Math.Max(0f, width), 0f));
+        l.Visible = true;
         try
         {
-            if (history != null)
-                foreach (var row in history.Rows)
-                {
-                    if (row.Round >= currentRound) continue; // current round handled live (avoid double-draw)
-                    if (localSlot < 0 || localSlot >= row.Taken.Length) continue;
-                    completed.Add(new Round(row.Round, row.Taken[localSlot], row.Taken[localSlot], row.Taken[localSlot], row.Taken[localSlot], false));
-                }
+            var f = l.GetThemeFont("font");
+            return f != null ? Math.Min(width > 0f ? width : float.MaxValue, f.GetStringSize(text, HorizontalAlignment.Left, -1, fs).X) : 0f;
         }
-        catch { }
-
-        var rounds = new List<Round>();
-        int take = Math.Max(0, MaxTimeline - 1);
-        int start = Math.Max(0, completed.Count - take);
-        for (int i = start; i < completed.Count; i++) rounds.Add(completed[i]);
-        rounds.Add(new Round(currentRound, r.MinLoss, r.Incoming, r.MinLoss, r.MaxLoss, true));
-        return rounds;
+        catch { return 0f; }
     }
 
-    private void PlaceBar(ref int cursor, float x, float y, float w, float h, Color color)
+    private void DrawBox(float x, float y, float w, float h, Color bg, Color border, float borderW, float radius, bool left, bool right)
     {
-        if (w < 0.5f) return;
-        ColorRect rc;
-        if (cursor < _rects.Count) rc = _rects[cursor];
-        else { rc = new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore }; _barLayer.AddChild(rc); _rects.Add(rc); }
-        rc.Color = color;
-        rc.Visible = true;
-        rc.SetPosition(new Vector2(x, y));
-        rc.SetSize(new Vector2(w, h));
-        cursor++;
-    }
-
-    private static int F(int b, float sc) => Math.Max(9, (int)Math.Round(b * sc));
-    private static string Truncate(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
-
-    private float _sc = 1f;
-    private Font? _bodyFont;
-
-    // font: a game font to use instead of UiTheme's (null keeps the current look). With one, the label
-    // takes the hover tip's text treatment: no outline, soft 25% black shadow.
-    private Label Next(ref int cursor, int fontSize, Color color, Font? font = null)
-    {
-        Label lbl;
-        if (cursor < _labels.Count) lbl = _labels[cursor];
-        else { lbl = UiTheme.MakeLabel(fontSize, color); _container.AddChild(lbl); _labels.Add(lbl); }
-        if (font != null)
-        {
-            UiTheme.Apply(lbl, fontSize, color, font, UiTheme.Outline, _nativePanel ? 0 : 4);
-            ForecastStyle.Shadow(lbl, _sc);
-        }
+        if (w <= 0f || h <= 0f) return;
+        Panel p;
+        if (_boxCur < _boxes.Count) p = _boxes[_boxCur];
         else
         {
-            UiTheme.Apply(lbl, fontSize, color);
-            Th.RemoveColor(lbl, "font_shadow_color"); // pooled label may carry a native shadow
+            p = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore };
+            Th.Stylebox(p, "panel", new StyleBoxFlat());
+            _boxLayer.AddChild(p);
+            _boxes.Add(p);
         }
-        lbl.Visible = true;
-        cursor++;
-        return lbl;
+        _boxCur++;
+        bg = TakenFill.Paint(p, bg, w, h, _scale);   // incoming bars are striped (C2)
+        if (p.GetThemeStylebox("panel") is StyleBoxFlat sb)
+        {
+            sb.BgColor = bg;
+            sb.BorderColor = border;
+            sb.SetBorderWidthAll((int)Math.Round(borderW));
+            int r = (int)Math.Round(radius);
+            sb.CornerRadiusTopLeft = sb.CornerRadiusBottomLeft = left ? r : 0;
+            sb.CornerRadiusTopRight = sb.CornerRadiusBottomRight = right ? r : 0;
+        }
+        p.SetPosition(new Vector2(x, y));
+        p.SetSize(new Vector2(w, h));
+        p.Visible = true;
     }
 
-    private void PlaceIcon(ref int cursor, Texture2D? tex, float x, float y, float size)
+    private void DrawIcon(Texture2D tex, float x, float y, float w, float h, bool cover)
     {
-        if (tex == null) return;
         TextureRect ic;
-        if (cursor < _icons.Count) ic = _icons[cursor];
+        if (_iconCur < _icons.Count) ic = _icons[_iconCur];
         else
         {
-            ic = new TextureRect
-            {
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            };
-            _container.AddChild(ic);
+            ic = new TextureRect { MouseFilter = Control.MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
+            _iconLayer.AddChild(ic);
             _icons.Add(ic);
         }
+        _iconCur++;
         ic.Texture = tex;
-        ic.Visible = true;
+        ic.StretchMode = cover ? TextureRect.StretchModeEnum.KeepAspectCovered : TextureRect.StretchModeEnum.KeepAspectCentered;
         ic.SetPosition(new Vector2(x, y));
-        ic.SetSize(new Vector2(size, size));
-        cursor++;
-    }
-}
-
-
-// Leading icons for ledger rows, all from the game's own art (null when native_visuals is off or nothing
-// matches, and the row simply has no icon):
-//   Attack   -> intent_attack_N, N from the game's AttackIntent thresholds on the row's TOTAL damage.
-//   DoT      -> the power's icon (PowerModel.PackedIconPath); held cards like Infection fall back to cards.
-//   SelfCard -> the card's portrait (GameAssets.CardPortraitPath: final art, else beta art).
-// ForecastItem only carries the localized title, so titles are matched against the canonical models in
-// ModelDb.AllPowers / ModelDb.AllCards (reflection by name), built once and cached per label.
-internal static class ForecastIcons
-{
-    private const ulong RetryMs = 5000;
-    private const int MaxBuildTries = 12;   // ~1 min of retries; a ModelDb that never answers stops costing scans
-    private const int MaxCachedLabels = 256;
-    private static Dictionary<string, object>? _powers, _cards;
-    private static ulong _lastBuildTry;
-    private static bool _buildTried;
-    private static int _buildTries;
-    private static readonly LiveCache<Texture2D> _byLabel = new(GodotObject.IsInstanceValid, MaxCachedLabels);
-
-    public static Texture2D? For(ForecastItem it)
-    {
-        if (!GameAssets.Enabled) return null;
-        try
-        {
-            switch (it.Kind)
-            {
-                case ForecastKind.Attack: return GameAssets.IntentAttackIcon(it.Total);
-                case ForecastKind.Hidden: return GameAssets.Texture(ForecastStyle.UnknownIntentTex);
-                case ForecastKind.SelfCard: return ByLabel("card:", it.Label, powerFirst: false);
-                default: return ByLabel("dot:", it.Label, powerFirst: true);
-            }
-        }
-        catch { return null; }
+        ic.SetSize(new Vector2(w, h));
+        ic.Visible = true;
     }
 
-    private static Texture2D? ByLabel(string prefix, string label, bool powerFirst)
+    private sealed class Canvas : ILogCanvas
     {
-        if (!EnsureMaps()) return null; // ModelDb not ready yet: don't cache the miss
-        string n = Norm(label);
-        return _byLabel.Get(prefix + n, _ => powerFirst ? PowerTex(n) ?? CardTex(n) : CardTex(n));
-    }
-
-    private static Texture2D? PowerTex(string n)
-    {
-        if (_powers != null && _powers.TryGetValue(n, out var model)) { var t = GameAssets.PowerIcon(model); if (t != null) return t; }
-        // English-title guess at the entry ("Poison" -> poison_power), for a model the title map missed.
-        return GameAssets.PowerIcon(n.Replace(' ', '_') + "_power");
-    }
-
-    private static Texture2D? CardTex(string n)
-    {
-        if (_cards == null || !_cards.TryGetValue(n, out var card)) return null;
-        return GameAssets.CardPortraitPath(card) is { } p ? GameAssets.Texture(p) : null;
-    }
-
-    // Title -> canonical model maps from MegaCrit.Sts2.Core.Models.ModelDb's static AllPowers / AllCards.
-    private static bool EnsureMaps()
-    {
-        if (_powers != null && _cards != null) return true;
-        ulong now = Time.GetTicksMsec();
-        if (_buildTried && now - _lastBuildTry < RetryMs) return false;
-        if (_buildTries >= MaxBuildTries) return false;
-        _buildTried = true; _lastBuildTry = now; _buildTries++;
-        try
-        {
-            var db = AccessTools.TypeByName("MegaCrit.Sts2.Core.Models.ModelDb");
-            if (db == null) return false;
-            var powers = TitleMap(db, "AllPowers");
-            var cards = TitleMap(db, "AllCards");
-            if (powers.Count == 0 && cards.Count == 0) return false;
-            _powers = powers; _cards = cards;
-            return true;
-        }
-        catch { return false; }
-    }
-
-    private static Dictionary<string, object> TitleMap(Type db, string listProp)
-    {
-        var map = new Dictionary<string, object>();
-        try
-        {
-            if (AccessTools.Property(db, listProp)?.GetValue(null) is not IEnumerable all) return map;
-            foreach (var m in all)
-            {
-                if (m == null) continue;
-                // PowerModel.Title is a LocString, CardModel.Title a string; SafeGetText takes both.
-                string? t = TextHelper.SafeGetText(() => m.GetType().GetProperty("Title")?.GetValue(m));
-                if (!string.IsNullOrEmpty(t)) map.TryAdd(Norm(t), m);
-            }
-        }
-        catch { }
-        return map;
-    }
-
-    // Case/space-insensitive, and drops an upgrade suffix ("Bloodletting+" / "Searing Blow+3").
-    private static string Norm(string s)
-    {
-        s = (s ?? "").Trim();
-        int plus = s.LastIndexOf('+');
-        if (plus > 0)
-        {
-            bool digits = true;
-            for (int i = plus + 1; i < s.Length; i++) if (!char.IsDigit(s[i])) { digits = false; break; }
-            if (digits) s = s[..plus].TrimEnd();
-        }
-        return s.ToLowerInvariant();
+        private readonly ForecastLedgerView _v;
+        public Canvas(ForecastLedgerView v) { _v = v; }
+        public float K => _v._scale;
+        public void Box(float x, float y, float w, float h, Color bg, Color border, float borderW, float radius, bool left = true, bool right = true) =>
+            _v.DrawBox(x, y, w, h, bg, border, borderW, radius, left, right);
+        public void Rect(float x, float y, float w, float h, Color c) => _v.DrawBox(x, y, w, h, c, default, 0f, 0f, true, true);
+        public void Icon(Texture2D tex, float x, float y, float w, float h, bool cover) => _v.DrawIcon(tex, x, y, w, h, cover);
+        public float Text(string text, float x, float y, int size, Color color, LogTextRole role, float width = 0f,
+                          HorizontalAlignment align = HorizontalAlignment.Left) => _v.DrawText(text, x, y, size, color, role, width, align);
+        public float LineHeight(int size) => ForecastLayout.Line(size, _v._scale);
     }
 }

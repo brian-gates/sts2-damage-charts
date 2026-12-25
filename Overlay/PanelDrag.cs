@@ -1,10 +1,12 @@
+using System;
+
 namespace STS2_DamageCharts.Overlay;
 
 internal enum PanelRelease { None, Click, Moved, Resized }
 
 // Pure (unit-tested) press state for a draggable panel, fed viewport-px cursor positions from the poll-based
 // mouse. A press anywhere on the panel is a potential move that becomes a move once the cursor travels more
-// than MoveThreshold; released before that it is a click. A press on the resize grip resizes and is never a
+// than MoveThreshold (times the panel's scale, passed at the press); released before that it is a click. A press on the resize grip resizes and is never a
 // click or a move.
 internal sealed class PanelDrag
 {
@@ -15,14 +17,16 @@ internal sealed class PanelDrag
     private float _pressX, _pressY;
     private float _offX, _offY;               // press point minus the panel's top-left
     private float _startW, _startH, _startScale;
+    private float _threshold = MoveThreshold;
 
     public bool IsMoving => _mode == Mode.Moving;
     public bool IsResizing => _mode == Mode.Resizing;
     public bool IsActive => _mode != Mode.None;
 
     public void Press(float x, float y, bool overPanel, bool overGrip, float panelX, float panelY,
-                      float panelW, float panelH, float scale)
+                      float panelW, float panelH, float scale, float thresholdScale = 1f)
     {
+        _threshold = MoveThreshold * Math.Max(1f, thresholdScale);
         _pressX = x; _pressY = y;
         _offX = x - panelX; _offY = y - panelY;
         _startW = panelW; _startH = panelH; _startScale = scale;
@@ -34,7 +38,9 @@ internal sealed class PanelDrag
         if (_mode == Mode.Pending && Travelled(x, y)) _mode = Mode.Moving;
     }
 
-    public PanelRelease Release(float x, float y)
+    // `overPanel`: the release is ours (on the panel, no game control over it). A click needs press and release
+    // both on the panel; released elsewhere before moving, nothing happens.
+    public PanelRelease Release(float x, float y, bool overPanel = true)
     {
         var mode = _mode;
         _mode = Mode.None;
@@ -42,7 +48,7 @@ internal sealed class PanelDrag
         {
             Mode.Resizing => PanelRelease.Resized,
             Mode.Moving => PanelRelease.Moved,
-            Mode.Pending => Travelled(x, y) ? PanelRelease.Moved : PanelRelease.Click,
+            Mode.Pending => Travelled(x, y) ? PanelRelease.Moved : overPanel ? PanelRelease.Click : PanelRelease.None,
             _ => PanelRelease.None,
         };
     }
@@ -63,6 +69,6 @@ internal sealed class PanelDrag
     private bool Travelled(float x, float y)
     {
         float dx = x - _pressX, dy = y - _pressY;
-        return dx * dx + dy * dy > MoveThreshold * MoveThreshold;
+        return dx * dx + dy * dy > _threshold * _threshold;
     }
 }

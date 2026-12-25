@@ -18,15 +18,12 @@ namespace STS2_DamageCharts.Charts;
 // log scrolls via a poll-driven draggable scrollbar plus mouse-wheel routed in from the mod's
 // input hook (see ScrollBy).
 // With native_visuals on (GameAssets), it borrows the game's own look: Kreon fonts (the glyph-spaced
-// numeric variant for totals), the hover-tip panel for the summary, the main menu's dark_blur backstop
+// numeric variant for totals), the main menu's dark_blur backstop
 // for the takeover, the scrollbar art from scenes/ui/scrollbar.tscn, and an icon on every source row.
-// Each piece falls back to the original look on its own when its asset is missing.
-internal sealed class DamageDetailView
+// Each piece falls back to the original look on its own when its asset is missing. Panels are always the flat
+// PanelFrame (P1), never the game's hover-tip frame.
+internal sealed partial class DamageDetailView
 {
-    private const float SummaryWidth = 480f;
-    private const float SummaryHeight = 540f;
-    private const int SummaryMaxRows = 10;
-    private const int LogMinRows = 3;       // the summary's log always keeps room for a card with this many lines
 
     private readonly Node _root;
     private readonly CanvasLayer _layer;
@@ -42,13 +39,11 @@ internal sealed class DamageDetailView
     private bool _panelVisible;
     private readonly Control _inputBlock;  // Stop-filter catcher: full screen (takeover) or the summary panel
     private readonly ColorRect _dim;      // full-screen dim backdrop (interactive mode only)
-    private readonly Panel _bgShadow;     // native hover-tip drop shadow behind _bg (native summary only)
-    private readonly Panel _bg;           // themed panel (summary mode)
-    private bool _nativePanel;            // _bg/_bgShadow restyled with the game's hover-tip art
-    private readonly Control _frameLayer; // the game's panel frames (full view, native_visuals), beneath everything
-    private readonly List<(Panel Shadow, Panel Frame)> _frames = new();
+    private readonly Panel _bg;           // the summary's frame (PanelFrame)
+    private readonly StyleBoxFlat _btnStyle;   // the back button's
+    private readonly Control _frameLayer; // the takeover's panel frames (PanelFrame), beneath everything
+    private readonly List<Panel> _frames = new();
     private int _frameCur;
-    private StyleBoxTexture? _eFrameStyle, _eShadowStyle;
     private readonly Control _boxLayer;   // rounded panels (full view's sidebar, cards, pill bars), behind bars and text
     private readonly Control _barLayer;   // behind text
     private readonly List<PooledBox> _boxes = new();
@@ -70,7 +65,22 @@ internal sealed class DamageDetailView
     private const float IconSize = 18f;
 
     // Current layout size (recomputed per render from mode + viewport).
-    private float _w = SummaryWidth, _h = SummaryHeight;
+    private float _w = SummaryLayout.W, _h = SummaryLayout.H;
+    private SummaryPlan _summaryPlan;   // the end-of-combat summary's layout this frame (SummaryLayout.Plan)
+    private bool _summaryLog;           // the summary drew the shared log this frame (its hover / click regions are live)
+    private bool HotLive => _screenFull || _summaryLog;
+    private SourceSnapshot? _summarySnap;   // what the summary's source rows show, for their hover cards
+    private int _summarySlot;
+
+    // A summary source / potion row's hover card (RecapRows.SummarySourceDetail). taken null = potions.
+    private GroupDetail? SummaryDetail(SourceSnapshot snap, bool? taken, int index)
+    {
+        if (_summarySlot < 0 || _summarySlot >= snap.PerPlayer.Length) return null;
+        var ps = snap.PerPlayer[_summarySlot];
+        var list = taken == null ? ps.Potions : taken.Value ? ps.Taken : ps.Dealt;
+        if (index < 0 || index >= list.Count) return null;
+        return RecapRows.SummarySourceDetail(PlayerName(_summarySlot), taken, list[index], taken == true ? ps.TakenTotal : ps.DealtTotal);
+    }
     // Font/spacing scale for the full-screen takeover, so text stays legible at high resolutions.
     // (Summary mode keeps a fixed compact size; scale is 1 there.)
     private float _fontScale = 1f;
@@ -119,12 +129,15 @@ internal sealed class DamageDetailView
 
     // When true, render as an end-of-combat summary (compact, click-through over rewards).
     public bool SummaryMode;
-    // The summary panel's outer frame (art included) in viewport pixels, as of the last summary render; empty
+    // The summary panel's frame in viewport pixels, as of the last summary render; empty
     // otherwise. Share fight sits under it.
     public Rect2 SummaryFrame { get; private set; }
     // When true, the full-screen takeover is the run recap (titled "Run Recap"; fight dividers between the
     // fights' round cards). Only meaningful when !SummaryMode.
     public bool RecapMode;
+    // The redesigned fight screen and recap (DamageDetailView.Screens.cs); false = the original layout E (config
+    // "classic_detail").
+    public bool Redesign = true;
     // Display string for the toggle key, shown in the close button's hover tip (set by the mod from config).
     public string HotkeyHint = "C";
 
@@ -150,13 +163,12 @@ internal sealed class DamageDetailView
         _layer.AddChild(_inputBlock);
 
         // Full-screen dim, behind everything (interactive takeover only).
-        _dim = new ColorRect { Color = new Color(0f, 0f, 0f, 0.82f), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+        _dim = new ColorRect { Color = Design.Alpha(Colors.Black, 0.82f), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         _container.AddChild(_dim);
 
-        _bgShadow = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
-        _container.AddChild(_bgShadow);
 
-        _bg = UiTheme.MakePanel(0.86f, 1f);
+        _bg = PanelFrame.Make();   // the summary's frame: the shared flat frame (P1)
+        _bg.MouseFilter = Control.MouseFilterEnum.Ignore;
         _bg.SetPosition(Vector2.Zero);
         _bg.SetSize(new Vector2(_w, _h));
         _container.AddChild(_bg);
@@ -175,7 +187,7 @@ internal sealed class DamageDetailView
         _container.AddChild(_barLayer);
 
         // Custom scrollbar for the log (purely visual; dragged via polling in UpdateMouse).
-        _track = new ColorRect { Color = new Color(1f, 1f, 1f, 0.10f), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+        _track = new ColorRect { Color = Design.Alpha(Colors.White, 0.10f), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         _container.AddChild(_track);
         _grabber = new ColorRect { Color = new Color(UiTheme.Gold.R, UiTheme.Gold.G, UiTheme.Gold.B, 0.65f), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         _container.AddChild(_grabber);
@@ -189,12 +201,10 @@ internal sealed class DamageDetailView
         // Close/back button (full-screen only); clicks detected by polling in UpdateMouse. Added last → on
         // top. Visual only (MouseFilter.Ignore); we animate it ourselves in Render.
         _btn = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
-        // High-contrast styling so the button reads against the dark takeover backdrop (a dark themed
-        // panel blended in): a lighter slate fill with a bright gold border.
-        var btnStyle = new StyleBoxFlat { BgColor = new Color(0.20f, 0.23f, 0.32f, 0.96f), BorderColor = UiTheme.Gold };
-        btnStyle.SetCornerRadiusAll(8);
-        btnStyle.SetBorderWidthAll(3);
-        Th.Stylebox(_btn, "panel", btnStyle);
+        // High-contrast styling so the button reads against the dark takeover backdrop: the Button token with a
+        // gold (highlight) border; corners and border width scale like the panels' (PanelFrame.Radius).
+        _btnStyle = new StyleBoxFlat { BgColor = Design.Alpha(Design.Button, 0.96f), BorderColor = Design.Gold };
+        Th.Stylebox(_btn, "panel", _btnStyle);
         _container.AddChild(_btn);
         _btnGlyph = UiTheme.MakeLabel(20, UiTheme.Gold);
         _btnGlyph.Text = "←";
@@ -255,6 +265,7 @@ internal sealed class DamageDetailView
     public void ScrollBy(int deltaRows)
     {
         if (deltaRows == 0) return;
+        if (WheelLog(deltaRows)) return;   // the fight screen scrolls its combat log instead
         _logOffset = Math.Max(0, _logOffset + deltaRows);
         _logAtBottom = false;
     }
@@ -273,6 +284,7 @@ internal sealed class DamageDetailView
             _btnHovered = overClose;
             _btnPressed = overClose && leftDown;
             if (leftDown && !_leftLast && overClose) _closeRequested = true;
+            ScreenMouse(m, leftDown && !_leftLast && !overClose);
             // The scrollbar is draggable in summary mode too: the summary's input catcher covers the panel,
             // so a click on the track never reaches the rewards screen underneath.
             bool overTrackX = m.X >= _sbHitL && m.X <= _sbHitR;
@@ -318,7 +330,7 @@ internal sealed class DamageDetailView
     public bool CloseHovered => Visible && _btnHovered && _closeRect.Size.X > 0f;
     public void SetVisible(bool v)
     {
-        if (v && !_panelVisible) { _btnShow = 0f; _btnHover = 0f; _btnPress = 0f; _btnHovered = false; _btnPressed = false; _blurT = 0f; }
+        if (v && !_panelVisible) { _btnShow = 0f; _btnHover = 0f; _btnPress = 0f; _btnHovered = false; _btnPressed = false; _blurT = 0f; ResetScreens(); }
         _panelVisible = v;
         if (!IsValid()) return;
         _layer.Visible = v;   // the input catcher lives on the layer (except the summary under the top bar)
@@ -425,9 +437,6 @@ internal sealed class DamageDetailView
         return null;
     }
 
-    // Summary log metrics, shared by Render's stacking math and RenderSummaryLog.
-    private const float LogHeadH = 22f;     // "Combat Log" heading -> first line
-    private float LogListBottom => _h - 10f;
 
     // Top padding (viewport px) that pushes full-screen content below the game's top bar (~8% of
     // viewport height, letterbox-excluded) while the dim backdrop stays full-bleed. 9% leaves a hair.
@@ -447,10 +456,23 @@ internal sealed class DamageDetailView
             // padded down by the top bar's height so the header clears it while the backdrop stays
             // full-bleed. When mounted beneath NTopBar the bar also draws over the padded strip.
             float top = full ? TopBarInset(vp) : 0f;
-            _fontScale = (full ? UiTheme.Scale(vp) : 1f) * Math.Clamp(UiScaleMul, 0.5f, 4f);
+            _fontScale = UiTheme.Scale(vp) * Math.Clamp(UiScaleMul, 0.5f, 4f);
+            // The local player's sources (the summary's columns, the classic sidebar).
+            int slot = Math.Min(snap.LocalSlot, snap.PlayerCount - 1);
+            if (slot < 0) slot = 0;
+            var ps = (slot < snap.PerPlayer.Length) ? snap.PerPlayer[slot] : new PlayerSources();
+            var color = palette[Math.Min(slot, palette.Length - 1)];
+            string who = (snap.PlayerCount > 1 && slot < snap.Labels.Length) ? $" – {snap.Labels[slot]}" : "";
+            if (!full)
+            {
+                // The summary's own scale (SummaryLayout: the game's resolution scale x ui_scale, shrunk to fit the
+                // window with Share fight below).
+                _summaryPlan = SummaryLayout.Plan(vp.X, vp.Y, UiScaleMul, ps.Dealt.Count, ps.Taken.Count, ps.Potions.Count > 0);
+                _fontScale = _summaryPlan.Scale;
+            }
             // Full view: fit layout E to the width (RoundCards.Frame); on narrow aspect ratios or a high ui_scale
             // the whole view scales down so the log's text column keeps its minimum.
-            _fullFrame = full ? RoundCards.Frame(vp.X, 1.5f * _fontScale) : default;
+            _fullFrame = full ? ClassicLayout.Frame(vp.X, 1.5f * _fontScale) : default;
             if (full) _fontScale = _fullFrame.U / 1.5f;
             // The summary and the full view scroll in different units: each opens at the top of the log.
             if (full != _lastFull) { _logOffset = 0; _logAtBottom = false; _lastFull = full; }
@@ -465,8 +487,9 @@ internal sealed class DamageDetailView
             }
             else
             {
-                _w = SummaryWidth; _h = SummaryHeight;
-                _container.SetPosition(new Vector2(40f, Math.Max(10f, (vp.Y - _h) * 0.5f)));
+                var pb = _summaryPlan.Panel;
+                _w = pb.W; _h = pb.H;
+                _container.SetPosition(new Vector2(pb.X, pb.Y));
             }
             _container.SetSize(new Vector2(_w, _h));
             _dim.Visible = full;
@@ -483,17 +506,8 @@ internal sealed class DamageDetailView
             }
             _bg.Visible = !full;
             if (!full) { _bg.SetPosition(Vector2.Zero); _bg.SetSize(new Vector2(_w, _h)); }
-            _bgShadow.Visible = false;
+            if (!full) PanelFrame.Apply(_bg, _fontScale);
             SummaryFrame = full ? new Rect2() : new Rect2(_container.Position, new Vector2(_w, _h));
-            if (!full && EnsureNativePanel())
-            {
-                // The hover-tip frame's art sits in its outer margins (content inset L22 T16 R45 B28), so
-                // grow the frame outward around the unchanged content layout instead of shifting the text.
-                var r = new Rect2(-12f, -8f, _w + 47f, _h + 26f);
-                _bg.SetPosition(r.Position); _bg.SetSize(r.Size);
-                _bgShadow.Visible = true; _bgShadow.SetPosition(r.Position); _bgShadow.SetSize(r.Size);
-                SummaryFrame = new Rect2(_container.Position + r.Position, r.Size);
-            }
             _barLayer.SetSize(new Vector2(_w, _h));
             _boxLayer.SetSize(new Vector2(_w, _h));
 
@@ -512,10 +526,10 @@ internal sealed class DamageDetailView
             // The click is detected by polling _closeRect in UpdateMouse.
             if (full)
             {
-                float bw = 120f * _fontScale, bh = 84f * _fontScale;
-                float bx = pad, by = _h - bh - pad * 0.5f;
+                var (backRect, reserve) = ScreenLayout.BackButton(vp.X, vp.Y, UiScaleMul);   // the same rect the screens' plans avoid
+                float bw = backRect.W, bh = backRect.H, bx = backRect.X, by = backRect.Y;
                 _closeRect = new Rect2(bx, by, bw, bh);
-                _bottomReserve = bh + pad;                    // distance from screen bottom to keep the sidebar clear of the button
+                _bottomReserve = reserve;                     // distance from screen bottom to keep the sidebar clear of the button
 
                 // Ease the three animation scalars toward their targets (~framerate-independent enough).
                 const float k = 0.25f;
@@ -529,6 +543,8 @@ internal sealed class DamageDetailView
                 var piv = new Vector2(bw * 0.5f, bh * 0.5f);
 
                 _btn.Visible = true;
+                int br = PanelFrame.Radius(_fontScale), bb = Math.Max(2, (int)Math.Round(2f * _fontScale));
+                if (_btnStyle.CornerRadiusTopLeft != br || _btnStyle.BorderWidthTop != bb) { _btnStyle.SetCornerRadiusAll(br); _btnStyle.SetBorderWidthAll(bb); }
                 _btn.SetPosition(new Vector2(bx, by)); _btn.SetSize(new Vector2(bw, bh));
                 _btn.PivotOffset = piv; _btn.Scale = new Vector2(scale, scale); _btn.Modulate = mod;
 
@@ -541,10 +557,11 @@ internal sealed class DamageDetailView
             else if (SummaryMode)
             {
                 // Compact ✕ in the summary's top-right corner — mouse dismiss (click polled via _closeRect).
-                float bs = 26f, bx = _w - bs - 10f, by = 6f;
+                var cb = _summaryPlan.Close;
+                float bs = cb.W, bx = cb.X, by = cb.Y;
                 _closeRect = new Rect2(bx, by, bs, bs);
                 _btn.Visible = false;
-                UiTheme.Apply(_btnGlyph, 18, UiTheme.Cream);
+                UiTheme.Apply(_btnGlyph, Math.Max(Design.Type.Small, (int)Math.Round(Design.Type.Title * _fontScale)), Design.Ink);
                 _btnGlyph.Text = "✕";
                 _btnGlyph.Visible = true;
                 _btnGlyph.PivotOffset = Vector2.Zero; _btnGlyph.Scale = Vector2.One; _btnGlyph.Modulate = Colors.White;
@@ -552,56 +569,50 @@ internal sealed class DamageDetailView
             }
             else { _btn.Visible = false; _btnGlyph.Visible = false; _closeRect = new Rect2(); }
 
-            int slot = Math.Min(snap.LocalSlot, snap.PlayerCount - 1);
-            if (slot < 0) slot = 0;
-            var ps = (slot < snap.PerPlayer.Length) ? snap.PerPlayer[slot] : new PlayerSources();
-            var color = palette[Math.Min(slot, palette.Length - 1)];
-            string who = (snap.PlayerCount > 1 && slot < snap.Labels.Length) ? $" – {snap.Labels[slot]}" : "";
             int cur = 0, barCur = 0, iconCur = 0, boxCur = 0;
             _frameCur = 0;
 
-            if (full)
+            _screenFull = false;
+            _summaryLog = false;
+            _hot.Clear();
+            if (full && Redesign)
+                RenderScreens(ref cur, ref barCur, ref iconCur, ref boxCur, snap, palette, top);
+            else if (full)
             {
+                _sidebarDealer = color;
                 RenderFull(ref cur, ref barCur, ref iconCur, ref boxCur, snap, ps, palette, top, pad,
                     (recap ? "Run Recap" : "Combat Stats") + who);
             }
             else
             {
-                // ----- Summary: header, the Dealt/Taken columns, the potions row, then the log -----
-                // Source rows are capped so the log keeps LogMinRows.
-                float vgap = 12f;
-                float colTop = headerY + 32f;
-                float colHeadH = 24f;                                     // column heading -> first row (RenderColumn)
-                float logMinH = LogHeadH + RoundCards.CardHeight(LogMinRows, CardMetrics.Scaled(SummaryU));
-                float potH = ps.Potions.Count > 0 ? 24f : 0f;          // potions used: one row under the columns
-                float colsLimit = LogListBottom - potH - vgap - logMinH;
-                int srcCount = Math.Max(1, Math.Max(ps.Dealt.Count, ps.Taken.Count));   // empty column = one "—" row
-                int fitRows = (int)((colsLimit - (colTop + colHeadH)) / rowH);
-                int rowCap = Math.Min(fitRows, SummaryMaxRows);
-                // Overflowing columns spend their last line on "+ N more".
-                int maxRows = Math.Max(1, srcCount <= rowCap ? rowCap : rowCap - 1);
-                int colLines = Math.Min(srcCount, maxRows) + (srcCount > maxRows ? 1 : 0);
-                float colBottom = colTop + colHeadH + colLines * rowH;
-                float potY = colBottom + (potH > 0f ? vgap * 0.5f : 0f);
-                if (potH > 0f) colBottom = potY + potH;
+                // ----- Summary (S3): title, the Dealt / Taken columns, the potions row, then the shared log -----
+                var plan = _summaryPlan;
+                float s = plan.Scale;
+                _labelsNow = snap.Labels;
+                _summarySnap = snap; _summarySlot = slot;
+                LocalSlotNow = snap.PlayerCount > 1 ? snap.LocalSlot : -1;
+                _maxOffset = 0; _visible = 1; _logOffset = 0;       // only the log scrolls, by whole items (L3)
+                RenderScrollbar(false, 0f, 0f, -100f, 0f, 0);
+                Text(ref cur, "Combat Summary" + who, plan.Title.X, plan.Title.Y, Design.Type.Title, Design.Gold, FontRole.Bold, plan.Title.W);
+                RenderSourceColumn(ref cur, ref barCur, ref iconCur, ref boxCur, plan.Dealt, plan.HeadY, plan.RowsTop, plan.RowH, "Dealt",
+                    ps.Dealt, ps.DealtTotal, plan.DealtShown, plan.DealtMore, color, Design.Ink, false, s);
+                RenderSourceColumn(ref cur, ref barCur, ref iconCur, ref boxCur, plan.Taken, plan.HeadY, plan.RowsTop, plan.RowH, "Taken",
+                    ps.Taken, ps.TakenTotal, plan.TakenShown, plan.TakenMore, Design.Taken, Design.TakenText, true, s);
+                if (ps.Potions.Count > 0) RenderPotionRow(ref cur, ref iconCur, ref boxCur, plan.Potions, ps.Potions, s);
 
-                // The close key lives in the close button's hover tip ("Close (C)"), so the header is just the
-                // title, shrunk to fit beside the corner close button.
-                float headerMaxW = (_closeRect.Size.X > 0f ? _closeRect.Position.X - 6f : _w - 10f) - 10f;
-                var header = Next(ref cur, 16, UiTheme.Gold, FontRole.Bold, "Combat Summary" + who, headerMaxW);
-                header.SetPosition(new Vector2(10f, headerY));
-
-                RenderColumn(ref cur, ref barCur, ref iconCur, leftX, colTop, colW, rowH, maxRows, false, "DEALT", ps.Dealt, ps.DealtTotal, color, false);
-                RenderColumn(ref cur, ref barCur, ref iconCur, rightX, colTop, colW, rowH, maxRows, false, "TAKEN", ps.Taken, ps.TakenTotal, ATaken, true);
-                if (potH > 0f) RenderPotions(ref cur, ref iconCur, leftX, potY, _w - pad * 2f, ps.Potions, false);
-                RenderSummaryLog(ref cur, ref barCur, ref iconCur, ref boxCur, snap, palette, colBottom + vgap);
+                var hits = snap.FightHits;
+                var fv = EnsureFight(hits, snap.PlayerCount);
+                var (items, shown) = PrepareLog(fv, LogMode.Summary, FightKey(LogMode.Summary, 0, LiveFight), hits.Count, plan.Log.H / s);
+                RenderCombatLog(ref cur, ref barCur, ref iconCur, ref boxCur, fv, items, shown,
+                    CombatLogLayout.Columns(plan.Log.X, plan.Log.W, s), plan.LogHeadY, plan.Log.Y, palette, s, LogMode.Summary, hits, LiveFight);
+                _summaryLog = true;
             }
 
             for (int i = cur; i < _labels.Count; i++) _labels[i].Visible = false;
             for (int i = barCur; i < _bars.Count; i++) _bars[i].Visible = false;
             for (int i = iconCur; i < _icons.Count; i++) _icons[i].Visible = false;
             for (int i = boxCur; i < _boxes.Count; i++) _boxes[i].Panel.Visible = false;
-            for (int i = _frameCur; i < _frames.Count; i++) { _frames[i].Frame.Visible = false; _frames[i].Shadow.Visible = false; }
+            for (int i = _frameCur; i < _frames.Count; i++) _frames[i].Visible = false;
         }
         catch (Exception ex)
         {
@@ -620,39 +631,47 @@ internal sealed class DamageDetailView
             foreach (var b in _bars) b.Visible = false;
             foreach (var i in _icons) i.Visible = false;
             foreach (var b in _boxes) b.Panel.Visible = false;
-            foreach (var f in _frames) { f.Frame.Visible = false; f.Shadow.Visible = false; }
+            foreach (var f in _frames) f.Visible = false;
         }
         catch { }
     }
 
     // ===== Full view: layout E (sidebar + round cards) =====
-    // Mockup colors (sts2-saves layouts "Combined"), shared by the sidebar tiles, source bars and card rows.
-    private static readonly Color EPanel = new Color("12222a"), EBorder = new Color("24363d"), ERowLine = new Color("1b2c33");
-    private static readonly Color ETrack = new Color("1d2f36"), EBarTrack = new Color("172328"), EDot = new Color("6b7a80");
-    private static readonly Color EDealt = new Color("7fc4ef"), ETaken = new Color("ef6a62");
+    // Colours: Design tokens (Ui/Design.cs), named for their use in the classic sidebar.
+    private static Color EPanel => Design.Panel;
+    private static Color EBorder => Design.Rule;
+    private static Color ERowLine => Design.Raised;
+    private static Color ETrack => Design.Track;
+    private static Color EBarTrack => Design.Raised;
+    private static Color EDot => Design.Axis;
+    private static Color EDealt => Design.Dealt;
+    private static Color ETaken => Design.Taken;
     // Amount text in the kind's color, shared by the summary and the full view (LogPalette: >= 4.5:1 on the panels).
-    private static readonly Color ATaken = new Color(LogPalette.Taken), ASaved = new Color(LogPalette.Saved),
-        AHealed = new Color(LogPalette.Healed), ADealt = new Color(LogPalette.Dealt);
-    private static readonly Color ESavedBar = new Color("6fb7ff"), EHealedBar = new Color("6cc36a"), ECream = new Color("efe6cf");
+    private static Color ATaken => Design.TakenText;
+    private static Color ASaved => Design.Saved;
+    private static Color AHealed => Design.Healed;
+    private static Color ADealt => Design.Ink;
+    private static Color ESavedBar => Design.Saved;
+    private static Color EHealedBar => Design.Healed;
+    private static Color ECream => Design.Ink;
+    private Color _sidebarDealer = Design.Dealt;   // the sidebar player's class colour, for its Dealt tile
     private static readonly (string Label, Color Bg, Color Caption, Color Value)[] ETiles =
     {
-        ("Dealt", new Color("172a32"), new Color("9fb6bf"), new Color("7fc4ef")),
-        ("Taken", new Color("2a1719"), new Color("c9a3a0"), new Color(LogPalette.Taken)),
-        ("Saved", new Color("15233a"), new Color("a3b6d0"), new Color(LogPalette.Saved)),
-        ("Healed", new Color("162a1c"), new Color("a3c6a8"), new Color(LogPalette.Healed)),
+        ("Dealt", Design.TileDealt, Design.Muted, Design.Dealt),   // drawn in the player's class colour (C1)
+        ("Taken", Design.TileTaken, Design.Muted, Design.TakenText),
+        ("Saved", Design.TileSaved, Design.Muted, Design.Saved),
+        ("Healed", Design.TileHealed, Design.Muted, Design.Healed),
     };
     // Native look (native_visuals): the game's hover-tip frame for panels, its title shadow, the scrollbar track's
     // tint for dividers and the HP bar track's dark inset for bar tracks.
     private const string ETopBarHeart = "res://images/atlases/ui_atlas.sprites/top_bar/top_bar_heart.tres";
     private const string EBufferIcon = "res://images/atlases/power_atlas.sprites/buffer_power.tres";
-    private static readonly Color ETextShadow = new(0f, 0f, 0f, 0.25098f);       // hover_tip.tscn title shadow
-    private static readonly Color EHpTrack = new(0f, 0f, 0f, 0.55f);             // health bar track (as the forecast's)
+    private static Color ETextShadow => Design.Shadow;      // hover_tip.tscn title shadow
+    private static Color EHpTrack => Design.HpTrack;        // health bar track (as the forecast's)
     private bool _eNative;
     private FullFrame _fullFrame;
     private bool _lastFull;
-    private readonly List<CardItem> _cards = new();
-    private readonly List<(long Dealt, long Taken)> _cardScales = new();   // each card's fight scale (RoundCards.FightScales)
-    private static readonly Color EMuted = new Color("9fb6bf");
+    private static Color EMuted => Design.Muted;
     private readonly long[] _tileValues = new long[4];
     private (long, long, string)? _blockText;
 
@@ -669,7 +688,7 @@ internal sealed class DamageDetailView
     {
         if (_countTexts.TryGetValue((n, kind), out var t)) return t;
         if (_countTexts.Count > 4000) _countTexts.Clear();
-        t = kind switch { 0 => $"{RoundCards.CompactAmount(n)} dealt", 1 => $"{RoundCards.CompactAmount(n)} taken", 3 => $"+ {n} more", _ => n.ToString() };
+        t = kind switch { 0 => $"{ClassicLayout.CompactAmount(n)} dealt", 1 => $"{ClassicLayout.CompactAmount(n)} taken", 3 => $"+ {n} more", _ => n.ToString() };
         _countTexts[(n, kind)] = t;
         return t;
     }
@@ -690,61 +709,46 @@ internal sealed class DamageDetailView
         var head = Next(ref cur, 33, UiTheme.Gold, FontRole.Bold, shadow: _eNative);
         head.Text = "Combat Log";
         head.SetPosition(new Vector2(logX, sideY));
+        // The log is the shared collapsible log (rule L1), as on the redesigned screens.
         float viewTop = sideY + 30f * u + 14f * u;
         float viewH = Math.Max(40f * u, _h - 28f * u - viewTop);
-        RenderCards(ref cur, ref barCur, ref iconCur, ref boxCur, snap.Log, palette, snap.PlayerCount > 1,
-            logX, logRight - logX, viewTop, viewH, u, f.BarW);
-        RenderScrollbar(true, viewTop, viewH, logRight + pad * 0.4f, 8f, _visible + _maxOffset);
+        _maxOffset = 0; _visible = 1; _logOffset = 0;
+        RenderScrollbar(true, 0f, 0f, -100f, 0f, 0);
+        _labelsNow = snap.Labels;
+        var mode = RecapMode ? LogMode.Stored : LogMode.Live;
+        var fv = EnsureFight(snap.FightHits, snap.PlayerCount);
+        float k = _fontScale;
+        var (items, shown) = PrepareLog(fv, mode, FightKey(mode, 0, LiveFight), snap.FightHits.Count, viewH / k);
+        RenderCombatLog(ref cur, ref barCur, ref iconCur, ref boxCur, fv, items, shown, CombatLogLayout.Columns(logX, logRight - logX, k),
+            sideY + 30f * u, viewTop, palette, k, mode, snap.FightHits, LiveFight);
+        _summaryLog = true;   // its regions take clicks and hover like the summary's
     }
 
-    // The hover-tip frame and shadow styles, made once (shared by every frame panel). False when native_visuals
-    // is off or the art is missing: panels then draw as plain rounded boxes.
+    // Whether native_visuals applies (the game's fonts, title shadows and tile icons); panels are flat either way (P1).
     private bool EnsureFrameStyles()
     {
-        if (!GameAssets.Enabled) return false;
-        try
-        {
-            _eFrameStyle ??= GameAssets.NativePanel();
-            _eShadowStyle ??= GameAssets.NativePanelShadow();
-        }
-        catch { }
-        return _eFrameStyle != null;
+        return GameAssets.Enabled;
     }
 
-    // A panel behind content: the game's hover-tip frame (with its shadow) sized so its VISIBLE box is the rect
-    // (NativeLook: 9-slice margins are texture px, so the node is drawn at 1080p size and scaled), else a plain
-    // rounded box in the mockup's colors.
+    // A panel of the takeover (recap cards, the act chart, the fight screen's boxes): the shared flat frame (P1), the
+    // same as the in-combat panel; no hover-tip bevel. `u` is kept for the callers' signature.
     private void PanelBg(ref int boxCur, float x, float y, float w, float h, float u)
     {
         if (w <= 0f || h <= 0f) return;
-        // The hover-tip 9-slice needs ~75 texture px of height (its top and bottom margins); a card sliver cut by the
-        // scroll edge would squish it, so short panels stay plain boxes.
-        if (!_eNative || h < 75f * _fontScale) { Box(ref boxCur, x, y, w, h, EPanel, EBorder, 1f, 6f * u); return; }
-        (Panel Shadow, Panel Frame) f;
+        Panel f;
         if (_frameCur < _frames.Count) f = _frames[_frameCur];
         else
         {
-            f = (NativeLook.MakeFramePanel(), NativeLook.MakeFramePanel());
-            _frameLayer.AddChild(f.Shadow);
-            _frameLayer.AddChild(f.Frame);
+            f = PanelFrame.Make();
+            f.MouseFilter = Control.MouseFilterEnum.Ignore;
+            _frameLayer.AddChild(f);
             _frames.Add(f);
         }
         _frameCur++;
-        float sc = Math.Max(0.1f, _fontScale);
-        var size = new Vector2(w / sc + NativeLook.OverhangX, h / sc + NativeLook.OverhangY);
-        Th.Stylebox(f.Frame, "panel", _eFrameStyle!);
-        if (_eShadowStyle != null) Th.Stylebox(f.Shadow, "panel", _eShadowStyle);
-        Place(f.Frame, x, y, size, sc);
-        Place(f.Shadow, x, y, size, sc);
-        f.Shadow.Visible = _eShadowStyle != null;
-
-        static void Place(Panel p, float x, float y, Vector2 size, float sc)
-        {
-            p.Scale = new Vector2(sc, sc);
-            p.SetPosition(new Vector2(x, y));
-            p.SetSize(size);
-            p.Visible = true;
-        }
+        PanelFrame.Apply(f, Math.Max(0.1f, _fontScale));
+        f.SetPosition(new Vector2(x, y));
+        f.SetSize(new Vector2(w, h));
+        f.Visible = true;
     }
 
     private void RenderSidebar(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, SourceSnapshot snap,
@@ -777,7 +781,8 @@ internal sealed class DamageDetailView
         {
             float tx = ix + (i % 2) * (tw + tg), ty = cy + (i / 2) * (th + tg);
             var tile = ETiles[i];
-            Box(ref boxCur, tx, ty, tw, th, tile.Bg, default, 0f, 4f * u);
+            if (i == 0) tile = tile with { Bg = Design.TileOf(_sidebarDealer), Value = _sidebarDealer };   // C1
+            Box(ref boxCur, tx, ty, tw, th, tile.Bg, default, 0f, Design.Space.XS * _fontScale);
             // Native: the game's icon for the stat at the tile's left; caption and number centered beside it.
             float textX = tx, textW = tw;
             var tileTex = _eNative ? TileIcon(i) : null;
@@ -812,15 +817,15 @@ internal sealed class DamageDetailView
             cy += 22f * u + gap;
         }
 
-        // Top sources: dealt then taken, name + amount over a 6 px bar, sharing the room left (RoundCards.SidebarPlan:
+        // Top sources: dealt then taken, name + amount over a 6 px bar, sharing the room left (ClassicLayout.SidebarPlan:
         // a "+ N more" row when they don't all fit). Potions at the foot give way first; with no room for a row the
         // heading is left out too.
         float headH = 22f * u + gap * 0.75f;
-        var plan = RoundCards.SidebarPlan(bottom - potH - cy - headH, ps.Dealt.Count, ps.Taken.Count, rowH, maxPitch, minPitch);
+        var plan = ClassicLayout.SidebarPlan(bottom - potH - cy - headH, ps.Dealt.Count, ps.Taken.Count, rowH, maxPitch, minPitch);
         if (plan.More > 0 && potH > 0f)
         {
             potH = 0f;
-            plan = RoundCards.SidebarPlan(bottom - cy - headH, ps.Dealt.Count, ps.Taken.Count, rowH, maxPitch, minPitch);
+            plan = ClassicLayout.SidebarPlan(bottom - cy - headH, ps.Dealt.Count, ps.Taken.Count, rowH, maxPitch, minPitch);
         }
         if (potH > 0f) RenderPotions(ref cur, ref iconCur, ix, bottom - potH + 4f * u, iw, ps.Potions, true);
         var (nd, nt, more, pitch) = plan;
@@ -856,9 +861,9 @@ internal sealed class DamageDetailView
             var name = Next(ref cur, 21, ECream, FontRole.Body, e.Name, Math.Max(0f, iw - (nameX - ix) - 60f * u));
             name.SetPosition(new Vector2(nameX, cy));
             float by = cy + 21f * u;
-            Box(ref boxCur, ix, by, iw, 6f * u, _eNative ? EHpTrack : ETrack, default, 0f, 3f * u);
+            Box(ref boxCur, ix, by, iw, 6f * u, _eNative ? EHpTrack : ETrack, default, 0f, 6f * u * 0.5f);   // a pill: half its height
             float bw = LogLayout.BarWidth(e.Total, max, iw, 6f * u);
-            if (bw > 0f) Box(ref boxCur, ix, by, bw, 6f * u, c, default, 0f, 3f * u);
+            if (bw > 0f) Box(ref boxCur, ix, by, bw, 6f * u, c, default, 0f, 6f * u * 0.5f);
             cy += pitch;
         }
         if (more > 0)
@@ -888,144 +893,6 @@ internal sealed class DamageDetailView
 
     // The log as round cards (RoundCards), scrolled by _logOffset steps; only what lies inside the view is drawn
     // (a card cut by the edge keeps the visible part of its panel and whole rows only).
-    private void RenderCards(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, LogEntry[] log, Color[] palette,
-                             bool coop, float x, float w, float viewTop, float viewH, float u, float barW)
-    {
-        var m = CardMetrics.Scaled(u);
-        // On the game's frame the content sits at the hover tips' text insets instead of the mockup's padding.
-        if (_eNative) m = m with { PadX = 24f * _fontScale, PadY = 17f * _fontScale };
-        Color line = _eNative ? GameAssets.ScrollTrackTint : ERowLine;
-        Color barTrack = _eNative ? EHpTrack : EBarTrack;
-        Color splitTrack = _eNative ? GameAssets.ScrollTrackTint : ETrack;
-        float contentH = RoundCards.Build(log, m, _cards);
-        _visible = RoundCards.VisibleSteps(viewH, m);
-        _maxOffset = RoundCards.MaxOffset(contentH, viewH, m);
-        if (_logAtBottom) _logOffset = _maxOffset;   // follow newest, also once the log window is full and slides
-        _logOffset = Math.Clamp(_logOffset, 0, _maxOffset);
-        _logAtBottom = _logOffset >= _maxOffset;
-        float scroll = RoundCards.ScrollY(_logOffset, contentH, viewH, m);
-        if (log.Length == 0)
-        {
-            var none = Next(ref cur, 22, EMuted);
-            none.Text = "No hits yet";
-            none.SetPosition(new Vector2(x + m.PadX, viewTop));
-            return;
-        }
-        float viewBottom = viewTop + viewH;
-        long maxAmount = LogLayout.MaxAmount(log);
-        bool oneEnemy = LogText.SingleDealtTarget(log);
-        var cols = RoundCards.Columns(x + m.PadX, w - 2f * m.PadX, u, barW);
-        float iconSz = 26f * u;
-        RoundCards.FightScales(_cards, _cardScales);
-        float dealtSlot = -1f;   // the width of "999 dealt" at the header's font, measured once per render
-
-        for (int ci = 0; ci < _cards.Count; ci++)
-        {
-            var item = _cards[ci];
-            float y0 = viewTop + item.Y - scroll, y1 = y0 + item.H;
-            if (y1 <= viewTop || y0 >= viewBottom) continue;
-            if (item.Kind == CardItemKind.FightDivider)
-            {
-                if (y0 < viewTop || y1 > viewBottom) continue;
-                var lbl = Next(ref cur, 30, UiTheme.Gold, FontRole.Bold, shadow: _eNative);
-                lbl.Text = log[item.First].Text;
-                var d = LogLayout.Divider(x, x + w, MeasureLabel(lbl), 12f * u);
-                lbl.SetPosition(new Vector2(d.LabelX, y0 + (item.H - 38f * u) * 0.5f));
-                float ly = y0 + item.H * 0.5f - 1.5f * u;
-                DividerLine(ref barCur, d.LeftLineX, d.LeftLineW, ly, 2f * u, UiTheme.Gold);
-                DividerLine(ref barCur, d.RightLineX, d.RightLineW, ly, 2f * u, UiTheme.Gold);
-                continue;
-            }
-
-            // Panel: the visible part of the card.
-            float py0 = Math.Max(y0, viewTop), py1 = Math.Min(y1, viewBottom);
-            PanelBg(ref boxCur, x, py0, w, py1 - py0, u);
-
-            // Header: "Round N" left, "<t> taken · <d> dealt" right, in the round bar's order (taken left).
-            float hy = y0 + m.PadY;
-            if (hy >= viewTop && hy + m.HeaderH <= viewBottom)
-            {
-                var rl = Next(ref cur, 30, UiTheme.Gold, FontRole.Bold, shadow: _eNative);
-                rl.Text = RoundLabel(item.Number);
-                rl.SetPosition(new Vector2(x + m.PadX, hy - 4f * u));
-                float right = x + w - m.PadX;
-                // The dealt total sits left-aligned in a slot as wide as "999 dealt", so the dot and the taken
-                // total stay put from round to round (a wider total widens the slot).
-                var dl = Next(ref cur, 22, EDealt);
-                if (dealtSlot < 0f) { dl.Text = "999 dealt"; dealtSlot = MeasureLabel(dl); }
-                dl.Text = CountText(item.Dealt, 0);
-                float slot = Math.Max(dealtSlot, MeasureLabel(dl));
-                dl.HorizontalAlignment = HorizontalAlignment.Left;
-                dl.SetPosition(new Vector2(right - slot, hy)); dl.SetSize(new Vector2(slot, 0f));
-                var dot = Next(ref cur, 22, EDot);
-                dot.Text = "·";
-                float dotX = right - slot - 16f * u;
-                dot.SetPosition(new Vector2(dotX, hy));
-                var tk = Next(ref cur, 22, ATaken);
-                tk.Text = CountText(item.Taken, 1);
-                tk.HorizontalAlignment = HorizontalAlignment.Right;
-                tk.SetPosition(new Vector2(dotX - 8f * u - 200f * u, hy)); tk.SetSize(new Vector2(200f * u, 0f));
-            }
-
-            // Round bar: taken (red) left of a line and dealt (blue) right, like negative and positive; the line
-            // is placed by the fight's biggest round each way (RoundCards.CenterBar), one damage per pixel.
-            float sy = y0 + RoundCards.SplitY(m);
-            if (sy >= viewTop && sy + m.SplitH <= viewBottom)
-            {
-                float bw = w - 2f * m.PadX, bx = x + m.PadX, r = m.SplitH * 0.5f, gap = 2f * u;
-                var (tTrack, dTrack, tw, dw) = RoundCards.CenterBar(item.Dealt, item.Taken, _cardScales[ci], bw, gap);
-                float dealtX = bx + tTrack + gap;
-                Box(ref boxCur, bx, sy, tTrack, m.SplitH, splitTrack, default, 0f, r, right: false);
-                Box(ref boxCur, dealtX, sy, dTrack, m.SplitH, splitTrack, default, 0f, r, left: false);
-                if (tw > 0f) Box(ref boxCur, bx + tTrack - tw, sy, tw, m.SplitH, ETaken, default, 0f, r, right: false);
-                if (dw > 0f) Box(ref boxCur, dealtX, sy, dw, m.SplitH, EDealt, default, 0f, r, left: false);
-            }
-
-            // Rows: icon | text | amount | bar, a thin line above each.
-            for (int i = 0; i < item.Count; i++)
-            {
-                float ry = y0 + RoundCards.RowY(i, m);
-                if (ry < viewTop || ry + m.RowH > viewBottom) continue;
-                var e = log[item.First + i];
-                var sep = NextBar(ref barCur);
-                sep.Color = line;
-                sep.SetPosition(new Vector2(x + m.PadX, ry - m.Gap * 0.5f));
-                sep.SetSize(new Vector2(w - 2f * m.PadX, Math.Max(1f, u * 0.67f)));
-
-                var tex = LogIcon(e);
-                if (tex != null)
-                {
-                    var ic = NextIcon(ref iconCur);
-                    ic.Texture = tex;
-                    ic.SetPosition(new Vector2(cols.IconX, ry + (m.RowH - iconSz) * 0.5f));
-                    ic.SetSize(new Vector2(iconSz, iconSz));
-                }
-                string text = e.AmountText == null ? e.Lead : oneEnemy && e.Kind == HitKind.Dealt ? e.ShortLead : e.Lead;
-                var tl = Next(ref cur, 28, ECream, FontRole.Body, text, cols.TextW);
-                tl.VerticalAlignment = VerticalAlignment.Center;
-                tl.SetPosition(new Vector2(cols.TextX, ry)); tl.SetSize(new Vector2(cols.TextW, m.RowH));
-                if (e.AmountText == null) continue;   // potions: no amount, no bar
-
-                var (amountColor, barColor) = e.Kind switch
-                {
-                    HitKind.Taken or HitKind.Absorbed => (ATaken, ETaken),
-                    HitKind.Buffered => (ASaved, ESavedBar),
-                    HitKind.Healed => (AHealed, EHealedBar),
-                    _ => (ADealt, coop ? palette[Math.Clamp(e.Slot, 0, palette.Length - 1)] : EDealt),
-                };
-                var al = Next(ref cur, 28, amountColor, FontRole.Numeric, e.AmountText, cols.AmountW);
-                al.HorizontalAlignment = HorizontalAlignment.Right;
-                al.VerticalAlignment = VerticalAlignment.Center;
-                al.SetPosition(new Vector2(cols.AmountX, ry)); al.SetSize(new Vector2(cols.AmountW, m.RowH));
-
-                float bh = 12f * u, by = ry + (m.RowH - bh) * 0.5f;
-                Box(ref boxCur, cols.BarX, by, cols.BarW, bh, barTrack, default, 0f, bh * 0.5f);
-                float fw = LogLayout.BarWidth(e.Amount, maxAmount, cols.BarW, bh);
-                if (fw > 0f) Box(ref boxCur, cols.BarX, by, fw, bh, barColor, default, 0f, bh * 0.5f);
-            }
-        }
-    }
-
     // A pooled rounded panel (StyleBoxFlat): `left`/`right` false square off that side's corners (a centre-line
     // bar's inner ends). Drawn beneath bars, labels and icons, in call order.
     private void Box(ref int cursor, float x, float y, float w, float h, Color bg, Color border, float borderW, float radius,
@@ -1044,6 +911,7 @@ internal sealed class DamageDetailView
             _boxes.Add(b);
         }
         cursor++;
+        bg = TakenFill.Paint(b.Panel, bg, w, h, _fontScale);   // taken bars are striped (C2)
         int bw = borderW > 0f ? Math.Max(1, (int)Math.Round(borderW)) : 0;
         int r = (int)Math.Round(Math.Min(radius, Math.Min(w, h) * 0.5f));
         var want = (bg, border, bw, r, left, right);
@@ -1062,116 +930,77 @@ internal sealed class DamageDetailView
         b.Panel.SetSize(new Vector2(w, h));
     }
 
-    private void RenderColumn(ref int cur, ref int barCur, ref int iconCur, float x, float top, float colW,
-                              float rowH, int maxRows, bool full, string title,
-                              List<SourceEntry> entries, long total, Color accent, bool taken)
+    // A summary source column (rule B4): the heading with the total, then per source its icon, name (ellipsized; the
+    // hover card has it in full), the number right-aligned just left of the bar, and the bar, every bar starting at
+    // one x and scaled to the column's largest source.
+    private void RenderSourceColumn(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, SourceColumn col, float headY,
+                                    float rowsTop, float rowH, string title, List<SourceEntry> entries, long total, int shown,
+                                    bool more, Color bar, Color num, bool taken, float s)
     {
-        var head = Next(ref cur, full ? 16 : 13, accent, FontRole.Numeric);
-        head.Text = $"{title}   {total}";
-        head.SetPosition(new Vector2(x, top));
-
-        float y = top + (full ? 30f * _fontScale : 24f);
-        if (entries.Count == 0)
-        {
-            var none = Next(ref cur, full ? 14 : 12, new Color(1f, 1f, 1f, 0.5f));
-            none.Text = "—";
-            none.SetPosition(new Vector2(x, y));
-            return;
-        }
-
-        float iconSz = full ? 24f * _fontScale : IconSize;
-        int textSize = full ? 14 : 12;
-        long max = entries[0].Total > 0 ? entries[0].Total : 1; // sorted desc
-        int shown = Math.Min(entries.Count, maxRows);
-        for (int i = 0; i < shown; i++)
+        Text(ref cur, $"{title} · {CountText(total, 2)}", col.X, headY, Design.Type.Heading, Design.Gold, FontRole.Bold, col.W);
+        float lh = LineHeight(Design.Type.Body);
+        if (entries.Count == 0) { Text(ref cur, "None", col.NameX, rowsTop + (rowH - lh) * 0.5f, Design.Type.Body, Design.Muted, width: col.NameW); return; }
+        long max = entries[0].Total > 0 ? entries[0].Total : 1;   // sorted biggest first
+        float icon = Design.Icon.Small * s, barH = Design.Space.S * s;
+        for (int i = 0; i < shown && i < entries.Count; i++)
         {
             var e = entries[i];
-            int pct = total > 0 ? (int)Math.Round(100.0 * e.Total / total) : 0;
-
-            // Bar scaled to the column's largest source, drawn behind the text.
-            float bw = colW * (float)e.Total / max;
-            var bar = NextBar(ref barCur);
-            // Full view: a dark, opaque tint of the player color so the cream source text stays legible
-            // (white-on-light fails contrast). Summary view keeps the light translucent wash.
-            bar.Color = _opaque
-                ? new Color(accent.R * 0.4f, accent.G * 0.4f, accent.B * 0.4f, 1f)
-                : new Color(accent.R, accent.G, accent.B, 0.30f);
-            bar.SetPosition(new Vector2(x - 2f, y - 1f));
-            bar.SetSize(new Vector2(Math.Max(bw, 2f), rowH - 4f));
-
-            // Card/relic icon at the row head, if we have art for this source (native_visuals: else a
-            // best-effort game icon from the source's name / an enemy-attack intent icon; else text only).
-            float textX = x;
+            float y = rowsTop + i * rowH, cy = y + rowH * 0.5f;
             var tex = e.Icon != null ? LoadTex(e.Icon) : null;
             tex ??= FallbackIcon(e.Name, e.Total, taken);
             if (tex != null)
             {
                 var ic = NextIcon(ref iconCur);
                 ic.Texture = tex;
-                ic.SetPosition(new Vector2(x, y - 1f));
-                ic.SetSize(new Vector2(iconSz, iconSz));
-                textX = x + iconSz + 4f;
+                if (e.Icon != null && GameArt.IsCardPortrait(e.Icon)) ic.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
+                ic.SetPosition(new Vector2(col.IconX, cy - icon * 0.5f)); ic.SetSize(new Vector2(icon, icon));
             }
-
-            if (GameAssets.NumericFont != null)
-            {
-                // Native: name on the left, total + share right-aligned in the game's numeric Kreon.
-                var name = Next(ref cur, textSize, UiTheme.Cream);
-                name.Text = Truncate(e.Name, full ? 24 : 18);
-                name.SetPosition(new Vector2(textX, y));
-                var val = Next(ref cur, textSize, UiTheme.Cream, FontRole.Numeric);
-                val.Text = $"{e.Total} ({pct}%)";
-                val.HorizontalAlignment = HorizontalAlignment.Right;
-                val.SetPosition(new Vector2(textX, y));
-                val.SetSize(new Vector2(Math.Max(0f, x + colW - 6f - textX), 0f));
-            }
-            else
-            {
-                var row = Next(ref cur, textSize, UiTheme.Cream);
-                row.Text = $"{Truncate(e.Name, full ? 24 : 18)}  {e.Total} ({pct}%)";
-                row.SetPosition(new Vector2(textX, y));
-            }
-            y += rowH;
+            Text(ref cur, e.Name, col.NameX, cy - lh * 0.5f, Design.Type.Body, Design.Ink, width: col.NameW);
+            Text(ref cur, CountText(e.Total, 2), col.NumberX, cy - lh * 0.5f, Design.Type.Body, num, FontRole.Numeric, col.NumberW,
+                HorizontalAlignment.Right);
+            Box(ref boxCur, col.BarX, cy - barH * 0.5f, col.BarW, barH, Design.Track, default, 0f, barH * 0.5f);
+            float fw = Math.Max(barH, col.BarW * e.Total / max);
+            Box(ref boxCur, col.BarX, cy - barH * 0.5f, Math.Min(fw, col.BarW), barH, bar, default, 0f, barH * 0.5f);
+            AddHot(Hot.SummarySource, col.X, y, col.W, rowH, taken ? 1 : 0, i);
         }
-        if (entries.Count > shown)
+        if (more)
+            Text(ref cur, $"+ {entries.Count - shown} more", col.NameX, rowsTop + shown * rowH + (rowH - LineHeight(Design.Type.Small)) * 0.5f,
+                Design.Type.Small, Design.Muted, width: col.W - (col.NameX - col.X));
+    }
+
+    // The summary's potions row: the heading, then each potion's icon with ×N; "+N" when they don't all fit. Hover a
+    // potion for its name.
+    private void RenderPotionRow(ref int cur, ref int iconCur, ref int boxCur, STS2_DamageCharts.Share.Box row, List<SourceEntry> potions, float s)
+    {
+        float lh = LineHeight(Design.Type.Heading), cy = row.Y + row.H * 0.5f;
+        var head = Text(ref cur, "Potions", row.X, cy - lh * 0.5f, Design.Type.Heading, Design.Gold, FontRole.Bold);
+        float x = row.X + MeasureLabel(head) + Design.Space.M * s, icon = Design.Icon.Small * s;
+        float step = icon + Design.Space.XS * s + Design.Type.Small * s * 1.6f + Design.Space.S * s;
+        for (int i = 0; i < potions.Count; i++)
         {
-            var more = Next(ref cur, full ? 13 : 11, new Color(1f, 1f, 1f, 0.5f));
-            more.Text = $"+ {entries.Count - shown} more";
-            more.SetPosition(new Vector2(x, y));
+            if (x + step > row.X + row.W)
+            {
+                Text(ref cur, $"+{potions.Count - i}", x, cy - LineHeight(Design.Type.Small) * 0.5f, Design.Type.Small, Design.Muted, FontRole.Numeric);
+                break;
+            }
+            var e = potions[i];
+            if ((e.Icon != null ? LoadTex(e.Icon) : null) is { } tex)
+            {
+                var ic = NextIcon(ref iconCur);
+                ic.Texture = tex;
+                ic.SetPosition(new Vector2(x, cy - icon * 0.5f)); ic.SetSize(new Vector2(icon, icon));
+            }
+            else Box(ref boxCur, x, cy - icon * 0.5f, icon, icon, Design.Button, Design.Edge, 1f, Design.Space.XS * s);
+            Text(ref cur, $"×{e.Total}", x + icon + Design.Space.XS * s, cy - LineHeight(Design.Type.Small) * 0.5f, Design.Type.Small,
+                Design.Muted, FontRole.Numeric);
+            AddHot(Hot.SummaryPotion, x, row.Y, step - Design.Space.S * s, row.H, i);
+            x += step;
         }
     }
 
     private readonly Dictionary<int, string> _roundLabels = new();
     private string? _healIconPath;
     private bool _healIconResolved;
-
-    // The summary's combat log: the full view's round cards (RenderCards), scaled to the summary's width by the same
-    // rules (RoundCards.LogColumn: the text keeps its minimum, the bar track gives way first). Row text at about
-    // 13 px at ui_scale 1 (SummaryU = 0.7 mockup px per px x 1.5 / 1.5).
-    private const float SummaryU = 0.7f;
-
-    private void RenderSummaryLog(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, SourceSnapshot snap,
-                                  Color[] palette, float top)
-    {
-        const float pad = 14f, sbSpace = 10f;
-        var head = Next(ref cur, 13, UiTheme.Gold, FontRole.Bold);
-        head.Text = "Combat Log";
-        head.SetPosition(new Vector2(pad, top));
-        float viewTop = top + LogHeadH;
-        float viewH = Math.Max(1f, LogListBottom - viewTop);
-        float logW = _w - 2f * pad - sbSpace;
-        var (u, barW) = RoundCards.LogColumn(logW, SummaryU * Math.Clamp(UiScaleMul, 0.5f, 4f));
-        float scale = _fontScale;
-        _fontScale = u / 1.5f;                     // RenderCards sizes text by the view's scale
-        try
-        {
-            _eNative = EnsureFrameStyles();
-            RenderCards(ref cur, ref barCur, ref iconCur, ref boxCur, snap.Log, palette, snap.PlayerCount > 1,
-                pad, logW, viewTop, viewH, u, barW);
-        }
-        finally { _fontScale = scale; }
-        RenderScrollbar(false, viewTop, viewH, _w - pad + 2f, 6f, _visible + _maxOffset);
-    }
 
     // The log's scrollbar at x = sbX over [listTop, listTop + regionH], from _logOffset/_maxOffset/_visible;
     // `units` is the scrollable content in scroll steps (for the fallback grabber's length).
@@ -1268,24 +1097,6 @@ internal sealed class DamageDetailView
         catch { try { _dim.Material = null; } catch { } }
     }
 
-    // Summary frame: the game's hover-tip panel art (plus its drop shadow), applied once when available.
-    private bool EnsureNativePanel()
-    {
-        if (_nativePanel) return true;
-        try
-        {
-            var panel = GameAssets.NativePanel();
-            if (panel == null) return false;
-            var shadow = GameAssets.NativePanelShadow();
-            Th.Stylebox(_bg, "panel", panel);
-            if (shadow != null) Th.Stylebox(_bgShadow, "panel", shadow);
-            else Th.Stylebox(_bgShadow, "panel", new StyleBoxEmpty());
-            _nativePanel = true;
-        }
-        catch { }
-        return _nativePanel;
-    }
-
     // native_visuals fallback for a source row with no stamped icon. Taken-side labels never carry an icon
     // and pets/statuses may not, so first try the game's own sprite for the name (English titles map onto
     // power/relic/potion atlas entries, e.g. "Poison" -> poison_power.tres); else, for damage taken from a
@@ -1314,30 +1125,9 @@ internal sealed class DamageDetailView
     {
         if (w <= 0f) return;
         var line = NextBar(ref barCur);
-        line.Color = color;
+        line.Color = TakenFill.Paint(line, color, w, thick, _fontScale);
         line.SetPosition(new Vector2(x, y));
         line.SetSize(new Vector2(w, thick));
-    }
-
-    // A log line's icon: Buffer lines the Buffer power, heals a heal icon, else the hit's own art (card, power,
-    // potion), else the source's game sprite by name or an attack intent for damage taken. Every lookup is cached
-    // (LoadTex, _nameIconCache, GameAssets), so nothing is loaded per frame.
-    private Texture2D? LogIcon(in LogEntry e)
-    {
-        if (e.Kind is not HitKind kind) return null;
-        try
-        {
-            switch (kind)
-            {
-                case HitKind.Buffered:
-                    return GameAssets.Enabled ? LoadTex("res://images/atlases/power_atlas.sprites/buffer_power.tres") : null;
-                case HitKind.Healed:
-                    return HealIcon();
-            }
-            if (e.Icon != null && LoadTex(e.Icon) is { } own) return own;
-            return FallbackIcon(e.Name ?? "", e.Amount, kind is HitKind.Taken or HitKind.Absorbed);
-        }
-        catch { return null; }
     }
 
     // The game's heal intent (frame 0), else the top bar's heart; null with native_visuals off. Resolved once.
@@ -1402,6 +1192,7 @@ internal sealed class DamageDetailView
         if (cursor < _bars.Count) bar = _bars[cursor];
         else { bar = new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore }; _barLayer.AddChild(bar); _bars.Add(bar); }
         bar.Visible = true;
+        if (bar.Material != null) bar.Material = null;   // a reused taken bar's stripes (TakenFill.Paint sets them again)
         cursor++;
         return bar;
     }
@@ -1412,7 +1203,7 @@ internal sealed class DamageDetailView
     {
         int textSize = full ? 14 : 12;
         float iconSz = full ? 22f * _fontScale : 18f;
-        var green = new Color(0.55f, 0.85f, 0.55f);
+        var green = Design.Healed;
         var head = Next(ref cur, textSize, green, FontRole.Bold);
         head.Text = "POTIONS";
         head.SetPosition(new Vector2(x, y));
@@ -1426,7 +1217,7 @@ internal sealed class DamageDetailView
             float need = iconSz + 4f + label.Length * charW + 14f;
             if (cx + need > right && i > 0)
             {
-                var more = Next(ref cur, textSize, new Color(1f, 1f, 1f, 0.5f));
+                var more = Next(ref cur, textSize, Design.Alpha(Colors.White, 0.5f));
                 more.Text = $"+ {potions.Count - i} more";
                 more.SetPosition(new Vector2(cx, y));
                 break;
@@ -1463,6 +1254,8 @@ internal sealed class DamageDetailView
             _icons.Add(ic);
         }
         ic.Visible = true;
+        if (ic.StretchMode != TextureRect.StretchModeEnum.KeepAspectCentered) ic.StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered;
+        if (ic.Modulate != Colors.White) ic.Modulate = Colors.White;
         cursor++;
         return ic;
     }
@@ -1473,23 +1266,6 @@ internal sealed class DamageDetailView
     {
         try { return ResourceLoader.Exists(path) ? ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Reuse) : null; }
         catch { return null; }
-    }
-
-    // Largest size <= px (down to a readable floor) at which `text` fits `maxW`, allowing for the outline.
-    // Cached by (text, size, width): fitted labels repeat every frame and measuring goes through Godot interop.
-    // A column too narrow even at the floor gets the floor size (the label then trims with an ellipsis).
-    private readonly Dictionary<(string, int, int), int> _fitCache = new();
-    private int FitFontSize(Font? font, string text, int px, float maxW)
-    {
-        if (font == null || text.Length == 0) return px;
-        var key = (text, px, (int)maxW);
-        if (_fitCache.TryGetValue(key, out int cached)) return cached;
-        if (_fitCache.Count > 4000) _fitCache.Clear();
-        int size;
-        try { size = LogLayout.FitSize(sz => font.GetStringSize(text, HorizontalAlignment.Left, -1, sz).X + 8f, px, maxW); }
-        catch { size = px; }
-        _fitCache[key] = size;
-        return size;
     }
 
     private static string Truncate(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
@@ -1506,7 +1282,8 @@ internal sealed class DamageDetailView
                        string? fitText = null, float fitWidth = 0f, int? outline = null, bool shadow = false)
     {
         if (_opaque) color = new Color(color.R, color.G, color.B, 1f);
-        int fs = Math.Max(1, (int)Math.Round(fontSize * _fontScale));
+        // T1: never below the Small type size after scaling.
+        int fs = Math.Max(Design.Type.Small, (int)Math.Round(fontSize * _fontScale));
         Label lbl;
         if (cursor < _labels.Count) lbl = _labels[cursor];
         else { lbl = UiTheme.MakeLabel(fs, color); _container.AddChild(lbl); _labels.Add(lbl); }
@@ -1515,7 +1292,7 @@ internal sealed class DamageDetailView
         {
             Font? measure = roleFont ?? UiTheme.DefaultFont;   // what UiTheme.Apply below will use
             try { measure ??= lbl.GetThemeFont("font"); } catch { }
-            fs = FitFontSize(measure, fitText, fs, fitWidth);
+            // T3: a label that doesn't fit is ellipsized at its role's size, never shrunk (the hover card has it in full).
             if (lbl.Text != fitText) lbl.Text = fitText;
         }
         // Pooled labels may have been a right-aligned, centered, sized or trimming label last frame. A fitted
@@ -1535,6 +1312,8 @@ internal sealed class DamageDetailView
         }
         else Th.RemoveColor(lbl, "font_shadow_color");
         lbl.Visible = true;
+        if (lbl.SelfModulate != Colors.White) lbl.SelfModulate = Colors.White;   // the chart canvas fades labels this way
+        if (lbl.Rotation != 0f) lbl.Rotation = 0f;   // the combat log turns its open-round chevron
         cursor++;
         return lbl;
     }

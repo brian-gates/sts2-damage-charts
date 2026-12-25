@@ -6,9 +6,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A standalone damage analytics and incoming-damage forecast mod for **Slay the Spire 2** (a Godot/C#
 game). In combat it shows a forecast of HP about to be lost (docked beside the player) and a hotkey-toggled
-by-source breakdown; after combat, a summary beside the rewards list; out of combat, a run recap. A small
-always-on dealt/taken-per-round chart sits above the forecast (`show_bars`, `bars_style`). With `native_visuals` on (default) every panel uses
-the game's own fonts, icons and frames via `Ui/GameAssets.cs`. It reads game state directly and depends on no
+by-source breakdown; after combat, a summary beside the rewards list; out of combat, a run recap. The forecast
+and a small always-on dealt/taken-per-round chart share one in-combat panel (`ForecastLayout.Combat`; the chart is
+`DamageChartView` in embedded mode drawn over `DamageForecastView`'s frame, ending with the coming enemy turn from
+`RoundChart.BuildCombat`); `show_bars`, `bars_style`, `forecast` and `combat_panel` ("merged" / "compact", toggled by
+right-clicking the panel) remove sections. Nothing in that panel may shift with the chip, a revive, "safe", lethal or
+the forecast column (guideline P3). Every panel's frame is
+`Ui/PanelFrame.cs` (flat, no game bevel). With `native_visuals` on (default) the game's own fonts and icons come via
+`Ui/GameAssets.cs`. It reads game state directly and depends on no
 other mod.
 
 ## Build & install
@@ -78,12 +83,60 @@ The views never touch tracker internals.
 each `Tick`. Mouse interaction is poll-based (`UpdateMouse`/`TakeClick`/`TryGetHover`) because GUI input
 doesn't reliably reach controls on these layers.
 - `DamageChartView` — always-on draggable compact chart (position persisted as a viewport fraction).
+- The per-round chart itself is shared: `Charts/RoundChart.cs` (pure, tested) lays it out (cells per player per round,
+  70% bars stacked by source, taken below on one damage-per-pixel scale via `ChartScale`, peak gridlines, round
+  numbers, hit cells) and `Charts/RoundChartPainter.cs` draws it through an `IRoundChartCanvas` over each view's
+  pools. `DamageChartView` and the fight screen's sidebar both use it; change the look there, not in a view.
+  Player colours come from `PlayerColors`: the website's class colours (`Ui/ClassColors.cs`), else the character's
+  `NameColor`, else the seat palette, shaded for a repeated class; taken is `UiTheme.Red` (#FF5555).
+- **Design tokens and rules**: every colour, type size, icon size and spacing value lives in `Ui/Design.cs` (pure:
+  hex strings, `Type`, `Icon`, `Space`, `Split`) and `Ui/Design.Colors.cs` (the Godot colours); `UiTheme`,
+  `LogPalette` and `ClassColors` read from it. The rules are `docs/superpowers/specs/2026-12-22-design-guidelines.md`
+  (rule IDs C1, T3, B4, L1, G3 ...; its Status section lists what is not met yet). `tests/Design/DesignRulesTests.cs`
+  scans the source (no colour literal outside `Ui/Design*.cs`, no "→" in drawn text, one log renderer, one per-round
+  chart, font-size floors) and `tests/Design/LayoutRulesTests.cs` checks every surface's pure layout code
+  (`SummaryLayout`, `CombatLogLayout`, `ScreenLayout`, `ClassicLayout`, `RoundChart`) at 1280×720, 1920×1080 and
+  3840×2160: no overlaps, inside the panel and the window, text room. Labels are ellipsized, never shrunk, and never
+  drawn below `Type.Small`.
 - `DamageDetailView` — the hotkey-toggled breakdown. Two modes: a **full-screen takeover** when
-  interactive (dim backdrop, wide columns, scrollable log via wheel/drag — wheel arrives through the
-  `SuppressPrefix` input hook, not engine GUI callbacks), and a compact click-through **summary** over
-  the rewards screen. Sized dynamically from the viewport per mode.
-- `DamageTooltipView` — hover popup near the cursor for a chart group: a round of the compact chart or of
-  the full view's per-round chart, or a fight of the recap's per-fight chart. It draws a `GroupDetail`
+  interactive, and a compact click-through **summary** over the rewards screen (wheel arrives through the
+  `SuppressPrefix` input hook, not engine GUI callbacks). The summary (S3) is laid out by `Charts/SummaryLayout.cs`
+  (pure; it scales like the Share button and leaves room for Share fight below it): the Dealt and Taken columns as
+  one-sided lists (bars from one x, the number left of the bar, names ellipsized with the full name in a hover card),
+  potions as icons, then the same combat log as the fight screen, opening on the last round. The classic layout's
+  log is that log too. The takeover draws the
+  screens in `DamageDetailView.Screens.cs`, sized in mockup px (1440x810) times the viewport scale:
+  - the **fight screen** (in combat, live on the last page; and a recap fight's click-through): sidebar split
+    bars and the shared per-round chart (all rounds; rows from `FightRounds.ToChartRows`; rounds the log has scrolled
+    away from dimmed), then the **combat log**: one column, a collapsible block per round in order, ending with the
+    outcome line (`FightMeta.Outcome`, set at combat end, never written). A round's summary row has its taken | dealt
+    split bar, the cards played (per player and source, edged in the class colour), the enemy hits and a line count;
+    open, one line per merged hit with who / ability / target and a split bar on the same centre line. Every split
+    bar (sidebar, summaries, lines) is `SplitAt`. The log is drawn by `Charts/CombatLogView.cs`, its columns by
+    `Charts/CombatLogLayout.cs` (pure); the fight screen and the recap are placed by `Charts/ScreenLayout.cs` (pure). Stored fights open collapsed; live, the newest round is open and the
+    log stays at its bottom. Hovering a chart round previews it open, clicking opens and highlights it; "Expand all" /
+    "Collapse all" in the header; the wheel scrolls whole items, and only when the log overflows. The log's model is
+    `Tracking/FightLog.cs` (pure: `RoundFold` fold state, items, windowed scrolling, summary groupings, the split
+    scale, the outcome line) over `Tracking/FightRounds.cs` (pure): hits folded per round into icon rows keyed by
+    (kind, who, ability, target), with ×N. Badges use the game's own art, resolved at runtime by
+    `Ui/GameArt.cs` (pure path mapping mirroring the game's getters): a player is their class icon
+    (`character_icon_<entry>`) in a ring of the class colour; an enemy (the game has no monster portraits) is the
+    fight's room art, i.e. the boss's map icon (`EncounterModel.BossNodePath` + `.png`, else its `run_history` icon), the
+    elite or the monster room icon; card sources show their portrait cropped to cover, a plain monster attack the
+    attack intent. Every lookup falls back to the drawn badge (letter circle, initials square). `FightMeta` carries
+    `EncounterId`/`BossNodePath` for this (never written to the runs file).
+  - the **run recap**: player cards sized to their content (`RecapRows.FitCards`: top 8 sources with one or two
+    players, top 4 with more, fewer only when space runs out) and the act chart below them (one slot per floor of
+    the current act, `Tracking/ActChart.cs` + `ScreenLayout.ActChart`; fights fill their floor, other floors and
+    floors ahead are dashed; boss / elite icons as markers), from `Tracking/RecapRows.cs` (pure: top N + "Everything else", share bars, the chart split,
+    hover-card details). The mod passes `Run` (the
+    `RunAggregate`), which now also keeps each fight's raw hits (`FightHits`), run-wide hit counts and
+    potions, and `SourceByFight` for a source row's hover card.
+  Hover regions and click targets are recorded while drawing (`_hot`) and read by `UpdateMouse`/`TryGetHover`;
+  the mod shows the hover card via `ShowDetailTips`. `classic_detail: true` falls back to the old layout E
+  (`RenderFull`: sidebar + scrolling round-card log).
+- `DamageTooltipView` — hover popup near the cursor for a chart group: a round of the compact chart, or
+  any `GroupDetail` the full view hands it (a round row, a recap source row or fight). It draws a `GroupDetail`
   (`Tracking/GroupDetail.cs`, pure: the model, per-round/per-fight builders and the group hit-test). Per-fight
   detail comes from `RunAggregate.FightDetail`, which keeps each fight's by-source breakdown plus a
   `FightMeta` (floor, encounter name, Elite/Boss, rounds) captured best-effort at combat start.

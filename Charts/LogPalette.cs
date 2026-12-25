@@ -1,4 +1,5 @@
 using System;
+using STS2_DamageCharts.Ui;
 
 namespace STS2_DamageCharts.Charts;
 
@@ -8,14 +9,16 @@ namespace STS2_DamageCharts.Charts;
 // colors from them once. Bars keep their own fills (they carry no text).
 internal static class LogPalette
 {
-    public const string Dealt = "efe6cf";    // cream, as the line text
-    public const string Taken = "ff8a80";    // brighter than the old ff5555 / ef6a62
-    public const string Saved = "a8d8ff";    // Buffer
-    public const string Healed = "9fe39b";
+    // The values are Design tokens (Ui/Design.cs); this names their use as amount text.
+    public const string Dealt = Design.Hex.Ink;
+    public const string Taken = Design.Hex.TakenText;
+    public const string Saved = Design.Hex.Saved;
+    public const string Healed = Design.Hex.Healed;
 
     // The backgrounds amounts are drawn on: the card / sidebar panel, its lighter track tint, the summary's dark
     // panel and the Taken tile.
-    public const string CardPanel = "12222a", Track = "1d2f36", SummaryPanel = "0a0d14", TakenTile = "2a1719";
+    public const string CardPanel = Design.Hex.Panel, Track = Design.Hex.Track, SummaryPanel = Design.Hex.Backdrop,
+        TakenTile = Design.Hex.TakenTile, Button = Design.Hex.Button, Raised = Design.Hex.Raised;
 
     // WCAG relative luminance of an sRGB hex color.
     public static double Luminance(string hex)

@@ -9,23 +9,44 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
   enemy intents, damage over time, Infection and self-damage cards, Block, Osty and Wuppy, Buffer, Intangible,
   Tungsten Rod, Beating Remnant, Regen, and end-of-turn Block
   (Plating, Orichalcum, Cloak Clasp, Frost orbs, and an ally's Frost while their Hibernate is up); ignores enemies that will die to Poison before they act. A thin
-  HP bar previews the loss. Reads **Safe** when nothing can hurt you and pulses when the turn can kill
+  HP bar previews the loss. Shows a green heart when nothing can hurt you and pulses when the turn can kill
   you; when a Lizard Tail or Fairy in a Bottle would revive you, it names it instead of pulsing. Hover it for the per-round HP-lost history and an itemized list of sources.
-- **Damage Out | In / Round**: a small always-on chart stacked above the forecast, damage dealt vs taken
-  for the last 8 rounds; hover a round for its breakdown. `show_bars: false` hides it, `bars_style:
-  "full"` swaps in the larger chart.
-- **Combat stats** (hotkey, default **C**): a full-screen breakdown of damage **dealt** and **taken**
-  **by source**, a per-round chart (hover a round for each player's damage by source that round), the run so far, potions used, and a scrollable combat log (mouse
-  wheel, trackpad or scrollbar). Card and pet hits are always named, and so is much of the damage from
-  powers (Poison, Thorns), relics and potions; the rest shows as `Unknown`.
-  A hit your Buffer cancelled shows as its own highlighted line, such as `Cultist → you  24 (Buffer)`, with the HP it saved.
-- **End-of-combat summary**: a compact version beside the rewards list after each fight, with potions
-  used. C hides and shows it until you move on.
-- **Run recap**: the same hotkey out of combat (e.g. on the victory/death screen) opens a run-wide recap
-  of dealt / taken / healed / block (plus absorbed, when a pet like Wuppy or Osty took hits for you), by
-  source and per fight. Hover a fight in the recap's chart for its
-  floor, encounter (Elite/Boss tagged), rounds, and each player's top damage dealt and taken sources,
-  healing and block.
+- **Damage Out | In / Round**: a small always-on chart beside the forecast, in the same panel: damage dealt (up)
+  vs taken (down, striped) for the most recent rounds that fit, ending with the coming enemy turn as a dashed bar
+  at the same scale (its round number in gold). One small early round doesn't fill the chart: each side spans at
+  least a tenth of your max HP. Click anywhere on the panel (the number, the HP line, the bar or the chart) for combat
+  stats; drag it to move it (a press that travels a few px is a drag, never a click). Clicks the game handles, like a
+  potion's Drink button over the panel, are left to the game. Right-click the panel to switch
+  to the forecast alone (`combat_panel`). Hover a player's bar for that round's breakdown, the dashed bar for
+  the forecast's breakdown. Players are drawn in the website's class
+  colours (Ironclad, Silent, Defect, Regent, Necrobinder; other characters keep the game's own colour), a second
+  player of the same class in a shade of it. `show_bars: false` leaves the forecast alone in the panel, `forecast:
+  false` the chart alone; `bars_style: "full"` swaps in the larger chart in its own panel.
+- **Combat stats** (hotkey, default **C**): a full-screen fight screen. A sidebar shows each player's damage
+  taken | dealt as a split bar and the same per-round chart as in combat, over every round of the fight (hover a
+  player's bar for the round's breakdown and to preview that round in the log, click it to open the round there). Beside it, the
+  **combat log**: one column, a block per round from first to last, ending with how the fight ended ("Gremlin Nob
+  dies · Victory in 6 rounds"). Each round starts as one summary row: the round's taken | dealt bar, the cards
+  played (edged in the player's class colour), the enemy's hits (sword, target, amount) and how many lines it has.
+  Click it to open the round: one line per hit with who (the player's class icon, or for an enemy the boss's map
+  icon or the elite or monster room icon), the card art, power, orb or attack icon and the target, then the hit on
+  the same centre line as the totals: HP lost in red to the left, damage dealt in blue to the right. Repeated hits
+  merge into one line with ×N; hover a line to see the names and each hit. "Expand all" opens every round; the
+  wheel scrolls the log when it is taller than the screen. In combat the current round is open at the bottom.
+  Card and pet hits are always named, and so is much of the damage from powers (Poison, Thorns), relics and
+  potions; the rest shows as `Unknown`. A hit your Buffer cancelled shows as its own line, with the HP it saved.
+- **End-of-combat summary**: a compact version beside the rewards list after each fight: dealt and taken by
+  source, potions used, and the same collapsible combat log, opened on the last round. Hover a source or a log line
+  for its card. C hides and shows it until you move on.
+- **Run recap**: the same hotkey out of combat (e.g. on the victory/death screen) opens a run-wide recap,
+  laid out like Spire Sync's run page. Each player gets a card with dealt / taken / healed / saved tiles,
+  block (plus absorbed, when a pet like Wuppy or Osty took hits for you), the potions used as their icons ("×N" when
+  used more than once, "+N" past the card's width; hover one for its name), and their top
+  sources dealt and taken (8 each with one or two players, 4 with more) plus an "Everything else" row. Each bar shows that source's share of the
+  player's total. Below that, the act chart has one slot per floor of the current act: each fight shows dealt above
+  the line and taken below, boss and elite fights are marked with their icons, and floors without a fight or still
+  ahead are dashed. Hover a source row, "Everything else" or a fight for details. Click a fight
+  to open its fight screen (with arrows to the previous and next fight).
 - **Share** (victory and death screens): a Share button that makes the run public on
   [Spire Sync](https://spiresync.app/) and copies its link. Works with Spire Sync 0.3.3 or later,
   running and signed in; otherwise the button says what to do (open Spire Sync, or sign in to it). The
@@ -161,12 +182,19 @@ After the first publish, subscribe in-client and verify the overlay loads in a r
 - `summary_on_combat_end`: set `false` to skip the end-of-combat summary.
 - `run_recap`: set `false` to disable the out-of-combat run recap (the hotkey then only toggles the
   in-combat breakdown).
+- `classic_detail`: set `true` to use the pre-1.8 full view (source columns plus a scrolling combat log)
+  for combat stats and the recap, instead of the fight screen and player cards.
 - `show_bars`: **default `true`.** Set `false` to hide the always-on Damage Out | In / Round chart.
-- `bars_style`: `"compact"` (default), the small chart above the forecast, or `"full"` for the larger one.
-- `bars_anchor`: `"forecast"` (default) stacks the chart above the forecast; dragging it switches to
-  `"free"` and remembers the spot.
-- `bars_scale`: a number (default `1.0`, range `0.75` to `2.5`) that sizes the chart on top of `ui_scale`.
-  Dragging the grip in the chart's bottom-right corner sets it and remembers it.
+- `bars_style`: `"compact"` (default), the chart inside the in-combat panel beside the forecast, or `"full"` for the
+  larger one in its own panel (dragged freely).
+- `combat_panel`: `"merged"` (default) shows the forecast and the compact chart in one panel; `"compact"` shows the
+  forecast alone: the number (a loss reads "−9 HP") and the HP bar in a small panel (hover it for what changed and any revive). Right-click the panel in combat to switch; the choice is saved. In either mode a left click on the panel
+  opens combat stats (compact has no chart, so this is its way in). The forecast card's footer reminds you of both
+  ("Click: combat stats · Right-click: compact").
+- `bars_anchor`: no longer used. The compact chart is part of the in-combat panel, which goes where the forecast
+  goes; the full chart is always placed freely. Old values are kept in the file and ignored.
+- `bars_scale`: a number (default `1.0`, range `0.75` to `2.5`) that sizes the full chart on top of `ui_scale`.
+  Dragging the grip in its bottom-right corner sets it and remembers it. The compact chart follows the panel's size.
 - `ui_scale`: a number (default `1.0`) that scales every panel (text and spacing) on top of the automatic
   resolution scaling. Bump it (e.g. `1.25`) if text reads too small.
 - `native_visuals`: **default `true`.** Set `false` for the original flat look.

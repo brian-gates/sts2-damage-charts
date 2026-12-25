@@ -33,11 +33,11 @@ internal sealed class ShareButton
     private const double NoteSeconds = 6.0;
     private const ulong PollMs = 1000;    // how often the status file is re-read while a share is followed
 
-    private static readonly Color Ink = new(0.13f, 0.08f, 0.02f);               // label on gold
+    private static Color Ink => Design.ShareInk;          // label on gold
     private static readonly Color FaceIdle = UiTheme.BrandGold;
-    private static readonly Color FaceHover = new(1f, 0.80f, 0.36f);
-    private static readonly Color FacePressed = new(0.84f, 0.60f, 0.12f);
-    private static readonly Color Rim = new(0.42f, 0.25f, 0.03f);
+    private static Color FaceHover => Design.ShareHover;
+    private static Color FacePressed => Design.SharePressed;
+    private static Color Rim => Design.ShareRim;
     private static readonly Color RimHover = UiTheme.Cream;
 
     private const float SummaryMul = 0.75f;   // the Summary spot's button is smaller than the game-over ones
@@ -166,7 +166,7 @@ internal sealed class ShareButton
         if (spot == ShareSpot.GameOver) _run = new Face(_root, "Share run", _sGlow, _sIdle);
         _fight = new Face(_root, "Share fight", _sGlow, _sIdle);
 
-        _msg = UiTheme.MakePanel(0.92f, 1f);
+        _msg = PanelFrame.Make();   // the shared flat frame (P1)
         _msg.MouseFilter = Control.MouseFilterEnum.Stop;
         _msg.Visible = false;
         _root.AddChild(_msg);
@@ -176,7 +176,7 @@ internal sealed class ShareButton
         _close = UiTheme.MakeLabel(20, UiTheme.Gray);
         _close.Text = "✕";
         _msg.AddChild(_close);
-        _get = UiTheme.MakePanel(0.9f, 1f);
+        _get = PanelFrame.Make();   // the "Get Spire Sync" box inside the message: the same frame
         _get.MouseFilter = Control.MouseFilterEnum.Ignore;
         _msg.AddChild(_get);
         _getLabel = UiTheme.MakeLabel(20, UiTheme.Gold);
@@ -259,7 +259,7 @@ internal sealed class ShareButton
             Target over = _over = Hit(mouse);
             if (_run != null) Th.Stylebox(_run.Btn, "panel", FaceStyle(Target.Run, over, mouseDown));
             Th.Stylebox(_fight.Btn, "panel", FaceStyle(Target.Fight, over, mouseDown));
-            var lit = new Color(1.25f, 1.25f, 1.25f);
+            var lit = Design.Lit;
             if (_get.SelfModulate != (over == Target.GetApp ? lit : Colors.White)) _get.SelfModulate = over == Target.GetApp ? lit : Colors.White;
 
             if (mouseDown && !_downLast) _armed = over;
@@ -545,8 +545,8 @@ internal sealed class ShareButton
         int fs = (int)Math.Round(20 * sc);
         if (sc != _msgStyledScale)
         {
-            UiTheme.RestylePanel(_msg, 0.92f, sc);
-            UiTheme.RestylePanel(_get, 0.9f, sc);
+            PanelFrame.Apply(_msg, sc);
+            PanelFrame.Apply(_get, sc);
             UiTheme.Apply(_msgText, fs, UiTheme.Cream);
             UiTheme.Apply(_getLabel, fs, UiTheme.Gold);
             _msgStyledScale = sc;
@@ -671,7 +671,7 @@ internal sealed class ShareButton
         {
             if (f.Glow.Position != btnPos) f.Glow.Position = btnPos;
             if (f.Glow.Size != btnSize) f.Glow.Size = btnSize;
-            var m = new Color(1f, 1f, 1f, glow);
+            var m = Design.Alpha(Colors.White, glow);
             if (f.Glow.Modulate != m) f.Glow.Modulate = m;
         }
     }
@@ -732,7 +732,7 @@ internal sealed class ShareButton
         sb.BorderColor = rim;
         sb.SetBorderWidthAll(border);
         sb.SetCornerRadiusAll(radius);
-        sb.ShadowColor = new Color(0f, 0f, 0f, 0.55f);
+        sb.ShadowColor = Design.ShareShadow;
         sb.ShadowSize = Math.Max(1, (int)Math.Round(6 * sc));
         sb.ShadowOffset = new Vector2(0f, 3f * sc);
         sb.AntiAliasing = true;

@@ -280,6 +280,150 @@ internal static class RunStatsFile
         return new JsonObject { ["total"] = Amount(total), ["sources"] = list };
     }
 
+    // ===== Reading a run back (the recap after Continue) =====
+
+    // One fight as the runs file kept it: its meta (floor, encounter, kind, rounds; no act, which the file doesn't
+    // store), each player slot's totals and sources (no art: the file keeps names and ids), and its hits from the
+    // log. HasLog is false when the fight has no log (dropped for size, or written before logs); Truncated when
+    // the log was cut.
+    internal sealed record RecordedFight(FightMeta Meta, PlayerSources?[] PerPlayer, List<Hit> Hits, bool HasLog, bool Truncated);
+
+    // The fights of a parsed file (ParseFights) mapped onto this session's player slots: `steamIds[slot]` is each
+    // slot's id, as the writer used them. A player of the file who isn't in this run is skipped; a fight with no
+    // player of this run is left out.
+    public static List<RecordedFight> ReadBack(List<JsonObject> fights, IReadOnlyList<string> steamIds)
+    {
+        var slotOf = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int s = 0; s < steamIds.Count; s++) if (!string.IsNullOrEmpty(steamIds[s])) slotOf.TryAdd(steamIds[s], s);
+        var list = new List<RecordedFight>();
+        foreach (var f in fights)
+        {
+            try
+            {
+                var meta = new FightMeta { Floor = ReadInt(f["floor"]), Name = ReadStr(f["encounter"]), Rounds = ReadInt(f["rounds"]) };
+                switch (ReadStr(f["kind"]))
+                {
+                    case "monster": meta.Kind = FightKind.Normal; break;
+                    case "elite": meta.Kind = FightKind.Elite; break;
+                    case "boss": meta.Kind = FightKind.Boss; break;
+                    case "event": meta.FromEvent = true; meta.Kind = FightKind.Normal; break;
+                }
+                var per = new PlayerSources?[steamIds.Count];
+                bool any = false;
+                if (f["players"] is JsonArray ps)
+                    foreach (var pn in ps)
+                    {
+                        if (pn is not JsonObject p || ReadStr(p["steam_id"]) is not { } sid || !slotOf.TryGetValue(sid, out int slot)) continue;
+                        per[slot] = ReadPlayer(p);
+                        any = true;
+                    }
+                if (!any) continue;
+                var hits = new List<Hit>();
+                bool hasLog = f["log"] is JsonObject, truncated = false;
+                if (f["log"] is JsonObject log) truncated = ReadLog(log, slotOf, hits);
+                list.Add(new RecordedFight(meta, per, hits, hasLog, truncated));
+            }
+            catch { /* a malformed fight is skipped, the rest still read */ }
+        }
+        return list;
+    }
+
+    private static PlayerSources ReadPlayer(JsonObject p)
+    {
+        var ps = new PlayerSources
+        {
+            HealTotal = ReadLong(p["healed"]),
+            BlockTotal = ReadLong(p["block"]),
+            AbsorbedTotal = ReadLong(p["absorbed"]),
+            BufferedTotal = ReadLong(p["buffered"]),
+        };
+        ps.DealtTotal = ReadList(p["dealt"], ps.Dealt);
+        ps.TakenTotal = ReadList(p["taken"], ps.Taken);
+        if (p["potions"] is JsonArray pots)
+        {
+            var order = new List<string>();
+            var count = new Dictionary<string, long>(StringComparer.Ordinal);
+            foreach (var n in pots)
+                if (ReadStr(n) is { } name) { if (!count.ContainsKey(name)) { order.Add(name); count[name] = 0; } count[name]++; }
+            foreach (var name in order) ps.Potions.Add(new SourceEntry(name, count[name], null));
+        }
+        return ps;
+    }
+
+    // A { total, sources } list into `into`; returns the total (which covers sources beyond the written ones).
+    private static long ReadList(JsonNode? node, List<SourceEntry> into)
+    {
+        if (node is not JsonObject o) return 0;
+        if (o["sources"] is JsonArray arr)
+            foreach (var sn in arr)
+                if (sn is JsonObject e && ReadStr(e["name"]) is { } name)
+                    into.Add(new SourceEntry(name, ReadLong(e["amount"]), null, (int)Math.Min(int.MaxValue, ReadLong(e["hits"])), ReadStr(e["id"])));
+        return ReadLong(o["total"]);
+    }
+
+    // The compact log back into hits (the inverse of BuildLog). A side >= 0 is names[i], <= -2 a player ref, -1 none.
+    // A named source of a dealt hit is the hit's own player's card or power (BuildLog writes the dealer's own source
+    // by name). Returns whether the log was truncated.
+    private static bool ReadLog(JsonObject log, Dictionary<string, int> slotOf, List<Hit> hits)
+    {
+        var names = new List<string?>();
+        var ids = new List<string?>();
+        if (log["names"] is JsonArray na) foreach (var n in na) names.Add(ReadStr(n));
+        if (log["ids"] is JsonArray ia) foreach (var n in ia) ids.Add(ReadStr(n));
+        var players = new List<int>();
+        if (log["players"] is JsonArray pa) foreach (var n in pa) players.Add(ReadStr(n) is { } sid && slotOf.TryGetValue(sid, out int s) ? s : -1);
+        int RefSlot(int v) { int i = -(v + 2); return i >= 0 && i < players.Count ? players[i] : -1; }
+        string? NameAt(int v) => v >= 0 && v < names.Count ? names[v] : null;
+        if (log["hits"] is JsonArray rows)
+            foreach (var rn in rows)
+            {
+                if (rn is not JsonArray r || r.Count < 6) continue;
+                int round = ReadInt(r[0]), kindN = ReadInt(r[1]), player = ReadInt(r[2]), src = ReadInt(r[3]), tgt = ReadInt(r[4]);
+                long amount = r[5] is JsonValue av && av.TryGetValue(out long a) ? a : 0;
+                if (player < 0 || player >= players.Count || players[player] < 0) continue;
+                if (kindN < 0 || kindN > (int)HitKind.Buffered) continue;
+                var kind = (HitKind)kindN;
+                int slot = players[player];
+                string? source = null, sourceId = null; int sourceSlot = -1;
+                if (src <= -2) sourceSlot = RefSlot(src);
+                else if (src >= 0) { source = NameAt(src); sourceId = src < ids.Count ? ids[src] : null; if (kind == HitKind.Dealt) sourceSlot = slot; }
+                string? target = null; int targetSlot = -1;
+                if (kind == HitKind.Healed) targetSlot = slot;
+                else if (tgt <= -2) targetSlot = RefSlot(tgt);
+                else if (tgt >= 0) target = NameAt(tgt);
+                hits.Add(new Hit(round, kind, slot, source, sourceId, sourceSlot, target, targetSlot, amount));
+            }
+        return log["truncated"] is JsonValue tv && tv.TryGetValue(out bool t) && t;
+    }
+
+    // Fold the fights read back into a fresh run aggregate (the recap after Continue), in file order. `floorsPerAct`
+    // is the number of floors each act has had so far (the run's map point history per act), which turns a fight's
+    // run floor into its act and act floor, since the file keeps only the run floor. Returns the earliest fight's
+    // (act, act floor), or null when nothing was folded.
+    public static (int Act, int ActFloor)? Seed(RunAggregate run, List<RecordedFight> fights, string[] labels, int localSlot,
+                                              IReadOnlyList<int> floorsPerAct)
+    {
+        (int, int)? first = null;
+        int firstFloor = int.MaxValue;
+        foreach (var f in fights)
+        {
+            var per = new PlayerSources[labels.Length];
+            for (int s = 0; s < per.Length; s++) per[s] = s < f.PerPlayer.Length && f.PerPlayer[s] is { } p ? p : new PlayerSources();
+            var meta = f.Meta.Clone();
+            if (meta.Floor > 0 && ActChart.Locate(meta.Floor, floorsPerAct) is { } at) { meta.Act = at.Act; meta.ActFloor = at.ActFloor; }
+            meta.Restored = true;
+            meta.Outcome = FightOutcome.Unknown;
+            run.Fold(new SourceSnapshot(per, labels, labels.Length, localSlot, Array.Empty<LogEntry>(), f.Hits, f.Truncated),
+                     new ChartSnapshot(new List<ChartRow>(), labels, labels.Length), meta);
+            if (meta.Floor > 0 && meta.Floor < firstFloor) { firstFloor = meta.Floor; first = (Math.Max(0, meta.Act), meta.ActFloor > 0 ? meta.ActFloor : meta.Floor); }
+        }
+        return first;
+    }
+
+    private static int ReadInt(JsonNode? n) => n is JsonValue v && v.TryGetValue(out long l) ? (int)Math.Clamp(l, int.MinValue, int.MaxValue) : 0;
+    private static long ReadLong(JsonNode? n) => n is JsonValue v && v.TryGetValue(out long l) ? Math.Max(0, l) : 0;
+    private static string? ReadStr(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) && !string.IsNullOrEmpty(s) ? s : null;
+
     // The fights already in a v1 file for `runId`, in file order; null when the text is not such a file
     // (unparseable, another version, or another run's file).
     public static List<JsonObject>? ParseFights(string json, string runId)

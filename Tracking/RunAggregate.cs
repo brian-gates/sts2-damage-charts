@@ -26,10 +26,14 @@ internal sealed class RunAggregate
     private long[] _buffered = Array.Empty<long>();
     private Dictionary<string, long>[] _dealtBySource = Array.Empty<Dictionary<string, long>>();
     private Dictionary<string, long>[] _takenBySource = Array.Empty<Dictionary<string, long>>();
+    private Dictionary<string, int>[] _dealtHits = Array.Empty<Dictionary<string, int>>();   // per slot: HP changes per source
+    private Dictionary<string, int>[] _takenHits = Array.Empty<Dictionary<string, int>>();
+    private Dictionary<string, long>[] _potions = Array.Empty<Dictionary<string, long>>();   // per slot: times each potion was used
     private readonly Dictionary<string, string> _sourceIcon = new();
 
     private readonly List<PlayerSources?[]> _encSources = new(); // per encounter: that fight's by-source breakdown per slot
     private readonly List<FightMeta?> _encMeta = new();          // per encounter: floor / name / elite-boss / rounds
+    private readonly List<Hit[]> _encHits = new();               // per encounter: every hit (the tracker's cap), for the fight screen
     private readonly List<LogEntry> _log = new();
     private int _encounters;
     private string? _runKey; // identity of the run these fights belong to (its run id); null = not known yet
@@ -59,8 +63,10 @@ internal sealed class RunAggregate
         _localSlot = 0;
         _labels = Array.Empty<string>();
         _dealt = _taken = _heal = _block = _absorbed = _buffered = Array.Empty<long>();
-        _dealtBySource = _takenBySource = Array.Empty<Dictionary<string, long>>();
+        _dealtBySource = _takenBySource = _potions = Array.Empty<Dictionary<string, long>>();
+        _dealtHits = _takenHits = Array.Empty<Dictionary<string, int>>();
         _sourceIcon.Clear();
+        _encHits.Clear();
         _snapshot = null;
         _encSources.Clear();
         _encMeta.Clear();
@@ -97,8 +103,9 @@ internal sealed class RunAggregate
             _block[s] += ps.BlockTotal;
             _absorbed[s] += ps.AbsorbedTotal;
             _buffered[s] += ps.BufferedTotal;
-            Merge(_dealtBySource[s], ps.Dealt);
-            Merge(_takenBySource[s], ps.Taken);
+            Merge(_dealtBySource[s], ps.Dealt, _dealtHits[s]);
+            Merge(_takenBySource[s], ps.Taken, _takenHits[s]);
+            Merge(_potions[s], ps.Potions, null);
         }
         var encSrc = new PlayerSources?[_playerCount];
         for (int s = 0; s < _playerCount && s < src.PerPlayer.Length; s++) encSrc[s] = src.PerPlayer[s];
@@ -107,6 +114,9 @@ internal sealed class RunAggregate
         if (m.Rounds <= 0)
             foreach (var r in chart.Rows) if (r.Round > m.Rounds) m.Rounds = r.Round;
         _encMeta.Add(m);
+        var hits = new Hit[src.FightHits.Count];
+        for (int i = 0; i < hits.Length; i++) hits[i] = src.FightHits[i];
+        _encHits.Add(hits);
 
         _log.Add(LogEntry.FightSeparator(_encounters));
         foreach (var e in src.Log) _log.Add(e);
@@ -126,21 +136,72 @@ internal sealed class RunAggregate
         _buffered = new long[_playerCount];
         _dealtBySource = new Dictionary<string, long>[_playerCount];
         _takenBySource = new Dictionary<string, long>[_playerCount];
+        _dealtHits = new Dictionary<string, int>[_playerCount];
+        _takenHits = new Dictionary<string, int>[_playerCount];
+        _potions = new Dictionary<string, long>[_playerCount];
         for (int s = 0; s < _playerCount; s++)
         {
             _dealtBySource[s] = new Dictionary<string, long>();
             _takenBySource[s] = new Dictionary<string, long>();
+            _dealtHits[s] = new Dictionary<string, int>();
+            _takenHits[s] = new Dictionary<string, int>();
+            _potions[s] = new Dictionary<string, long>();
         }
     }
 
-    private void Merge(Dictionary<string, long> into, List<SourceEntry> entries)
+    private void Merge(Dictionary<string, long> into, List<SourceEntry> entries, Dictionary<string, int>? hits)
     {
         foreach (var e in entries)
         {
             into.TryGetValue(e.Name, out long cur);
             into[e.Name] = cur + e.Total;
+            if (hits != null && e.Hits > 0) { hits.TryGetValue(e.Name, out int h); hits[e.Name] = h + e.Hits; }
             if (e.Icon != null && !_sourceIcon.ContainsKey(e.Name)) _sourceIcon[e.Name] = e.Icon;
         }
+    }
+
+    // One finished fight's hits (1-based), oldest first; empty when out of range.
+    public IReadOnlyList<Hit> FightHits(int fight)
+    {
+        int i = fight - 1;
+        return i >= 0 && i < _encHits.Count ? _encHits[i] : Array.Empty<Hit>();
+    }
+
+    public int PlayerCount => _playerCount;
+    public string[] Labels => _labels;
+
+    // Every fight as a chart column: per-player dealt and taken, and the fight's meta.
+    public List<FightColumn> FightColumns()
+    {
+        var cols = new List<FightColumn>(_encSources.Count);
+        for (int i = 0; i < _encSources.Count; i++)
+        {
+            var col = new FightColumn { Fight = i + 1, Meta = _encMeta[i] ?? new FightMeta(), Dealt = new long[_playerCount], Taken = new long[_playerCount] };
+            var enc = _encSources[i];
+            for (int s = 0; s < _playerCount && s < enc.Length; s++)
+            {
+                if (enc[s] is not { } ps) continue;
+                col.Dealt[s] = ps.DealtTotal;
+                col.Taken[s] = ps.TakenTotal;
+            }
+            cols.Add(col);
+        }
+        return cols;
+    }
+
+    // One player's source across the run, fight by fight (only fights where it did something): the amount and
+    // hits it had in each. `taken` picks the taken list instead of dealt.
+    public List<(int Fight, FightMeta Meta, long Amount, int Hits)> SourceByFight(int slot, bool taken, string name)
+    {
+        var list = new List<(int Fight, FightMeta Meta, long Amount, int Hits)>();
+        for (int i = 0; i < _encSources.Count; i++)
+        {
+            var enc = _encSources[i];
+            if (slot < 0 || slot >= enc.Length || enc[slot] is not { } ps) continue;
+            foreach (var e in taken ? ps.Taken : ps.Dealt)
+                if (e.Name == name && e.Total > 0) { list.Add((i + 1, _encMeta[i] ?? new FightMeta(), e.Total, e.Hits)); break; }
+        }
+        return list;
     }
 
     // One finished fight's captured data (1-based), for the run stats file. False when out of range.
@@ -162,8 +223,9 @@ internal sealed class RunAggregate
         {
             var ps = new PlayerSources
             {
-                Dealt = SortedList(_dealtBySource[s], out long dt),
-                Taken = SortedList(_takenBySource[s], out long tt),
+                Dealt = SortedList(_dealtBySource[s], out long dt, _dealtHits[s]),
+                Taken = SortedList(_takenBySource[s], out long tt, _takenHits[s]),
+                Potions = SortedList(_potions[s], out _, null),
                 HealTotal = _heal[s],
                 BlockTotal = _block[s],
                 AbsorbedTotal = _absorbed[s],
@@ -177,14 +239,16 @@ internal sealed class RunAggregate
         return _snapshot;
     }
 
-    private List<SourceEntry> SortedList(Dictionary<string, long> map, out long total)
+    private List<SourceEntry> SortedList(Dictionary<string, long> map, out long total, Dictionary<string, int>? hits)
     {
         total = 0;
         var list = new List<SourceEntry>();
         foreach (var kv in map)
         {
             _sourceIcon.TryGetValue(kv.Key, out var icon);
-            list.Add(new SourceEntry(kv.Key, kv.Value, icon));
+            int h = 0;
+            hits?.TryGetValue(kv.Key, out h);
+            list.Add(new SourceEntry(kv.Key, kv.Value, icon, h));
             total += kv.Value;
         }
         list.Sort((a, b) => b.Total.CompareTo(a.Total));

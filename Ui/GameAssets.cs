@@ -25,10 +25,6 @@ namespace STS2_DamageCharts.Ui;
 //                           Accepts a game model object, a ModelId, "CATEGORY.ENTRY" or a bare entry name.
 //   IntentAttackLevel(dmg)  1..5, the game's own thresholds (AttackIntent.GetTexture): <5, <10, <20, <40, else 5.
 //   IntentAttackIcon(dmg)   the matching intent_attack_N sword icon; dmg = TOTAL damage (per hit x hits).
-//   NativePanel()           StyleBoxTexture of images/ui/hover_tip.png with hover_tip.tscn's exact 9-slice
-//                           (region 339x107, margins L55 T43 R91 B32, tiled) and its text margins as content
-//                           margins. NativePanelShadow() is the matching drop shadow (black @25%, +8px offset).
-//                           Each call returns a fresh copy, safe to tint/modify.
 //   ScrollTrackStyle(small) / ScrollGrabberStyle(small)  StyleBoxTextures from ui_atlas scrollbar sprites,
 //                           tinted like scenes/ui/scrollbar.tscn. ScrollHandleTexture(small) is the raw knob the
 //                           game draws at a fixed 72x72 (keep-aspect, centered) rather than stretching.
@@ -48,7 +44,6 @@ internal static class GameAssets
         public const string KreonBoldSpace3 = "res://themes/kreon_bold_glyph_space_three.tres";
         public const string KreonRegularSpace1 = "res://themes/kreon_regular_glyph_space_one.tres";
         public const string KreonRegularSpace2 = "res://themes/kreon_regular_glyph_space_two.tres"; // floating damage numbers
-        public const string HoverTipTexture = "res://images/ui/hover_tip.png";
         public const string BlurShader = "res://shaders/blur/Blur.gdshader";
         public const string DarkBlurShader = "res://shaders/dark_blur.gdshader";
         public const string ButtonPulseShader = "res://shaders/button_pulse.gdshader";
@@ -59,7 +54,13 @@ internal static class GameAssets
         public const string DamageNumScene = "res://scenes/vfx/vfx_damage_num.tscn";
         public const string ScrollbarScene = "res://scenes/ui/scrollbar.tscn";
         public const string UiAtlasSprites = "res://images/atlases/ui_atlas.sprites/";
+        // The top bar's HP heart: the atlas sprite, then its packed source PNG.
+        public const string TopBarHeart = UiAtlasSprites + "top_bar/top_bar_heart.tres";
+        public const string TopBarHeartPng = "res://images/packed/common_ui/top_bar/top_bar_heart.png";
     }
+
+    // The game's HP heart (top bar), for the in-combat panel's safe turn; null when native_visuals is off or missing.
+    public static Texture2D? HeartIcon => Enabled ? Texture(Paths.TopBarHeart) ?? Texture(Paths.TopBarHeartPng) : null;
 
     private static readonly object _lock = new();
     private static readonly Dictionary<string, Resource?> _cache = new();
@@ -117,42 +118,8 @@ internal static class GameAssets
             ?? Texture($"res://images/packed/intents/attack/intent_attack_{n}.png");
     }
 
-    // --- Panels ---
-    // From scenes/ui/hover_tip.tscn: "Bg" NinePatchRect + "TextContainer" margins (L22 T16 R45 B28).
-    public static StyleBoxTexture? NativePanel() => HoverTipBox(new Rect2(0, 0, 339, 107), null);
-
-    // From hover_tip.tscn "Shadow": same art, modulate (0,0,0,0.25098), region shifted by -8 so it draws +8px.
-    public static StyleBoxTexture? NativePanelShadow() => HoverTipBox(new Rect2(-8, -8, 339, 107), new Color(0f, 0f, 0f, 0.25098f));
-
-    private static StyleBoxTexture? HoverTipBox(Rect2 region, Color? modulate)
-    {
-        var tex = Enabled ? Texture(Paths.HoverTipTexture) : null;
-        if (tex == null) return null;
-        try
-        {
-            var sb = new StyleBoxTexture
-            {
-                Texture = tex,
-                RegionRect = region,
-                AxisStretchHorizontal = StyleBoxTexture.AxisStretchMode.Tile,
-                AxisStretchVertical = StyleBoxTexture.AxisStretchMode.Tile,
-            };
-            sb.SetTextureMargin(Side.Left, 55);
-            sb.SetTextureMargin(Side.Top, 43);
-            sb.SetTextureMargin(Side.Right, 91);
-            sb.SetTextureMargin(Side.Bottom, 32);
-            sb.SetContentMargin(Side.Left, 22);
-            sb.SetContentMargin(Side.Top, 16);
-            sb.SetContentMargin(Side.Right, 45);
-            sb.SetContentMargin(Side.Bottom, 28);
-            if (modulate.HasValue) sb.ModulateColor = modulate.Value;
-            return sb;
-        }
-        catch { return null; }
-    }
-
     // --- Scrollbar (scenes/ui/scrollbar.tscn: track pieces tinted (0.164706, 0.290196, 0.321569)) ---
-    public static readonly Color ScrollTrackTint = new(0.164706f, 0.290196f, 0.321569f, 1f);
+    public static Color ScrollTrackTint => Design.ScrollTint;
 
     public static Texture2D? ScrollHandleTexture(bool small = false) =>
         Texture(Paths.UiAtlasSprites + (small ? "small_scrollbar_train.tres" : "scrollbar_train_large.tres"));

@@ -15,12 +15,19 @@ internal enum FightKind { Unknown, Normal, Elite, Boss }
 internal sealed class FightMeta
 {
     public int Floor;          // run-wide floor number (IRunState.TotalFloor); 0 = unknown
+    public int Act = -1;       // the act's index (RunState.CurrentActIndex, 0-based); -1 = unknown
+    public int ActFloor;       // the floor within the act (MapPointHistory of the act, 1-based); 0 = unknown
     public string? Name;       // encounter title, else the enemies' names; null = unknown
     public FightKind Kind;     // from the encounter's / room's RoomType
     public int Rounds;         // highest round number reached; 0 = unknown
     public bool FromEvent;     // the combat was started by an event (its room is an event room)
+    public string? EncounterId;    // the encounter's model id ("ENCOUNTER.KAISER_CRAB_BOSS"); art lookups only, never written
+    public string? BossNodePath;   // EncounterModel.BossNodePath (a boss's map node; "<path>.png" is its picture)
+    public FightOutcome Outcome;   // decided at combat end (the fight log's last line); never written
+    public bool Restored;          // read back from the runs file after Continue (no art, maybe no log); never written
 
-    public FightMeta Clone() => new() { Floor = Floor, Name = Name, Kind = Kind, Rounds = Rounds, FromEvent = FromEvent };
+    public FightMeta Clone() => new() { Floor = Floor, Act = Act, ActFloor = ActFloor, Name = Name, Kind = Kind, Rounds = Rounds, FromEvent = FromEvent,
+                                        EncounterId = EncounterId, BossNodePath = BossNodePath, Outcome = Outcome, Restored = Restored };
 
     // RoomType / MapPointType enum names ("Monster", "Elite", "Boss"); anything else is not a fight tag.
     public static FightKind KindFromRoomType(string? roomType)
@@ -54,6 +61,7 @@ internal sealed class PlayerDetail
     public List<DetailRow> Dealt = new();     // sorted by amount, descending (all of them; the view trims)
     public long TakenTotal;
     public List<DetailRow> Taken = new();     // empty when the taken side has no by-source breakdown
+    public string DealtLabel = "Dealt";       // the first section's heading ("Healed", "Saved by Buffer" for such rows)
 }
 
 internal sealed class GroupDetail
@@ -62,6 +70,11 @@ internal sealed class GroupDetail
     public bool ShowPct;                      // amounts read "12 (40%)"
     public int MaxRows = 5;                   // per source list, before "+ N more"
     public List<PlayerDetail> Players = new();
+    public bool HideEmptySides;               // skip a section with no total and no rows (one-sided cards)
+
+    // Whether a player's dealt / taken section is drawn.
+    public bool ShowsDealt(PlayerDetail p) => !HideEmptySides || p.DealtTotal != 0 || p.Dealt.Count > 0;
+    public bool ShowsTaken(PlayerDetail p) => !HideEmptySides || p.TakenTotal != 0 || p.Taken.Count > 0;
 }
 
 internal static class GroupDetails

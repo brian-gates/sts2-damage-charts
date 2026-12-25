@@ -13,23 +13,32 @@ A small, always-on, draggable panel (its own `CanvasLayer`, position persisted a
 fraction, hidden whenever a menu/map/modal is open — same conventions as the damage chart).
 
 ```
-        Incoming Forecast
-        In 16   Block 0   Osty 3   Loss 13
-        [ shield | ██████ green ██████ ░ red ]
+        [ 10–14            HP ]     predicted HP loss (Display type); "+?" when an intent is hidden
+        [ ██████████▓▓▓░░░░░░ ]     HP bar: survives (green), guaranteed loss, uncertain tail
+        [ ▼6 (ring)(art)      ]     what last moved the number, gold, fades after ~5 s / at turn end
 ```
 
-- **Three numbers.** `In` = gross incoming threat (pre-mitigation). `Block` = your block.
-  `Osty` = Osty's absorption pool (shown only when Osty is up). `Loss` = predicted HP loss,
-  shown as a range `min–max` when anything is uncertain, otherwise a single number.
-- **The bar is your current HP.** A shield buffer (block + Osty) sits in front; predicted loss
-  eats in from the right. **Green** = HP that survives the worst case; **solid red** = guaranteed
-  loss (range minimum); **faint/translucent red** = the uncertain tail up to the maximum.
-- **Safe / lethal.** When mitigation covers everything and nothing is hidden, it reads
-  `Safe ✓` (full green). When max loss ≥ current HP, the panel border reddens — the
-  "you can die this turn" signal.
-- **Hover** the bar for an itemized ledger: each enemy attack (`N×D`), each DoT (flagged
-  *unblockable*), each self-damage card (*if played*), Infection (guaranteed), a hidden-intent
-  note, and the `In / Block / Osty / Loss` footer.
+- **One number.** The predicted HP loss of the coming enemy turn: a range `min–max` when
+  anything is uncertain, `+?` when an intent is hidden, `0 safe` in green when nothing gets through.
+- **The bar is your current HP.** **Green** = HP that survives the worst case; **solid red** =
+  guaranteed loss (range minimum); **faint red** = the uncertain tail up to the maximum.
+- **The chip** names the last change: `▼6` / `▲6`, the class ring of the player who caused it
+  and the card, power or relic art. It fades after a few seconds and clears when the turn ends.
+- **Lethal.** When max loss ≥ current HP the border turns red; a revive (Fairy, Lizard Tail)
+  is named under the bar.
+- **Hover** the panel for the enemy turn drawn as one round of the combat log
+  (`ForecastLedgerView`, rows by the log's own `LogRowPainter`): title `Enemy turn N · forecast`,
+  a pinned gold `Changed` line (`Clownsh0es played Hibernate: 16 to 10`), **INCOMING AT YOU**
+  rows on the left in red (each enemy attack with the intent sword and `×hits`, DoTs with their
+  timing, self-damage cards *if played*, Infection, a hidden intent), **PREVENTED** rows on the
+  right (your Block, allies' Block by giver, an ally's Tank or Intercept, Intangible, Osty, Wuppy,
+  Tungsten Rod, Beating Remnant, Buffer, Regen as a note) and the total: `You lose X`, the
+  prevented total and `HP a to b`. Incoming minus prevented is the guaranteed loss. The row
+  behind the last change is highlighted. The hover stays hidden when there is nothing to list.
+
+Model: `Forecast/ForecastLedger.cs` (rows and credits, pure), `Forecast/ForecastChange.cs`
+(what changed it, pure), `Forecast/ForecastLayout.cs` (where things go, pure); all unit-tested
+(`tests/Forecast/ForecastLedgerTests.cs`, `tests/Design/LayoutRulesTests.cs`).
 
 ## The forecast model
 
@@ -113,6 +122,41 @@ actual paths, discovered against the shipped `sts2.xml`/`sts2.dll` and confirmed
   loss. Added to hand by `PhrogParasite`'s `INFECT_MOVE` (a `StatusIntent`, `IntentType=StatusCard`
   — no damage itself).
 
+### Ally effects and where Block comes from (co-op)
+
+Found against `sts2.dll` with ilspycmd; read in `Forecast/ForecastAllies.cs`.
+
+- **The intent number already includes powers on you.** `AttackIntent.GetSingleDamage(targets, owner)` is
+  `Hook.ModifyDamage(runState, combatState, target = the local player, dealer = the enemy, DamageCalc(),
+  ValueProp.Move, null, null, ModifyDamageHookType.All, CardPreviewMode.None, out modifiers)`, floored at 0.
+  `Hook.ModifyDamage` applies `ModifyDamageAdditive`, then `ModifyDamageMultiplicative` and
+  `ModifyDamageMultiplicativeLate`, then `ModifyDamageCap`; `modifiers` lists the models that changed it.
+  The reader reruns it with `Additive` only, takes each modifier's multipliers, and credits every
+  `PowerModel` owned by you with a multiplier under 1 (and the cap) with what it took off, one at a time.
+  If the rebuilt number differs from the game's, nothing is credited.
+- **Tank:** card `Tank`, power `TankPower` on the tank; their allies get **`GuardedPower`**
+  (`ModifyDamageMultiplicative` returns `DamageDecrease`, default 0.5, for powered attacks on its owner;
+  `Applier` = the tank, removed if they die). Credited as "Tank" to the applier's slot.
+- **Intercept:** card `Intercept` ("Redirect all incoming attacks that would be dealt to another player this
+  turn to you"), power `InterceptPower` on the interceptor; the covered player gets **`CoveredPower`**
+  (multiplier 0 for powered attacks; `Applier` = the interceptor; removed at the end of the enemy turn).
+  The intent then shows 0 for you; the whole hit is credited to the interceptor. The reader reads an
+  attack's reductions before deciding whether it counts, so an attack shown as 0 with something
+  prevented is still listed (at 0) and credited (`IntentRules.Resolve(..., prevented)`).
+- **Any other ally power** on you with a multiplier under 1 is credited the same way, by `Applier`.
+- **Intangible:** `IntangiblePower`'s `ModifyDamageCap`.
+- **Hibernate:** card `Hibernate`, `HibernatePower` ("This turn, your Frost grants ALL allies Block"). The
+  ally's Frost orbs' end-of-turn Block (`FrostOrbBlock`: passive value with Focus) is counted toward you
+  before the turn ends.
+- **Lift / Demonic Shield / any ally card that gives you Block:** they call `CreatureCmd.GainBlock(target, …,
+  cardPlay)`, so the combat history has a **`BlockGainedEntry`** (`Receiver`, `Amount`, `CardPlay`).
+  Entries this turn (`HappenedThisTurn`) whose `CardPlay.Card.Owner` is an ally credit that ally, capped at
+  your current Block.
+- **Your own end-of-turn Block** is split by source: Plating, Feel No Pain (Ethereal exhausts), Orichalcum /
+  Cloak Clasp / Ripple Basin and other relics, Frost orbs.
+- Block is credited in order: your Block on hand, your end-of-turn sources, then allies', so an ally's row
+  shows what their Block adds.
+
 ## Config (`STS2_DamageCharts.conf`)
 
 - `forecast` (bool, default `true`) — enable the panel.
@@ -122,6 +166,20 @@ actual paths, discovered against the shipped `sts2.xml`/`sts2.dll` and confirmed
   reflection map after a game patch.
 
 ## Gotchas & known limits
+
+- **What the game doesn't tell us (hover credits).** Block from a relic, power or potion of an ally has no
+  card in `BlockGainedEntry`, so it stays in "Your Block". Ally Frost Block under Hibernate is predicted from
+  their orbs before the end of turn; if they evoke or channel later it changes. Attack rows name the enemy,
+  not the move (the move's title isn't read). When the rebuilt intent number doesn't match the game's (a
+  modifier that depends on more than target and dealer), Tank / Intercept / Intangible credits are dropped
+  and the attack shows only the game's number.
+- **Direct game calls.** The credits call a few game members by signature (`AttackIntent.DamageCalc`,
+  `Hook.ModifyDamage`, `PowerModel.Owner` / `Applier`). They sit in `[NoInlining]` methods called inside a
+  try (`SafeReductions`, `SafeAllyGivenBlock`), so a game update that renames one costs the credits, not the
+  forecast. An enemy whose read throws marks the forecast hidden (`+?`) instead of dropping silently.
+- **Rows keep their enemy.** Attack rows are keyed by the enemy's `Creature.CombatId`, so when one of two
+  same-named enemies dies the change chip blames the right one. The chip reacts when either end of the
+  loss range moves (MinLoss or MaxLoss).
 
 - **Splitting enemies.** When a parent dies and spawns (e.g. Phrog Parasite → wrigglers) there is a
   frame with no living enemies. The mid-combat HUD hide uses a **live** fight-ending check (the

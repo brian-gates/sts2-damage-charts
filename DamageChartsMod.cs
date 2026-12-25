@@ -103,6 +103,9 @@ public static class DamageChartsMod
     private static DamageForecastView? _forecast;
     private static ForecastLedgerView? _forecastLedger;
     private static ForecastResult? _frozenForecast;  // last planning-phase value, held during the enemy turn
+    private static readonly ForecastChangeTracker _fcChange = new();   // what last moved the forecast (chip, hover's Changed line)
+    private static readonly ForecastPeople _fcPeople = new();
+    private static string[]? _fcLabels;
     private static ForecastInputs? _frozenInputs;    // the inputs _frozenForecast was computed from
     private static long _fcPlanningFrame = -1;       // the frame UpdateForecast last computed a planning-phase value
     // Checks each frozen forecast against the HP really lost by the next round, for the run stats file.
@@ -112,6 +115,7 @@ public static class DamageChartsMod
     private static bool _summaryAvailable;    // post-combat moment (until the map opens): the hotkey toggles the summary
     private static bool _rewardsSeen;         // the rewards list has been on top during this post-combat moment
     private static bool _summaryOnEnd = true; // config
+    private static bool _classicDetail;       // config "classic_detail": the pre-1.8 full view instead of the fight screen / recap cards
     private static bool _recapVisible;        // on-demand run recap takeover showing (out of combat)
     private static bool _recapEnabled = true; // config
     private static float _uiScale = 1f;       // config: extra font/spacing multiplier for the takeover
@@ -123,6 +127,7 @@ public static class DamageChartsMod
     private static bool _combatResolved;      // this combat reached a win/loss (not abandoned); final at OnCombatEnd
     private static readonly HashSet<Creature> _escaped = new();   // enemies that fled this fight (CombatState.EscapedCreatures)
     private static FightMeta _fightMeta = new(); // this combat's floor / name / elite-boss / rounds, for the recap
+    private static string?[] _playerIcons = Array.Empty<string?>();   // per slot: the character's class icon (res://), or null
     // Per-run damage stats file (single-player and co-op; "run_stats_file": false turns it off). See RunStatsFile.cs.
     private static bool _runStatsFile = true;
     private static string _modVersion = BuildTag; // run stats "mod_version" (RunStatsFile.ModVersion); never empty
@@ -180,7 +185,7 @@ public static class DamageChartsMod
             TryApplyBufferHook();
             TryApplySelfKillHook();
             TryApplySuppressHook();
-            if (_sourceHooks) TryApplyPowerSourceHooks();
+            if (_sourceHooks) { TryApplyPowerSourceHooks(); TryApplyHealSourceHooks(); }
             else GD.Print("[STS2 Damage] power-source hooks DISABLED via config");
             TryApplyGameOverHook();
             _initialized = true;
@@ -293,14 +298,17 @@ public static class DamageChartsMod
             if (root.TryGetProperty("enabled", out var en) && en.ValueKind == JsonValueKind.False) return false;
             if (root.TryGetProperty("show_bars", out var sb) && sb.ValueKind == JsonValueKind.False) _showBars = false;
             _barsCompact = !(root.TryGetProperty("bars_style", out var bst) && bst.ValueKind == JsonValueKind.String && bst.GetString() == "full");
+            // bars_anchor: kept in the file (round-tripped) but unused since the compact chart joined the in-combat panel.
             _barsDocked = !(root.TryGetProperty("bars_anchor", out var ban) && ban.ValueKind == JsonValueKind.String && ban.GetString() == "free");
             _barsScale = ChartScale.Read(root);
+            _panelCompact = PanelCompact(root);
             if (root.TryGetProperty("forecast", out var fc) && fc.ValueKind == JsonValueKind.False) _showForecast = false;
             if (root.TryGetProperty("forecast_pos_x_frac", out var fpx) && fpx.TryGetSingle(out var ffx)) _fcPosXFrac = ffx;
             if (root.TryGetProperty("forecast_pos_y_frac", out var fpy) && fpy.TryGetSingle(out var ffy)) _fcPosYFrac = ffy;
             _fcAnchorPlayer = !(root.TryGetProperty("forecast_anchor", out var fan) && fan.ValueKind == JsonValueKind.String && fan.GetString() == "free");
             if (root.TryGetProperty("forecast_debug", out var fdb) && fdb.ValueKind == JsonValueKind.True) ForecastReader.Debug = true;
             if (root.TryGetProperty("summary_on_combat_end", out var su) && su.ValueKind == JsonValueKind.False) _summaryOnEnd = false;
+            _classicDetail = root.TryGetProperty("classic_detail", out var cd) && cd.ValueKind == JsonValueKind.True;
             if (root.TryGetProperty("run_recap", out var rr) && rr.ValueKind == JsonValueKind.False) _recapEnabled = false;
             if (root.TryGetProperty("ui_scale", out var us) && us.ValueKind == JsonValueKind.Number && us.TryGetSingle(out float uss)) _uiScale = Math.Clamp(uss, 0.5f, 4f);
             if (root.TryGetProperty("source_hooks", out var shk) && shk.ValueKind == JsonValueKind.False) _sourceHooks = false;
@@ -333,6 +341,7 @@ public static class DamageChartsMod
                 ["hotkey"] = _hotkeySpec,
                 ["show_bars"] = _showBars,
                 ["summary_on_combat_end"] = _summaryOnEnd,
+                ["classic_detail"] = _classicDetail,
                 ["pos_x_frac"] = (float)Math.Round(pos.X, 4),
                 ["pos_y_frac"] = (float)Math.Round(pos.Y, 4),
                 ["forecast"] = _showForecast,
@@ -341,6 +350,7 @@ public static class DamageChartsMod
                 ["forecast_anchor"] = _fcAnchorPlayer ? "player" : "free",
                 ["bars_style"] = _barsCompact ? "compact" : "full",
                 ["bars_anchor"] = _barsDocked ? "forecast" : "free",
+                ["combat_panel"] = _panelCompact ? "compact" : "merged",
                 ["native_visuals"] = GameAssets.Enabled,
                 ["vfx_moments"] = VfxMoments.Enabled,
             };
@@ -398,6 +408,7 @@ public static class DamageChartsMod
                 _showBars = showBars;
                 if (!_showBars) _bars?.Hide();
             }
+            _panelCompact = PanelCompact(root);
             VfxMoments.Enabled = root.TryGetProperty("vfx_moments", out var vm) && vm.ValueKind == JsonValueKind.True;
             bool runStats = RunStatsFile.Enabled(root);
             if (runStats != _runStatsFile)
@@ -408,6 +419,10 @@ public static class DamageChartsMod
         }
         catch (Exception ex) { GD.PrintErr($"[STS2 Damage] config reload failed: {ex.Message}"); }
     }
+
+    // combat_panel: "compact" or anything else (missing, "merged") for the merged panel.
+    private static bool PanelCompact(JsonElement root) =>
+        root.TryGetProperty("combat_panel", out var cp) && cp.ValueKind == JsonValueKind.String && cp.GetString() == "compact";
 
     private static Vector2 RootMouse()
     {
@@ -842,13 +857,28 @@ public static class DamageChartsMod
         catch { }
     }
 
+    // Each player's class icon (CharacterModel.IconTexturePath: images/ui/top_panel/character_icon_<entry>.png), when
+    // the game ships it; null entries draw the letter badge.
+    private static string?[] ClassIcons(IReadOnlyList<Player> players)
+    {
+        var icons = new string?[players.Count];
+        for (int i = 0; i < players.Count; i++)
+        {
+            try
+            {
+                string? p = GameArt.ClassIconPath(ModelIdOf(players[i].Character));
+                if (p != null && ResourceLoader.Exists(p)) icons[i] = p;
+            }
+            catch { }
+        }
+        return icons;
+    }
+
     // res://images/orbs/<entry>.png for an orb's model id ("ORB.LIGHTNING_ORB"), when the game ships it; else null.
     private static string? OrbIconPath(string? id)
     {
-        if (string.IsNullOrEmpty(id)) return null;
-        string entry = id![(id.LastIndexOf('.') + 1)..].ToLowerInvariant();
-        if (entry.Length == 0) return null;
-        string p = $"res://images/orbs/{entry}.png";
+        string? p = GameArt.OrbIconPath(id);   // OrbModel.IconPath
+        if (p == null) return null;
         try { return ResourceLoader.Exists(p) ? p : null; } catch { return null; }
     }
 
@@ -1291,17 +1321,21 @@ public static class DamageChartsMod
             _tipShown = false;
             _summaryOnScreen = false;
             if (_frame % 30 == 0) ReloadConfigIfChangedOnDisk();
-            if (_frame > 120 && _frame % 30 == 0)
-            {
-                try { UiTheme.EnsurePanelStyle(((SceneTree)Engine.GetMainLoop()).Root); } catch { }
-            }
             HandleHotkey();
 
             // Run lifecycle: a fresh run (not-in-progress -> in-progress) clears the run-wide aggregate
             // so the recap never shows a previous run's data.
             bool runActive = SafeIsRunInProgress();
-            if (runActive && !_runActiveLast) { _run.Clear(); _recapVisible = false; _fightRun = null; _fightRunState = null; }
+            if (runActive && !_runActiveLast)
+            {
+                _run.Clear(); _lastAct = null; _actsSeen.Clear(); _trackStart = null; _recapVisible = false; _seededRun = null;
+                _fightRun = null; _fightRunState = null;
+            }
             _runActiveLast = runActive;
+            // The act and floor, read now and then (and right away until tracking's start is known) for the recap.
+            if (runActive && (_trackStart == null || _frame % 30 == 0)) NoteAct(ReadAct(SafeRunState()));
+            // Read this run's recorded fights back once its identity can be read (not mid-fight: the fight folds normally).
+            if (runActive && !SafeIsInCombat() && _seededRun == null && _frame % 30 == 0 && SafeRunState() is { } srs) TrySeedRun(srs);
 
             bool inCombat = SafeIsInCombat();
             // Edge handlers are contained AND state advances regardless, so a throw here can never
@@ -1341,11 +1375,13 @@ public static class DamageChartsMod
                         // Full-screen breakdown is up: it takes over; hide the compact bars.
                         _bars?.Hide(); _forecast?.Hide(); _forecastLedger?.Hide();
                         _detail.SummaryMode = false; _detail.RecapMode = false; _detail.UiScaleMul = _uiScale;
+                        _detail.Redesign = !_classicDetail;
+                        _detail.PlayerIcons = _playerIcons; _detail.LiveFight = _fightMeta;
                         _detail.SetVisible(true);
                         _detail.Render(_tracker.SourceSnapshot(), _playerColors);
                         _detail.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left));
                         if (_detail.TakeCloseRequest()) { _detailVisible = false; _detail.SetVisible(false); } // ✕ clicked
-                        else ShowDetailCloseTip();
+                        else ShowDetailTips();
 
                     }
                     else if (IsFightEndingNow())
@@ -1359,24 +1395,37 @@ public static class DamageChartsMod
                     else
                     {
                         _detail?.SetVisible(false);
-                        // Forecast first: the compact chart docks against the rect it just drew.
+                        // The in-combat panel first (option B): its frame holds the forecast and the compact chart's
+                        // column, so the embedded chart draws into the rect it just laid out.
                         if (_showForecast) UpdateForecast(cs);
-                        if (_showBars && _bars != null)
+                        else if (MergedChart) UpdateChartOnlyPanel();
+                        else _forecast?.Hide();
+                        // combat_panel "compact" hides the compact chart (the full style keeps its own panel).
+                        if (_showBars && _bars != null && !(_barsCompact && _panelCompact))
                         {
                             _bars.UiScaleMul = _uiScale;
                             _bars.Compact = _barsCompact;
-                            _bars.Docked = _barsCompact && _barsDocked;
-                            _bars.DockRect = _showForecast ? _forecast?.PanelRect : null;
+                            _bars.Embedded = MergedChart && _forecast != null;
+                            if (_bars.Embedded)
+                            {
+                                _bars.EmbedOrigin = _forecast!.Origin;
+                                _bars.EmbedPlan = _forecast.Plan;
+                                // The coming enemy turn: the local player's forecast loss (the forecast is the local
+                                // player's, so co-op draws it in their row only).
+                                // While the enemy turn plays out its real bars arrive, so the forecast column goes.
+                                _bars.CurrentRound = cs.RoundNumber;
+                                _bars.LocalSlot = _localSlot;
+                                _bars.GhostLoss = _showForecast && _fcPlanningNow && _frozenForecast is { } fr ? fr.MaxLoss : null;
+                                _bars.MinSide = RoundChart.ScaleFloor(_frozenForecast?.MaxHp ?? 0);
+                            }
+                            _bars.Docked = false;   // bars_anchor no longer applies: compact is part of the panel, full is free
+                            _bars.DockRect = null;
                             long pbar = Perf.Start();
                             _bars.Render(_tracker.Snapshot(), _playerColors);
                             Perf.Stop("bars", pbar);
                             // Poll-based drag + click + hover (no input overrides).
-                            if (_bars.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left)))
-                            {
-                                if (_barsCompact) _barsDocked = _bars.Docked;   // a drag undocks it
-                                SaveConfig();
-                            }
-                            if (_bars.TakeClick()) { _detailVisible = !_detailVisible; _detail?.SetVisible(_detailVisible); } // click chart → toggle details
+                            if (_bars.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left))) SaveConfig();
+                            if (_bars.TakeClick()) ToggleCombatStats(); // click the free chart → toggle combat stats
                             if (_tooltip != null) _tooltip.UiScaleMul = _uiScale;
                             if (!_bars.IsDragging && _bars.TryGetHover(out var hv) && _tooltip != null)
                             {
@@ -1389,17 +1438,23 @@ public static class DamageChartsMod
                     }
                 }
             }
-            else if (_recapVisible && _recapEnabled && _run.HasData() && _detail != null)
+            else if (_recapVisible && _recapEnabled && _detail != null)
             {
                 // On-demand run recap: a full-screen takeover shown out of combat (e.g. over the run's
                 // victory/death screen). Unlike the in-combat takeover this is NOT gated by blocking UI,
                 // so it can appear on top of the game's end screen.
                 _bars?.Hide(); _forecast?.Hide(); _forecastLedger?.Hide(); _summaryActive = false;
                 _detail.SummaryMode = false; _detail.RecapMode = true; _detail.UiScaleMul = _uiScale; _detail.SetVisible(true);
+                _detail.Redesign = !_classicDetail;
+                _detail.Run = _run; _detail.PlayerIcons = _playerIcons;
+                // The act on screen: the current one (the run state, else the last fight's, e.g. over the end screen).
+                NoteAct(ReadAct(SafeRunState() ?? _fightRunState));
+                if (_lastAct is { } shown) _detail.Act = shown;
+                _detail.ActsSeen = _actsSeen; _detail.TrackStart = _trackStart;
                 _detail.Render(_run.RunSourceSnapshot(), _playerColors);
                 _detail.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left));
                 if (_detail.TakeCloseRequest()) { _recapVisible = false; _detail.RecapMode = false; _detail.SetVisible(false); }
-                else ShowDetailCloseTip();
+                else ShowDetailTips();
             }
             else if (_summaryActive && _detail != null)
             {
@@ -1421,10 +1476,12 @@ public static class DamageChartsMod
                 {
                     _rewardsSeen = true;
                     _detail.SummaryMode = true; _detail.SetVisible(true);
+                    // This fight's meta (its outcome line, the log's fold key) and icons, even if C was never pressed.
+                    _detail.PlayerIcons = _playerIcons; _detail.LiveFight = _fightMeta;
                     _detail.Render(_tracker.SourceSnapshot(), _playerColors);
                     _detail.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left));
                     if (_detail.TakeCloseRequest()) { _summaryActive = false; _detail.SetVisible(false); } // ✕ clicked
-                    else { ShowDetailCloseTip(); _summaryOnScreen = true; }
+                    else { ShowDetailTips(); _summaryOnScreen = true; }   // log lines and source rows have hover cards
                 }
             }
 
@@ -1499,6 +1556,42 @@ public static class DamageChartsMod
         catch { _anchorHitbox = null; return null; }
     }
 
+    // A player's name for the forecast hover, from the tracker's labels (cached; see UpdateForecast).
+    private static string ForecastName(int slot)
+    {
+        _fcLabels ??= _tracker.Snapshot().Labels;
+        return GroupDetails.PlayerLabel(_fcLabels, slot);
+    }
+
+    // The round chart is part of the in-combat panel (option B) in its compact style; "bars_style": "full" keeps the
+    // big standalone chart.
+    private static bool MergedChart => _showBars && _barsCompact && !_panelCompact;
+    // combat_panel "compact": the in-combat panel is the forecast alone (no round chart); "merged" (default) puts the
+    // compact chart beside it. Right-click on the panel toggles it in game.
+    private static bool _panelCompact;
+    private static string PanelHint => ForecastLayout.PanelHint(_showBars && _barsCompact, _panelCompact);
+    private static bool _fcPlanningNow;   // the player side is acting (the forecast is live, not frozen)
+    private static void ToggleCombatStats() { _detailVisible = !_detailVisible; _detail?.SetVisible(_detailVisible); }
+
+    // The forecast is off but the compact chart is on: the panel frames the chart alone, where the forecast would be.
+    private static void UpdateChartOnlyPanel()
+    {
+        try
+        {
+            if (_forecast == null) return;
+            _forecastLedger?.Hide();
+            _forecast.UiScaleMul = _uiScale;
+            _forecast.ShowChart = true;
+            _forecast.ChartPlayers = Math.Max(1, _players.Count);
+            _forecast.AnchorToPlayer = _fcAnchorPlayer;
+            _forecast.AnchorRect = _fcAnchorPlayer ? LocalPlayerHitboxRect() : null;
+            _forecast.Render(null, null);
+            if (_forecast.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left))) { _fcAnchorPlayer = _forecast.AnchorToPlayer; SaveConfig(); }
+            if (_forecast.TakeClick()) ToggleCombatStats();
+        }
+        catch (Exception ex) { ErrorLog.Once("panel", ex); }
+    }
+
     private static void UpdateForecast(CombatState cs)
     {
         try
@@ -1514,20 +1607,52 @@ public static class DamageChartsMod
             // value instead of letting the shown loss climb as the animation resolves.
             bool planning = ForecastReader.IsPlanningPhase(cs, _players, _localSlot);
             if (planning || _frozenForecast == null) { _frozenForecast = r; _frozenInputs = inputs; }
+            _fcPlanningNow = planning;
             if (planning) _fcPlanningFrame = _frame;   // fresh for the forecast check's freeze (ObserveForecastCheck)
             r = _frozenForecast.Value;
             _forecast.UiScaleMul = _uiScale;
             if (_forecastLedger != null) _forecastLedger.UiScaleMul = _uiScale;
             _forecast.AnchorToPlayer = _fcAnchorPlayer;
             _forecast.AnchorRect = _fcAnchorPlayer ? LocalPlayerHitboxRect() : null;
-            _forecast.Render(r);
+            _forecast.ShowChart = MergedChart;
+            _forecast.ChartPlayers = Math.Max(1, _players.Count);
+            // The hover's model and what changed it (pure: ForecastLedger, ForecastChangeTracker).
+            if (_frame % 120 == 0) _fcLabels = null;   // names: refetched every couple of seconds, not every tick
+            _fcPeople.LocalSlot = _localSlot;
+            _fcPeople.Icons = _playerIcons;
+            _fcPeople.Colors = _playerColors;
+            _fcPeople.Name = ForecastName;
+            var ledger = ForecastLedger.Build(r, _localSlot, ForecastName);
+            long nowMs = (long)Time.GetTicksMsec();
+            var change = _fcChange.Observe(ledger, cs.RoundNumber, nowMs);
+            DamageForecastView.Chip? chip = null;
+            if (change is { Cause: { } cause } ch)
+            {
+                var art = ForecastIcons.For(cause.Art, cause.Label, out bool cover);
+                int who = cause.WhoSlot;
+                chip = new DamageForecastView.Chip(ch.Delta, _fcPeople.Icon(who), who >= 0 ? _fcPeople.Color(who) : Design.TakenText,
+                    art, cover, _fcChange.ChipAlpha(nowMs, cs.RoundNumber));
+            }
+            _forecast.Render(r, chip);
+            if (_forecast.TakeRightClick(Input.IsMouseButtonPressed(MouseButton.Right)))
+            {
+                _panelCompact = !_panelCompact;   // merged <-> compact, remembered
+                _forecast.ShowChart = MergedChart;
+                if (!MergedChart && _barsCompact) _bars?.Hide();
+                SaveConfig();
+            }
             if (_forecast.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left)))
             {
                 _fcAnchorPlayer = _forecast.AnchorToPlayer;   // a drag undocks it
                 SaveConfig();
             }
-            if (!_forecast.IsDragging && _forecast.IsHovered() && _forecast.LastResult is { } last)
-                _forecastLedger?.Render(last, _tracker.Snapshot(), _localSlot, cs.RoundNumber, RootMouse());
+            if (_forecast.TakeClick()) ToggleCombatStats();   // a left click anywhere on the panel (never a drag)
+            // The forecast card: over the number, or over the chart's coming-enemy-turn column.
+            if (!_forecast.IsDragging && (_forecast.IsHovered() || (MergedChart && _bars != null && _bars.GhostHovered())))
+            {
+                if (_forecastLedger != null) _forecastLedger.Hint = PanelHint;
+                _forecastLedger?.Render(ledger, change, cs.RoundNumber, _fcPeople, RootMouse());
+            }
             else _forecastLedger?.Hide();
             Perf.Stop("fc.render", pr);
             if (ForecastReader.Debug)
@@ -1568,14 +1693,16 @@ public static class DamageChartsMod
             {
                 _detailVisible = !_detailVisible; _detail?.SetVisible(_detailVisible);
             }
-            else if (_summaryAvailable && !IsMapOpen() && TopOverlayName() == "NRewardsScreen")
+            else if (_summaryActive)
             {
-                // Still on the rewards moment: the hotkey toggles the compact summary (the recap is for later).
-                _summaryActive = !_summaryActive;
-                if (!_summaryActive) _detail?.SetVisible(false);
+                // The end-of-combat summary is up: C closes it (pressed again, C opens the recap).
+                _summaryActive = false; _summaryAvailable = false;
+                _detail?.SetVisible(false);
             }
-            else if (_recapEnabled && _run.HasData())
+            else if (_recapEnabled)
             {
+                // Out of combat, anywhere (map, event, shop, rest site, rewards): the run recap, even with no fight yet.
+                EnsureViews();
                 _recapVisible = !_recapVisible;
                 if (!_recapVisible) _detail?.SetVisible(false);
             }
@@ -1592,6 +1719,24 @@ public static class DamageChartsMod
         string title = $"Close ({hotkey})";
         if (_closeTip == null || _closeTip.Title != title) _closeTip = new GroupDetail { Title = title, MaxRows = 0 };
         return _closeTip;
+    }
+
+    // The full view's hover card (a round row, a recap source row or fight column), else the close button's tip.
+    private static void ShowDetailTips()
+    {
+        if (_detail == null || _tooltip == null || !_detail.Visible) return;
+        try
+        {
+            if (!_detail.CloseHovered && _detail.TryGetHover(out var gd))
+            {
+                _tooltip.UiScaleMul = _uiScale;
+                _tooltip.Render(gd, _playerColors, RootMouse());
+                _tipShown = true;
+                return;
+            }
+        }
+        catch (Exception ex) { ErrorLog.Once("detail hover", ex); }
+        ShowDetailCloseTip();
     }
 
     // Hover tooltip for the breakdown's close/back button ("Close (C)"); a failure just leaves it hidden.
@@ -1611,11 +1756,58 @@ public static class DamageChartsMod
     // What this combat is, read best-effort from the run state at combat start: run-wide floor, the
     // encounter's title (else the enemies' names) and whether it is an elite or boss fight. Every read is
     // independent and optional; anything missing stays unknown and the tooltip shows less.
+    private static ActInfo? _lastAct;
+    private static readonly Dictionary<int, ActInfo> _actsSeen = new();   // each act as last seen this run (the recap's earlier acts)
+    private static TrackStart? _trackStart;   // where tracking began this run; floors before it have no data
+
+    private static void NoteAct(ActInfo? read)
+    {
+        if (read is not { } a) return;
+        _lastAct = a;
+        _actsSeen[a.Index] = a;
+        // A fresh run is first seen in act 1 at its first floor at most; anything later was continued (or the mod
+        // started mid-run), and the floors up to it have no data.
+        _trackStart ??= new TrackStart(a.Index, a.Floor, Fresh: a.Index == 0 && a.Floor <= 1);
+    }
+
+    // The current act: its index, its floor count as the game's map generator sizes it (ActModel.GetNumberOfFloors,
+    // boss and ancient floors included; multiplayer acts have one room fewer), and the floor reached in it (the act's
+    // MapPointHistory). If the floor count can't be read: the act map's row count plus the boss floor, never under
+    // the floor reached (FloorsFromGame false).
+    private static ActInfo? ReadAct(RunState? rs)
+    {
+        if (rs == null) return null;
+        // ReadActCore calls game members directly; if an update renames one, the MissingMethodException is thrown
+        // here, where ReadActCore is compiled, so it is caught here and the recap keeps the last act it read.
+        try { return ReadActCore(rs); }
+        catch { return null; }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static ActInfo? ReadActCore(RunState rs)
+    {
+        try
+        {
+            int index = rs.CurrentActIndex;
+            int floor = 0;
+            try { var h = rs.MapPointHistory; if (index >= 0 && index < h.Count) floor = h[index].Count; } catch { }
+            int floors = 0;
+            bool fromGame = false;
+            try { floors = rs.Act.GetNumberOfFloors(rs.Players.Count > 1); fromGame = floors > 0; } catch { }
+            if (!fromGame)
+                try { floors = rs.Map.GetRowCount() + 1; } catch { }
+            return new ActInfo(Math.Max(0, index), Math.Max(Math.Max(1, floors), floor), floor, fromGame);
+        }
+        catch { return null; }
+    }
+
     private static FightMeta CaptureFightMeta(RunState? rs, CombatState? cs)
     {
         var m = new FightMeta();
         if (rs == null) return m;
         try { if (InstanceGet(rs, "TotalFloor") is int f && f > 0) m.Floor = f; } catch { }
+        var act = ReadAct(rs);
+        if (act is { } a) { m.Act = a.Index; m.ActFloor = a.Floor; NoteAct(a); }
         try
         {
             object? room = InstanceGet(rs, "CurrentRoom");
@@ -1625,6 +1817,9 @@ public static class DamageChartsMod
             if (m.Kind == FightKind.Unknown) m.Kind = FightMeta.KindFromRoomType(InstanceGet(room, "RoomType")?.ToString());
             if (m.Kind == FightKind.Unknown)
                 m.Kind = FightMeta.KindFromRoomType(InstanceGet(InstanceGet(rs, "CurrentMapPoint"), "PointType")?.ToString());
+            // For the fight screen's enemy badge: the encounter id (a boss's run history icon) and a boss's map node.
+            m.EncounterId = ModelIdOf(enc);
+            if (m.Kind == FightKind.Boss && InstanceGet(enc, "BossNodePath") is string bnp && bnp.Length > 0) m.BossNodePath = bnp;
             string? name = enc != null ? TextHelper.SafeGetText(() => InstanceGet(enc, "Title")) : null;
             if (!GroupDetails.LooksLikeLocKey(name)) m.Name = name!.Trim();
             // An event's fight: the combat room names its parent event, or the base room is the event room.
@@ -1659,19 +1854,7 @@ public static class DamageChartsMod
         _fightRunState = _fightRun != null ? rs : null;
         if (_run.EnsureRun(_fightRun?.RunId)) GD.Print("[STS2 Damage] another run: run recap reset");
 
-        var labels = new string[_players.Count];
-        Player? me = rs != null ? LocalContext.GetMe(rs) : null;
-        int localSlot = 0;
-        _playerColors = PlayerColors(_players);
-        for (int i = 0; i < _players.Count; i++)
-        {
-            string name = TextHelper.SafeGetText(() => _players[i].Character.Title) ?? $"P{i + 1}";
-            bool isMe = ReferenceEquals(_players[i], me);
-            if (isMe) localSlot = i;
-            // Two players on one class share a color family, so say who's who.
-            if (!isMe && ClassRepeats(_players, i) && PlayerName(_players[i]) is { } who) name = $"{name} · {who}";
-            labels[i] = isMe && _players.Count > 1 ? $"{name} (You)" : name;
-        }
+        var (labels, me, localSlot) = SetupPlayers(rs);
 
         _summaryActive = false; // a new fight clears any lingering end-of-combat summary
         _summaryAvailable = false;
@@ -1682,6 +1865,8 @@ public static class DamageChartsMod
         _allEnemiesDeadFrames = 0;
         _frozenForecast = null;
         _frozenInputs = null;
+        _fcChange.Reset();
+        _fcLabels = null;
         _fcPlanningFrame = -1;
         _forecastCheck.BeginFight();
         _localSlot = localSlot;
@@ -1697,6 +1882,72 @@ public static class DamageChartsMod
         UnsubscribeAll();
         EnsureViews();
         GD.Print($"[STS2 Damage] combat start ({_players.Count} player(s))");
+    }
+
+    // The run's players as the views name and colour them: labels per slot, the local player, colours and class icons.
+    private static (string[] Labels, Player? Me, int LocalSlot) SetupPlayers(RunState? rs)
+    {
+        var labels = new string[_players.Count];
+        Player? me = rs != null ? LocalContext.GetMe(rs) : null;
+        int localSlot = 0;
+        _playerColors = PlayerColors(_players);
+        for (int i = 0; i < _players.Count; i++)
+        {
+            string name = TextHelper.SafeGetText(() => _players[i].Character.Title) ?? $"P{i + 1}";
+            bool isMe = ReferenceEquals(_players[i], me);
+            if (isMe) localSlot = i;
+            // Two players on one class share a color family, so say who's who.
+            if (!isMe && ClassRepeats(_players, i) && PlayerName(_players[i]) is { } who) name = $"{name} · {who}";
+            labels[i] = isMe && _players.Count > 1 ? $"{name} (You)" : name;
+        }
+        _playerIcons = ClassIcons(_players);
+        return (labels, me, localSlot);
+    }
+
+    // ===== Recap after Continue =====
+    // RunAggregate lives in memory, so after launching the game and pressing Continue the recap had nothing until the
+    // next fight. The runs file already holds this run's fights: read them back once per run, before any fight of
+    // this session, so C shows the whole run anywhere (map, event, shop, rest site).
+    private static string? _seededRun;
+
+    private static void TrySeedRun(RunState rs)
+    {
+        var ident = ReadRunIdentity(rs);
+        if (ident == null || ident.RunId == _seededRun) return;
+        _seededRun = ident.RunId;
+        try
+        {
+            _run.EnsureRun(ident.RunId);
+            if (_run.HasData()) return;   // this session already folded fights of the run
+            _players = rs.Players ?? (IReadOnlyList<Player>)Array.Empty<Player>();
+            if (_players.Count == 0) return;
+            var (labels, _, localSlot) = SetupPlayers(rs);
+            _localSlot = localSlot;
+            string path = Path.Combine(OS.GetUserDataDir(), "damage-charts", "runs", ident.RunId + ".json");
+            if (!File.Exists(path)) return;
+            var fights = RunStatsFile.ParseFights(File.ReadAllText(path), ident.RunId);
+            if (fights == null || fights.Count == 0) return;
+            var recorded = RunStatsFile.ReadBack(fights, ident.SteamIds);
+            var first = RunStatsFile.Seed(_run, recorded, labels, localSlot, FloorsPerAct(rs));
+            // Data covers the run from its earliest recorded fight: only floors before it are "no data".
+            if (first is { } f) _trackStart = new TrackStart(f.Act, Math.Max(0, f.ActFloor - 1), Fresh: f.Act == 0 && f.ActFloor <= 1);
+            GD.Print($"[STS2 Damage] run recap: {recorded.Count} fight(s) read back from the runs file");
+        }
+        catch (Exception ex) { ErrorLog.NoteOnce($"run recap: runs file not read back: {ex.Message}"); }
+    }
+
+    // The floors each act has had so far (RunState.MapPointHistory, one list per act), read by name.
+    private static List<int> FloorsPerAct(RunState rs)
+    {
+        var counts = new List<int>();
+        try
+        {
+            if (InstanceGet(rs, "MapPointHistory") is System.Collections.IEnumerable acts)
+                foreach (var act in acts)
+                    counts.Add(act is System.Collections.ICollection c ? c.Count : 0);
+        }
+        catch { }
+        return counts;
     }
 
     private static void OnCombatEnd()
@@ -2097,7 +2348,6 @@ public static class DamageChartsMod
         {
             var root = ((SceneTree)Engine.GetMainLoop()).Root;
             UiTheme.EnsureFont(root);
-            UiTheme.EnsurePanelStyle(root);
             if (ForecastReader.Debug && !_layersDumped) { _layersDumped = true; DumpCanvasLayers(root, 0); DumpTargetNodes(root); }
             Vector2? savedPos = (_posXFrac.HasValue && _posYFrac.HasValue) ? new Vector2(_posXFrac.Value, _posYFrac.Value) : null;
             // A view whose content the game freed (mounted beneath its hover tips) still owns its layer.
@@ -2106,7 +2356,7 @@ public static class DamageChartsMod
             Vector2? fcPos = (_fcPosXFrac.HasValue && _fcPosYFrac.HasValue) ? new Vector2(_fcPosXFrac.Value, _fcPosYFrac.Value) : (Vector2?)null;
             if (_forecast != null && !_forecast.IsValid()) { _forecast.Dispose(); _forecast = null; }
             if (_forecast == null) _forecast = new DamageForecastView(root, fcPos);
-            if (_forecast != null) _forecast.UiScaleMul = _uiScale;
+            if (_forecast != null) { _forecast.UiScaleMul = _uiScale; _forecast.ChartHolder = _bars?.Holder; }
             if (_forecastLedger == null || !_forecastLedger.IsValid()) _forecastLedger = new ForecastLedgerView(root);
             // _detail may have been freed by the game (its content can be reparented under NGlobalUi).
             if (_detail != null && !_detail.IsValid()) { _detail.Dispose(); _detail = null; }
@@ -2231,6 +2481,10 @@ public static class DamageChartsMod
             bool localDead = _localSlot >= 0 && _localSlot < _players.Count && _players[_localSlot]?.Creature?.IsDead == true;
             bool sampled = _combatResolved;
             _combatResolved = CombatOutcome.Resolved(sampled, localDead, enemies, gone);
+            // For the fight log's last line: a death is a defeat, every enemy gone a victory, anything else unknown.
+            _fightMeta.Outcome = localDead ? FightOutcome.Defeat
+                : enemies > 0 && gone >= enemies ? FightOutcome.Victory
+                : _combatResolved ? FightOutcome.Victory : FightOutcome.Unknown;
             if (_combatResolved && !sampled)
                 GD.Print($"[STS2 Damage] combat resolved at its end ({gone}/{enemies} enemies gone, player dead={localDead})");
         }
@@ -2275,7 +2529,8 @@ public static class DamageChartsMod
                 if (hslot < 0) return;
                 int healed = -lost;
                 _tracker.AddHealed(hslot, healed);
-                _tracker.AddHit(new Hit(round, HitKind.Healed, hslot, null, null, -1, MaybeName(creature), hslot, healed));
+                var (hl, hi, hid) = ConsumeHealSource();   // Burning Blood, Regen, a potion... (null: unknown)
+                _tracker.AddHit(new Hit(round, HitKind.Healed, hslot, hl, hid, -1, MaybeName(creature), hslot, healed, hi));
                 return;
             }
 
@@ -2370,6 +2625,107 @@ public static class DamageChartsMod
         catch { return "?"; }
     }
 
+    // ===== Heal sources =====
+    // A heal is labelled with what healed (Burning Blood, Regen, Blood Potion, a card): every relic, power, potion and
+    // card method that calls CreatureCmd.Heal is found by its IL (no hand list to fall behind the game) and stamps
+    // itself as the heal source on entry. Heal applies HP before its first await, so the stamp is read in the same
+    // call. Kept apart from the damage stamp so damage attribution is unchanged.
+    private static (string Label, string? Icon, string? Id)? _healSource;
+    private static long _healFrame;
+
+    private static void TryApplyHealSourceHooks()
+    {
+        try
+        {
+            var cmd = AccessTools.TypeByName("MegaCrit.Sts2.Core.Commands.CreatureCmd");
+            var heals = cmd?.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                .Where(m => m.Name == "Heal").ToList();
+            if (cmd == null || heals == null || heals.Count == 0) return;
+            var tokens = new HashSet<int>(heals.Select(m => m.MetadataToken));
+            var module = cmd.Module;
+            var stamp = new HarmonyMethod(typeof(DamageChartsMod).GetMethod(nameof(HealSourcePrefix), BindingFlags.NonPublic | BindingFlags.Static));
+            var resume = new HarmonyMethod(typeof(DamageChartsMod).GetMethod(nameof(HealResumePrefix), BindingFlags.NonPublic | BindingFlags.Static));
+            var h = new Harmony("com.sts2damagecharts.heals");
+            Type[] types;
+            try { types = cmd.Assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException e) { types = e.Types.Where(t => t != null).ToArray()!; }
+            int n = 0;
+            foreach (var t in types)
+            {
+                string? ns = t.Namespace;
+                if (ns == null || !(ns.EndsWith(".Relics") || ns.EndsWith(".Powers") || ns.EndsWith(".Potions") || ns.EndsWith(".Cards"))) continue;
+                if (t.ContainsGenericParameters) continue;
+                bool stateMachine = t.DeclaringType != null && typeof(System.Runtime.CompilerServices.IAsyncStateMachine).IsAssignableFrom(t);
+                foreach (var m in t.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    if (m.IsAbstract || m.IsStatic || m.IsGenericMethod || m.Module != module || !CallsAny(m, tokens)) continue;
+                    // An async method's body (and its Heal call) is its state machine's MoveNext.
+                    if (stateMachine && m.Name != "MoveNext") continue;
+                    try { h.Patch(m, prefix: stateMachine ? resume : stamp); n++; } catch { }
+                }
+            }
+            GD.Print($"[STS2 Damage] heal sources: {n} methods");
+        }
+        catch (Exception e) { GD.PrintErr($"[STS2 Damage] heal source hooks failed: {e.Message}"); }
+    }
+
+    // Whether m's IL calls one of `tokens` (methods of m's own module): a call/callvirt opcode followed by the token.
+    private static bool CallsAny(MethodInfo m, HashSet<int> tokens)
+    {
+        byte[]? il;
+        try { il = m.GetMethodBody()?.GetILAsByteArray(); } catch { return false; }
+        if (il == null) return false;
+        for (int i = 0; i + 4 < il.Length; i++)
+            if ((il[i] == 0x28 || il[i] == 0x6F) && tokens.Contains(BitConverter.ToInt32(il, i + 1))) return true;
+        return false;
+    }
+
+    private static void HealSourcePrefix(object __instance)
+    {
+        try
+        {
+            if (HealSourceOf(__instance) is { } src) { _healSource = src; _healFrame = _frame; }
+        }
+        catch { }
+    }
+
+    private static void HealResumePrefix(object __instance)
+    {
+        try
+        {
+            var t = __instance.GetType();
+            if (!_stateMachineThis.TryGetValue(t, out var f))
+                _stateMachineThis[t] = f = t.GetField("<>4__this", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (f?.GetValue(__instance) is { } model) HealSourcePrefix(model);
+        }
+        catch { }
+    }
+
+    // A model's display name, art and id: a card's portrait, else the power/relic/potion sprite.
+    private static (string Label, string? Icon, string? Id)? HealSourceOf(object model)
+    {
+        var t = model.GetType();
+        string? label = TextHelper.SafeGetText(() => t.GetProperty("Title")?.GetValue(model));
+        if (string.IsNullOrEmpty(label)) return null;
+        string? icon = null;
+        if (model is CardModel card) { try { icon = GameAssets.CardPortraitPath(card); } catch { } }
+        if (icon == null)
+            foreach (var prop in new[] { "PackedIconPath", "ImagePath", "IconPath" })
+            {
+                try { if (t.GetProperty(prop)?.GetValue(model) is string p && ResourceLoader.Exists(p)) { icon = p; break; } }
+                catch { }
+            }
+        return (label!, icon, ModelIdOf(model));
+    }
+
+    // The heal source stamped this frame (or the last), cleared once read.
+    private static (string? Label, string? Icon, string? Id) ConsumeHealSource()
+    {
+        if (_healSource is { } v && _frame - _healFrame <= 1) { _healSource = null; return (v.Label, v.Icon, v.Id); }
+        _healSource = null;
+        return (null, null, null);
+    }
+
     // Read and clear the active power/relic source (set by a patched hook just before it changed HP).
     private static bool ActiveFresh() => _activeSource.HasValue && _frame - _activeFrame <= 1;
 
@@ -2431,16 +2787,22 @@ public static class DamageChartsMod
         return false;
     }
 
-    // Class color for each player; a second, third... player on the same class gets a lighter, then
-    // darker, shade so their bars stay distinguishable. Falls back to the seat palette if the game
-    // doesn't provide a color.
+    // Class color for each player: the website's class colours (Ui/ClassColors, so a player is the same colour in
+    // the mod and on Spire Sync), else the character's own name colour (the Fool, modded characters), else the seat
+    // palette. A second, third... player on the same class gets a lighter, then darker, shade so their bars stay
+    // distinguishable.
     internal static Color[] PlayerColors(IReadOnlyList<Player> players)
     {
         var colors = new Color[Math.Max(1, players.Count)];
         for (int i = 0; i < players.Count; i++)
         {
             Color c = UiTheme.Players[i % UiTheme.Players.Length];
-            try { if (players[i].Character is { } ch) c = ch.NameColor; } catch { }
+            try
+            {
+                if (players[i].Character is { } ch)
+                    c = ClassColors.Hex(ModelIdOf(ch)) is { } hex ? new Color(hex) : ch.NameColor;
+            }
+            catch { }
             int repeat = 0;
             for (int j = 0; j < i; j++) if (SameClass(players[i], players[j])) repeat++;
             colors[i] = ShadeFor(c, repeat);

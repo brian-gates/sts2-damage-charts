@@ -12,6 +12,9 @@
   <!-- Compile the pure sources directly (they have no Godot/game refs), so tests need no game DLLs. -->
   <ItemGroup>
     <Compile Include="../Forecast/DamageForecast.cs" Link="DamageForecast.cs" />
+    <Compile Include="../Forecast/ForecastLedger.cs" Link="ForecastLedger.cs" />
+    <Compile Include="../Forecast/ForecastChange.cs" Link="ForecastChange.cs" />
+    <Compile Include="../Forecast/ForecastLayout.cs" Link="ForecastLayout.cs" />
     <Compile Include="../Forecast/ForecastCheck.cs" Link="ForecastCheck.cs" />
     <Compile Include="../Tracking/DamageTracker.cs" Link="DamageTracker.cs" />
     <Compile Include="../Tracking/Hit.cs" Link="Hit.cs" />
@@ -20,16 +23,28 @@
     <Compile Include="../Tracking/BufferCandidates.cs" Link="BufferCandidates.cs" />
     <Compile Include="../Tracking/RunAggregate.cs" Link="RunAggregate.cs" />
     <Compile Include="../Tracking/GroupDetail.cs" Link="GroupDetail.cs" />
+    <Compile Include="../Tracking/FightRounds.cs" Link="FightRounds.cs" />
+    <Compile Include="../Tracking/FightLog.cs" Link="FightLog.cs" />
+    <Compile Include="../Tracking/RecapRows.cs" Link="RecapRows.cs" />
+    <Compile Include="../Tracking/ActChart.cs" Link="ActChart.cs" />
+    <Compile Include="../Ui/GameArt.cs" Link="GameArt.cs" />
+    <Compile Include="../Ui/ClassColors.cs" Link="ClassColors.cs" />
+    <Compile Include="../Ui/Design.cs" Link="Design.cs" />
+    <Compile Include="../Charts/RoundChart.cs" Link="RoundChart.cs" />
     <Compile Include="../Tracking/SelfKill.cs" Link="SelfKill.cs" />
     <Compile Include="../Forecast/SelfHarmText.cs" Link="SelfHarmText.cs" />
     <Compile Include="../Forecast/SelfDamagePowers.cs" Link="SelfDamagePowers.cs" />
     <Compile Include="../Overlay/OverlayTransform.cs" Link="OverlayTransform.cs" />
     <Compile Include="../Overlay/PanelTop.cs" Link="PanelTop.cs" />
     <Compile Include="../Overlay/PanelDrag.cs" Link="PanelDrag.cs" />
+    <Compile Include="../Overlay/ClickGuard.cs" Link="ClickGuard.cs" />
     <Compile Include="../Charts/ChartScale.cs" Link="ChartScale.cs" />
     <Compile Include="../Charts/LogLayout.cs" Link="LogLayout.cs" />
     <Compile Include="../Charts/LogPalette.cs" Link="LogPalette.cs" />
-    <Compile Include="../Charts/RoundCards.cs" Link="RoundCards.cs" />
+    <Compile Include="../Charts/ClassicLayout.cs" Link="ClassicLayout.cs" />
+    <Compile Include="../Charts/CombatLogLayout.cs" Link="CombatLogLayout.cs" />
+    <Compile Include="../Charts/SummaryLayout.cs" Link="SummaryLayout.cs" />
+    <Compile Include="../Charts/ScreenLayout.cs" Link="ScreenLayout.cs" />
     <Compile Include="../Forecast/IntentRules.cs" Link="IntentRules.cs" />
     <Compile Include="../Stats/RunId.cs" Link="RunId.cs" />
     <Compile Include="../Stats/RunStatsFile.cs" Link="RunStatsFile.cs" />
