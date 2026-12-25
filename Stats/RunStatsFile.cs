@@ -400,8 +400,10 @@ internal static class RunStatsFile
     // is the number of floors each act has had so far (the run's map point history per act), which turns a fight's
     // run floor into its act and act floor, since the file keeps only the run floor. Returns the earliest fight's
     // (act, act floor), or null when nothing was folded.
+    // `art` (optional) gives a restored source or potion its icon, since the file keeps names and ids but no art:
+    // art(name, id, isPotion) -> resource path or null. Sources the player dealt with, potions and the log's hits get it.
     public static (int Act, int ActFloor)? Seed(RunAggregate run, List<RecordedFight> fights, string[] labels, int localSlot,
-                                              IReadOnlyList<int> floorsPerAct)
+                                              IReadOnlyList<int> floorsPerAct, Func<string, string?, bool, string?>? art = null)
     {
         (int, int)? first = null;
         int firstFloor = int.MaxValue;
@@ -409,15 +411,53 @@ internal static class RunStatsFile
         {
             var per = new PlayerSources[labels.Length];
             for (int s = 0; s < per.Length; s++) per[s] = s < f.PerPlayer.Length && f.PerPlayer[s] is { } p ? p : new PlayerSources();
+            var hits = f.Hits;
+            if (art != null)
+            {
+                foreach (var ps in per) { WithArt(ps.Dealt, art, false); WithArt(ps.Potions, art, true); }
+                hits = WithArt(f.Hits, art);
+            }
             var meta = f.Meta.Clone();
             if (meta.Floor > 0 && ActChart.Locate(meta.Floor, floorsPerAct) is { } at) { meta.Act = at.Act; meta.ActFloor = at.ActFloor; }
             meta.Restored = true;
             meta.Outcome = FightOutcome.Unknown;
-            run.Fold(new SourceSnapshot(per, labels, labels.Length, localSlot, Array.Empty<LogEntry>(), f.Hits, f.Truncated),
+            run.Fold(new SourceSnapshot(per, labels, labels.Length, localSlot, Array.Empty<LogEntry>(), hits, f.Truncated),
                      new ChartSnapshot(new List<ChartRow>(), labels, labels.Length), meta);
             if (meta.Floor > 0 && meta.Floor < firstFloor) { firstFloor = meta.Floor; first = (Math.Max(0, meta.Act), meta.ActFloor > 0 ? meta.ActFloor : meta.Floor); }
         }
         return first;
+    }
+
+    private static void WithArt(List<SourceEntry> list, Func<string, string?, bool, string?> art, bool potion)
+    {
+        for (int i = 0; i < list.Count; i++)
+        {
+            var e = list[i];
+            if (e.Icon != null) continue;
+            string? icon = null;
+            try { icon = art(e.Name, e.Id, potion); } catch { }
+            if (icon != null) list[i] = new SourceEntry(e.Name, e.Total, icon, e.Hits, e.Id);
+        }
+    }
+
+    // The log's player-side hits (dealt, potions, healed, block...) with art by source; enemy hits keep theirs (none).
+    private static List<Hit> WithArt(List<Hit> hits, Func<string, string?, bool, string?> art)
+    {
+        var cache = new Dictionary<(string, string?, bool), string?>();
+        var outHits = new List<Hit>(hits.Count);
+        foreach (var h in hits)
+        {
+            if (h.Icon != null || h.Source == null || h.Kind == HitKind.Taken) { outHits.Add(h); continue; }
+            bool potion = h.Kind == HitKind.Potion;
+            var key = (h.Source, h.SourceId, potion);
+            if (!cache.TryGetValue(key, out var icon))
+            {
+                try { icon = art(h.Source, h.SourceId, potion); } catch { icon = null; }
+                cache[key] = icon;
+            }
+            outHits.Add(icon == null ? h : h with { Icon = icon });
+        }
+        return outHits;
     }
 
     private static int ReadInt(JsonNode? n) => n is JsonValue v && v.TryGetValue(out long l) ? (int)Math.Clamp(l, int.MinValue, int.MaxValue) : 0;

@@ -107,4 +107,23 @@ public class RunReadBackTests
         Assert.Equal(FloorSlot.Fight, kinds[4]);
         Assert.Equal(FloorSlot.Passed, kinds[5]);
     }
+
+    [Fact]
+    public void SeedingGivesRestoredSourcesAndPotionsTheirArt()
+    {
+        var run = new RunAggregate();
+        var back = RunStatsFile.ReadBack(File((5, FightKind.Normal, "Louse", 10)), new[] { A, B });
+        var asked = new List<(string, string?, bool)>();
+        RunStatsFile.Seed(run, back, new[] { "The Ironclad", "The Defect" }, 0, new[] { 17 },
+            (name, id, potion) => { asked.Add((name, id, potion)); return name == "Louse" ? "res://wrong.png" : "res://art/" + name + ".png"; });
+        var me = run.RunSourceSnapshot().PerPlayer[0];
+        Assert.Equal("res://art/Strike.png", me.Dealt[0].Icon);           // the file keeps no art: resolved by name and id
+        Assert.Equal("res://art/Fire Potion.png", me.Potions[0].Icon);
+        Assert.Null(run.RunSourceSnapshot().PerPlayer[1].Taken[0].Icon);   // enemy sources keep the drawn badge
+        Assert.Contains(("Strike", "CARD.STRIKE", false), asked);
+        Assert.Contains(("Fire Potion", (string?)null, true), asked);
+        var hits = run.FightHits(1);
+        Assert.Equal("res://art/Strike.png", hits.First(h => h.Kind == HitKind.Dealt && h.Source == "Strike").Icon);
+        Assert.Null(hits.First(h => h.Kind == HitKind.Taken).Icon);
+    }
 }
