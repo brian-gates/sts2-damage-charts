@@ -546,8 +546,7 @@ internal sealed partial class DamageDetailView
         Text(ref cur, ActChart.Title(act), P.Title.X, P.Title.Y, Design.Type.Heading, SInk, FontRole.Bold, P.Title.W);
         Text(ref cur, ActChart.Caption(act), P.Caption.X, P.Caption.Y, Design.Type.Small, SMuted, width: P.Caption.W,
             align: HorizontalAlignment.Right);
-        string note = "Dashed: floors without a fight and floors still ahead · hover for numbers, click for the fight";
-        if (Array.IndexOf(kinds, FloorSlot.Unknown) >= 0) note = "Solid line: no data (before tracking began) · " + note;
+        string note = ActChart.Note(Array.IndexOf(kinds, FloorSlot.Unknown) >= 0);
         Text(ref cur, note, P.Note.X, P.Note.Y, Design.Type.Small, SMuted, width: P.Note.W);
 
         for (int i = 0; i < P.Slots.Length; i++)

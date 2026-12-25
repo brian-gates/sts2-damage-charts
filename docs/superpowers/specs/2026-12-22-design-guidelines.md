@@ -136,7 +136,10 @@ There are five sizes at ui_scale 1, from `Design.Type`. There are no other font 
 
 ## 7. Interaction
 
-- **I1.** Hovering shows a hover card. Clicking opens or pins. C opens and closes. Nothing happens on hover alone except the card and highlights. **review**
+- **I1.** Hovering shows a hover card. Clicking opens or pins. C opens and closes. Nothing happens on hover alone except the card and highlights. **review** No text explains the UI ("click…", "hover…",
+  "the wheel…"): headers hold their title and controls only (the log header is "Combat log" and "Expand all"), legends
+  say what marks mean. The exception is the forecast card's footer naming the right-click toggle, which has no other
+  cue. Header text is never cut off (`LogHeaderFits` at every size, the act chart's legend).
 - **I2.** Hover cards follow S6's layout. The title is the thing hovered, then one row per contribution, each with a bar. **review**
 
 ## How it is validated

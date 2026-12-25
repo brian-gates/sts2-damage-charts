@@ -85,7 +85,7 @@ internal sealed partial class DamageDetailView
         return -1;
     }
 
-    // The log: header (title, hint, Expand all / Collapse all) at headY, then items[_logFirst ..+shown] from listTop.
+    // The log: header (title, Expand all / Collapse all; no hint text, the rows' chevrons say they open) at headY, then items[_logFirst ..+shown] from listTop.
     private void RenderCombatLog(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, FightRoundsView fv,
                                  List<LogItem> items, int shown, LogColumns c, float headY, float listTop, Color[] palette,
                                  float k, LogMode mode, IReadOnlyList<Hit> hits, FightMeta? meta)
@@ -101,10 +101,6 @@ internal sealed partial class DamageDetailView
         Box(ref boxCur, bx, by, bw, bh, Design.Button, Design.Edge, 1f, Design.Space.S * k);
         tl.SetPosition(new Vector2(bx + Design.Space.M * k, by + (bh - LineHeight(Design.Type.Body)) * 0.5f));
         AddHot(Hot.ExpandAll, bx, by, bw, bh);
-        float hintX = c.X + c.W * 0.5f, hintW = bx - Design.Space.M * k - hintX;
-        if (hintW > Design.Icon.Large * k * 3f)
-            Text(ref cur, _logScrollable ? "Click a round to open it · the wheel scrolls" : "Click a round to open it",
-                hintX, headY + Design.Space.XS * k * 0.5f, Design.Type.Small, Design.Muted, width: hintW, align: HorizontalAlignment.Right);
 
         float pxRound = FightLog.PxPerDamage(c.TakenRoom, c.DealtRoom, fv.MaxRoundTaken, fv.MaxRoundDealt, c.NumberSlot, c.Gap);
         var (maxL, maxR) = FightLog.LineMax(fv);

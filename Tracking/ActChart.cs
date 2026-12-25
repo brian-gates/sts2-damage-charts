@@ -108,5 +108,10 @@ internal static class ActChart
     }
 
     public static string Title(ActInfo act) => $"Act {act.Index + 1} · damage per floor";
+    // The legend under the slots: what the dashed (and, before tracking began, solid) slots mean. No instructions:
+    // hovering and clicking a slot work like everywhere else.
+    public static string Note(bool unknownFloors) =>
+        unknownFloors ? "Solid: before tracking · Dashed: no fight, or still ahead" : "Dashed: no fight, or still ahead";
+
     public static string Caption(ActInfo act) => act.Floor > 0 ? $"floor {act.Floor} of {act.Floors}" : $"{act.Floors} floors";
 }

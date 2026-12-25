@@ -45,6 +45,15 @@ public class LayoutRulesTests
     }
 
     // T3: a text box is at least one line of its type size tall and holds an ellipsis plus two characters.
+    // The log header (title left, "Collapse all" button right, nothing between): both fit its width uncut. The title
+    // gets half the width (CombatLogView); 0.6 em a character, as the other width checks.
+    private static void LogHeaderFits(string where, float w, float k)
+    {
+        Assert.True(w * 0.5f >= "Combat log".Length * Design.Type.Heading * 0.6f * k - Eps, $"T3 {where}: the log title is cut off");
+        float button = "Collapse all".Length * Design.Type.Body * 0.6f * k + 2f * Design.Space.M * k;
+        Assert.True(w * 0.5f - Design.Space.S * k >= button - Eps, $"T3 {where}: Collapse all doesn't fit beside the title");
+    }
+
     private static void TextRoom(string where, string name, Box b, int size, float scale)
     {
         float line = SummaryLayout.LineH(size) * scale;
@@ -103,6 +112,7 @@ public class LayoutRulesTests
         // The log always has room for the last round's summary and three lines (L2: it opens on the last round).
         Assert.True(p.Log.H >= SummaryLayout.LogMinH * s - Eps, $"{at}: the log is {p.Log.H} tall, under {SummaryLayout.LogMinH * s}");
         Assert.True(logHead.H >= Design.Icon.Large * s - Eps, $"{at}: the log header has no room for its button");
+        LogHeaderFits(at, logHead.W, s);
         Assert.True(p.DealtShown <= Math.Max(dealt, 0) && p.TakenShown <= Math.Max(taken, 0));
         if (dealt > 0) Assert.True(p.DealtShown + (p.DealtMore ? 1 : 0) >= 1);
     }
@@ -224,6 +234,7 @@ public class LayoutRulesTests
         AllInside(at, new Box(0, 0, vw, vh), boxes);
         NoOverlaps(at, boxes);
         TextRoom(at, "title", p.Title, Design.Type.Title, k);
+        LogHeaderFits(at, p.LogHeader.W, k);
         TextRoom(at, "subtitle", p.Subtitle, Design.Type.Body, k);
         // The totals' rows fit their panel; the chart, when shown, ends above the back button.
         Assert.True(p.TotalsRowsY + players * p.TotalsPitch <= p.Totals.Bottom + Eps, $"G3 {at}: totals rows leave their panel");
@@ -330,6 +341,7 @@ public class LayoutRulesTests
             TextRoom(at, "title", p.Title, Design.Type.Heading, k);
             TextRoom(at, "caption", p.Caption, Design.Type.Small, k);
             TextRoom(at, "note", p.Note, Design.Type.Small, k);
+            Assert.True(p.Note.W >= ActChart.Note(true).Length * Design.Type.Small * 0.6f * k - Eps, $"T3 {at}: the legend is cut off");
             Assert.True(p.Caption.W >= "floor 17 of 17".Length * Design.Type.Small * 0.6f * k - Eps, $"T3 {at}: caption too narrow");
 
             // One slot per floor, all the same width whatever the number of fights, side by side across the plot.
