@@ -440,6 +440,70 @@ public class LayoutRulesTests
         }
     }
 
+    // The in-combat panel (option B): forecast + round chart in one frame, either section optional.
+    public static IEnumerable<object[]> CombatCases()
+    {
+        foreach (var w in Windows())
+            foreach (var (f, c, players, rounds, chip, lethal) in new[]
+            {
+                (true, true, 1, 1, false, false), (true, true, 1, 14, true, false), (true, true, 4, 3, true, true),
+                (true, true, 4, 14, false, false), (false, true, 1, 6, false, false), (false, true, 4, 14, false, false),
+                (true, false, 1, 0, true, true), (true, false, 4, 0, false, false),
+            })
+                yield return new object[] { w[0], w[1], w[2], f, c, players, rounds, chip, lethal };
+    }
+
+    [Theory]
+    [MemberData(nameof(CombatCases))]
+    public void TheCombatPanelFitsAndKeepsItsSectionsApart(float vw, float vh, float ui, bool forecast, bool chart, int players,
+                                                         int rounds, bool chip, bool lethal)
+    {
+        string at = $"combat panel {vw}x{vh} ui {ui} forecast {forecast} chart {chart} players {players} rounds {rounds} chip {chip} lethal {lethal}";
+        var p = ForecastLayout.Combat(vw, vh, ui, forecast, chart, players, chip, revive: lethal);
+        var frame = p.Frame;
+        Assert.Equal((forecast, chart), (p.HasForecast, p.HasChart));
+        var parts = new List<(string, Box)>();
+        if (forecast) parts.AddRange(new[] { ("number", p.Number), ("unit", p.Unit), ("range", p.Range), ("chip", p.Chip), ("revive", p.Revive), ("bar", p.Bar) });
+        if (chart) parts.Add(("chart", p.Chart));
+        AllInside(at, frame, parts.ToArray());
+        NoOverlaps(at, parts.ToArray());
+        if (chart) AllInside(at, p.Chart, ("plot", p.Plot));
+        if (chip) AllInside(at, p.Chip, ("chip text", p.ChipText), ("ring", p.ChipRing), ("art", p.ChipArt));
+        if (forecast)
+        {
+            TextRoom(at, "number", p.Number, Design.Type.Display, p.Scale);
+            // The HP bar runs the panel's full inner width, under both sections.
+            Assert.True(Math.Abs(p.Bar.W - (frame.W - 2f * Design.Space.PanelPad * p.Scale)) < Eps, $"{at}: the HP bar isn't full width");
+            if (chart) Assert.True(p.Bar.Y >= p.Chart.Bottom - Eps && p.Bar.Y >= p.Range.Bottom - Eps, $"{at}: the bar isn't under both");
+        }
+        if (chart)
+        {
+            Assert.True(p.Capacity >= 2, $"{at}: room for a past round and the forecast");
+            Assert.True(p.Plot.W / p.Capacity >= ForecastLayout.GroupMin(players) * p.Scale - Eps, $"{at}: round columns too narrow");
+            // The chart: the most recent rounds that fit, then the coming enemy turn, all inside the plot.
+            var rows = Enumerable.Range(1, rounds).Select(r => Row(r, players, 6 + r, 3 + r % 4)).ToList();
+            var cc = RoundChart.BuildCombat(rows, players, new ChartBox(p.Plot.X, p.Plot.Y, p.Plot.W, p.Plot.H), p.LabelsY, p.Scale,
+                p.Capacity, forecast ? rounds + 1 : null, 9, 0);
+            var plot = new Box(p.Plot.X, p.Plot.Y, p.Plot.W, p.Plot.H + Eps * 10);
+            foreach (var sg in cc.Bars.Segs) AllInside(at, plot, ("dealt", new Box(sg.Bar.X, sg.Bar.Y, sg.Bar.W, sg.Bar.H)));
+            foreach (var t in cc.Bars.Taken) AllInside(at, plot, ("taken", new Box(t.Bar.X, t.Bar.Y, t.Bar.W, t.Bar.H)));
+            if (cc.Ghost is { } g) AllInside(at, plot, ("forecast column", new Box(g.X, g.Y, g.W, g.H)));
+            int columns = cc.Bars.Cells.Select(c => c.Round).Distinct().Count() + (forecast ? 1 : 0);
+            Assert.True(columns <= p.Capacity, $"{at}: {columns} columns for {p.Capacity}");
+            if (forecast) Assert.Equal(rounds + 1, cc.GhostLabel!.Value.Round);
+            if (rounds > p.Capacity) Assert.Equal(rounds, cc.Bars.Cells.Max(c => c.Round));   // the most recent kept
+        }
+        // Placed anywhere, never over the game's watermark, inside the window.
+        var wm = ForecastLayout.Watermark(vw, vh);
+        foreach (var hb in new Box?[] { null, new Box(vw - 220, vh * 0.04f, 200, 160), new Box(vw * 0.3f, vh * 0.5f, 160, 260) })
+            foreach (var fr in new[] { (1f, 0f), (0.02f, 0.02f), (0.5f, 0.6f) })
+            {
+                var placed = ForecastLayout.PlaceDocked(frame.W, frame.H, hb, fr, vw, vh, p.Scale, 0.08f * vh);
+                Assert.False(placed.Intersects(wm), $"{at}: placed {placed} over the watermark");
+                AllInside(at, new Box(0, 0, vw, vh), ("placed", placed));
+            }
+    }
+
     // The game draws its build watermark (version, seed, MODDED, HASH: four small lines) in the top-right corner; the
     // docked panel must never cover it, wherever the player stands or the panel was saved (Mac test of 7d49d9c).
     [Theory]

@@ -24,6 +24,20 @@ namespace STS2_DamageCharts.Forecast;
 internal readonly record struct ForecastPanelPlan(
     float Scale, Box Frame, Box Number, Box Unit, Box Bar, Box Chip, Box ChipText, Box ChipRing, Box ChipArt, Box Revive);
 
+// The in-combat panel (option B): the forecast and the per-round chart in one flat frame. Either section may be off
+// (config "forecast" / "show_bars"); the same plan then drops it. Range is "HP X to Y" under the number. Chart is the
+// chart's region (bars and the round numbers under them), Plot the bars' part of it; Capacity how many round
+// columns fit (the coming enemy turn's column included). The HP bar runs under both, the panel's full inner width.
+//
+//   [ 8 HP          ▆ █ ▄ ▃          ]
+//   [ HP 25 to 17   ▔▔▔▔▔▔▔▔ ⬚ ←ghost ]
+//   [ ▼6 (ring)     1 2 3 4 5        ]
+//   [ █████████▓▓▓▓░░░░░░░░░░░░░░░░░ ]
+internal readonly record struct CombatPanelPlan(
+    float Scale, Box Frame, bool HasForecast, bool HasChart,
+    Box Number, Box Unit, Box Range, Box Chip, Box ChipText, Box ChipRing, Box ChipArt, Box Revive,
+    Box Bar, Box Chart, Box Plot, float LabelsY, int Capacity);
+
 internal readonly record struct ForecastHoverPlan(
     float Scale, Box Frame, Box Title, Box Legend, Box Changed, Box ChangedLabel, Box ChangedRing, Box ChangedArt, Box ChangedText,
     Box IncomingLabel, IReadOnlyList<Box> Incoming, Box IncomingMore,
@@ -47,6 +61,68 @@ internal static class ForecastLayout
     // A line box for text of `size` at `scale`, after the view's floor at Design.Type.Small (T1).
     public static float Line(int size, float scale) => SummaryLayout.LineH(1) * Math.Max(Design.Type.Small, size * scale);
     public static float Px(int size, float scale) => Math.Max(Design.Type.Small, size * scale);
+
+    // ---- The in-combat panel (forecast + round chart) ----
+    public const float CombatLeftW = 132f;     // the forecast column beside the chart: "99–99 +?" at Display
+    public const float CombatChartW = 192f;    // the chart column (the compact chart's old plot width)
+    public const float CombatPlotH = 56f;      // the bars' height, at least (taller when the forecast column is)
+    public static float GroupMin(int players) => Math.Max(20f, Math.Clamp(players, 1, 8) * 8f + 6f);
+
+    public static CombatPanelPlan Combat(float vw, float vh, float ui, bool forecast, bool chart, int players, bool chip, bool revive)
+    {
+        float s = BaseScale(vh, ui);
+        if (!forecast && !chart) forecast = true;   // never an empty frame
+        float pad = Design.Space.PanelPad * s, gap = Design.Space.S * s, xs = Design.Space.XS * s;
+        float leftW = forecast ? (chart ? CombatLeftW : PanelW - 2f * Design.Space.PanelPad) * s : 0f;
+        float chartW = chart ? CombatChartW * s : 0f;
+        float between = forecast && chart ? Design.Space.M * s : 0f;
+        float w = pad + leftW + between + chartW + pad;
+
+        Box number = default, unit = default, range = default, chipBox = default, chipText = default, ring = default, art = default, rev = default;
+        float leftBottom = pad;
+        if (forecast)
+        {
+            float numH = Line(Design.Type.Display, s), unitW = Px(Design.Type.Heading, s) * 2.8f, unitH = Line(Design.Type.Heading, s);
+            number = new Box(pad, pad, leftW - unitW - xs, numH);
+            unit = new Box(number.Right + xs, pad + numH - unitH - xs, unitW, unitH);
+            range = new Box(pad, number.Bottom, leftW, Line(Design.Type.Small, s));
+            float y = range.Bottom + xs;
+            if (chip)
+            {
+                float ic = Design.Icon.Small * s, th = Line(Design.Type.Body, s), h = Math.Max(ic, th) + xs;
+                chipBox = new Box(pad, y, leftW, h);
+                float cy = y + (h - ic) * 0.5f;
+                chipText = new Box(pad + xs, y + (h - th) * 0.5f, Math.Min(Px(Design.Type.Body, s) * 0.6f * 4.5f, leftW - 2f * (ic + xs) - xs), th);
+                ring = new Box(chipText.Right + xs, cy, ic, ic);
+                art = new Box(ring.Right + xs, cy, ic, ic);
+                y = chipBox.Bottom + xs;
+            }
+            if (revive) { rev = new Box(pad, y, leftW, Line(Design.Type.Small, s)); y = rev.Bottom + xs; }
+            leftBottom = y - xs;
+        }
+
+        Box chartBox = default, plot = default;
+        float labelsY = 0f, chartBottom = pad;
+        int capacity = 0;
+        if (chart)
+        {
+            float labelH = Line(Design.Type.Small, s);
+            float plotH = Math.Max(CombatPlotH * s, leftBottom - pad - xs - labelH);
+            float cx = pad + leftW + between;
+            plot = new Box(cx, pad, chartW, plotH);
+            labelsY = plot.Bottom + xs;
+            chartBox = new Box(cx, pad, chartW, plotH + xs + labelH);
+            chartBottom = chartBox.Bottom;
+            capacity = Math.Max(2, (int)Math.Floor(chartW / (GroupMin(players) * s)));
+        }
+
+        float top = Math.Max(leftBottom, chartBottom);
+        Box bar = default;
+        float bottom = top;
+        if (forecast) { bar = new Box(pad, top + gap, w - 2f * pad, Design.Space.S * s); bottom = bar.Bottom; }
+        return new CombatPanelPlan(s, new Box(0f, 0f, w, bottom + pad), forecast, chart, number, unit, range, chipBox, chipText,
+            ring, art, rev, bar, chartBox, plot, labelsY, capacity);
+    }
 
     // ---- Panel ----
     public static ForecastPanelPlan Panel(float vw, float vh, float ui, bool chip, bool revive)

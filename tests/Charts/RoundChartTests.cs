@@ -112,4 +112,57 @@ public class RoundChartTests
         Assert.Equal(50f, L.BaseY);
         Assert.Empty(L.Cells);
     }
+
+    // Option B: the coming enemy turn is the last column, at the real bars' damage per pixel.
+    [Fact]
+    public void TheForecastIsTheLastColumnOnTheSameScale()
+    {
+        var rows = Enumerable.Range(1, 4).Select(r => Row(r, 1, new[] { (0, "Strike", 10, (string?)null) }, new[] { (0, 5) })).ToList();
+        var plot = new ChartBox(0, 0, 100, 60);
+        var c = RoundChart.BuildCombat(rows, 1, plot, 62, 1f, 5, 5, 20, 0);
+        Assert.Equal(4, c.Bars.Cells.Count);
+        Assert.Equal(5, c.GhostLabel!.Value.Round);
+        var g = c.Ghost!.Value;
+        Assert.Equal(80f, c.GhostCell.X, 2);                                   // the fifth of five columns
+        Assert.Equal(20 * c.Bars.PerDamage, g.H + 1f, 2);                       // 20 damage, one damage per px as the bars
+        Assert.Equal(5 * c.Bars.PerDamage, c.Bars.Taken[0].Bar.H + 1f, 2);
+        Assert.Equal(20, c.Bars.MaxTaken);                                      // the scale makes room for it
+    }
+
+    [Fact]
+    public void ManyRoundsKeepTheMostRecentWithTheForecastLast()
+    {
+        var rows = Enumerable.Range(1, 12).Select(r => Row(r, 1, new[] { (0, "Strike", 6, (string?)null) }, new (int, int)[0])).ToList();
+        var c = RoundChart.BuildCombat(rows, 1, new ChartBox(0, 0, 120, 60), 62, 1f, 6, 13, 8, 0);
+        Assert.Equal(new[] { 8, 9, 10, 11, 12 }, c.Bars.Cells.Select(x => x.Round).ToArray());
+        Assert.Equal(100f, c.GhostCell.X, 2);
+    }
+
+    [Fact]
+    public void AThisTurnColumnTakesTheForecastUnderWhatItAlreadyTook()
+    {
+        // Round 5 already has a column (the player dealt 8 and took 3 from their own card): the forecast hangs below the 3.
+        var rows = new List<ChartRow>
+        {
+            Row(4, 2, new[] { (0, "Strike", 6, (string?)null) }, new[] { (1, 4) }),
+            Row(5, 2, new[] { (0, "Bash", 8, (string?)null) }, new[] { (1, 3) }),
+        };
+        var c = RoundChart.BuildCombat(rows, 2, new ChartBox(0, 0, 80, 60), 62, 1f, 4, 5, 10, localSlot: 1);
+        Assert.Equal(2, c.Bars.Cells.Select(x => x.Round).Distinct().Count());
+        Assert.Equal(20f, c.GhostCell.X, 2);                                    // round 5's column, not a new one
+        var g = c.Ghost!.Value;
+        Assert.Equal(c.Bars.BaseY + 1f + 3 * c.Bars.PerDamage, g.Y, 2);
+        Assert.True(g.X >= 30f, "in the local player's (second) cell");
+        Assert.DoesNotContain(c.Bars.Labels, l => l.Round == 5);                // one gold 5, not two
+        Assert.Equal(13, c.Bars.MaxTaken);
+    }
+
+    [Fact]
+    public void NoForecastMeansNoGhost()
+    {
+        var rows = new List<ChartRow> { Row(1, 1, new[] { (0, "Strike", 6, (string?)null) }, new (int, int)[0]) };
+        var c = RoundChart.BuildCombat(rows, 1, new ChartBox(0, 0, 80, 60), 62, 1f, 4, null, 0, 0);
+        Assert.Null(c.Ghost);
+        Assert.Null(c.GhostLabel);
+    }
 }
