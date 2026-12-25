@@ -16,7 +16,7 @@ A surface is done when it passes every rule that applies to it.
 | S2 | In-combat C view | C during a fight |
 | S3 | End-of-combat summary, with Share fight | shown after a fight |
 | S4 | Fight screen | clicking a fight in the run recap |
-| S5 | Run recap | C on the map, and the game-over screen |
+| S5 | Run recap | C anywhere out of combat (map, event, shop, rest site, rewards once the summary is closed), and the game-over screen; with no fight yet, one line ("No fights recorded yet this session") in place of the cards, above the act chart (`ScreenLayout.RecapEmpty`). After Continue it is rebuilt from the runs file. |
 | S6 | Hover cards | hovering any bar, row, icon or round |
 | S7 | Incoming forecast: the panel, and its hover (the enemy turn as one round of the log) | always on in combat; hover the panel |
 

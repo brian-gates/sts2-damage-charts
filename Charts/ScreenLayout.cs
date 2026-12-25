@@ -134,6 +134,21 @@ internal static class ScreenLayout
         return new RecapPlan(k, title, sub, cards, chart);
     }
 
+    // The recap with no fight yet (C pressed before the run's first fight, or a run the mod has no record of): the
+    // title row, one panel holding a short line in place of the player cards, and the act chart (every floor dashed or
+    // "no data") under it. Message is the line's box inside the panel (Cards[0]).
+    public const string EmptyRecapLine = "No fights recorded yet this session";
+    public static float RecapEmptyH => 2f * Design.Space.PanelPad + LineH(Design.Type.Body) * 2f;
+    public static (RecapPlan Plan, Box Message) RecapEmpty(float vpW, float vpH, float uiScale)
+    {
+        float k = RecapK(vpW, vpH, uiScale, RecapEmptyH);
+        var plan = Recap(vpW, vpH, uiScale, 1, RecapEmptyH * k, k);
+        var panel = plan.Cards[0];
+        float pad = Design.Space.PanelPad * k, lh = LineH(Design.Type.Body) * k;
+        var msg = new Box(panel.X + pad, panel.Y + (panel.H - lh) * 0.5f, Math.Max(0f, panel.W - 2f * pad), lh);
+        return (plan, msg);
+    }
+
     public const float ActSlotGap = 2f;           // layout px between floor slots
     public const float GhostShare = 0.6f;         // a dashed slot's width, as a share of the slot (the mockup's 60%)
     public const float NoFightLine = 0.7f;        // with no fight yet, the centre line sits this far down the plot

@@ -319,8 +319,10 @@ internal sealed partial class DamageDetailView
             if (!P.Prev.IsEmpty) Button(ref cur, ref boxCur, $"‹ Fight {_openFight - 1}", P.Prev, k, Hot.FightPrev);
         }
         Text(ref cur, title, P.Title.X, P.Title.Y, Design.Type.Title, Design.Gold, FontRole.Bold, P.Title.W);
-        Text(ref cur, subtitle ?? $"{RecapRows.Count(fv.Rounds.Count, "round")} · {fv.TotalDealt} dealt · {fv.TotalTaken} taken",
-            P.Subtitle.X, P.Subtitle.Y, Design.Type.Body, Design.Muted, width: P.Subtitle.W);
+        string sub = subtitle ?? $"{RecapRows.Count(fv.Rounds.Count, "round")} · {fv.TotalDealt} dealt · {fv.TotalTaken} taken";
+        // A fight read back from the runs file after Continue: its totals are there, its art is not, and maybe no log.
+        if (meta is { Restored: true }) sub += hits.Count == 0 ? " · from the runs file, no combat log kept" : " · from the runs file";
+        Text(ref cur, sub, P.Subtitle.X, P.Subtitle.Y, Design.Type.Body, Design.Muted, width: P.Subtitle.W);
 
         // ----- Sidebar: this fight per player (one split bar each, one scale), then damage per round -----
         var tb = P.Totals;
@@ -442,6 +444,7 @@ internal sealed partial class DamageDetailView
     {
         float k = _fontScale;
         int players = Math.Clamp(snap.PlayerCount, 1, 8);
+        if ((Run?.FightCount ?? 0) == 0) { RenderEmptyRecap(ref cur, ref barCur, ref iconCur, ref boxCur, palette); return; }
 
         // Cards are sized to their content (RecapRows.FitCards): top 8 sources with one or two players, top 4 with
         // more, and the act chart sits right below them (ScreenLayout.Recap).
@@ -494,6 +497,24 @@ internal sealed partial class DamageDetailView
         // ----- Damage per floor of the act (clear of the back button at the bottom left) -----
         PanelBg(ref boxCur, R.Chart.X, chartY, R.Chart.W, chartH, k);
         RenderActChart(ref cur, ref barCur, ref iconCur, ref boxCur, R.Chart, players, palette, k);
+    }
+
+    // No fight recorded yet: the title, one line where the player cards go, and the act chart (all floors dashed or
+    // "no data", with its floor caption), so C always shows something out of combat.
+    private void RenderEmptyRecap(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, Color[] palette)
+    {
+        var (R, msg) = ScreenLayout.RecapEmpty(_w, _h, UiScaleMul);
+        float k = R.K;
+        _fontScale = k;   // restored by RenderScreens
+        _cols = new List<FightColumn>();
+        _recapSnap = null;
+        Text(ref cur, "Run Recap", R.Title.X, R.Title.Y, Design.Type.Title, SGold, FontRole.Bold, R.Title.W);
+        Text(ref cur, "0 fights", R.Subtitle.X, R.Subtitle.Y, Design.Type.Body, SMuted, width: R.Subtitle.W);
+        var panel = R.Cards[0];
+        PanelBg(ref boxCur, panel.X, panel.Y, panel.W, panel.H, k);
+        Text(ref cur, ScreenLayout.EmptyRecapLine, msg.X, msg.Y, Design.Type.Body, SMuted, width: msg.W, align: HorizontalAlignment.Center);
+        PanelBg(ref boxCur, R.Chart.X, R.Chart.Y, R.Chart.W, R.Chart.H, k);
+        RenderActChart(ref cur, ref barCur, ref iconCur, ref boxCur, R.Chart, players: 1, palette, k);
     }
 
     // The current act, the acts seen this run (by index) and where tracking began: set by the mod; ActChart.Pick

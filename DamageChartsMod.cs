@@ -1324,12 +1324,14 @@ public static class DamageChartsMod
             bool runActive = SafeIsRunInProgress();
             if (runActive && !_runActiveLast)
             {
-                _run.Clear(); _lastAct = null; _actsSeen.Clear(); _trackStart = null; _recapVisible = false;
+                _run.Clear(); _lastAct = null; _actsSeen.Clear(); _trackStart = null; _recapVisible = false; _seededRun = null;
                 _fightRun = null; _fightRunState = null;
             }
             _runActiveLast = runActive;
             // The act and floor, read now and then (and right away until tracking's start is known) for the recap.
             if (runActive && (_trackStart == null || _frame % 30 == 0)) NoteAct(ReadAct(SafeRunState()));
+            // Read this run's recorded fights back once its identity can be read (not mid-fight: the fight folds normally).
+            if (runActive && !SafeIsInCombat() && _seededRun == null && _frame % 30 == 0 && SafeRunState() is { } srs) TrySeedRun(srs);
 
             bool inCombat = SafeIsInCombat();
             // Edge handlers are contained AND state advances regardless, so a throw here can never
@@ -1419,7 +1421,7 @@ public static class DamageChartsMod
                     }
                 }
             }
-            else if (_recapVisible && _recapEnabled && _run.HasData() && _detail != null)
+            else if (_recapVisible && _recapEnabled && _detail != null)
             {
                 // On-demand run recap: a full-screen takeover shown out of combat (e.g. over the run's
                 // victory/death screen). Unlike the in-combat takeover this is NOT gated by blocking UI,
@@ -1630,14 +1632,16 @@ public static class DamageChartsMod
             {
                 _detailVisible = !_detailVisible; _detail?.SetVisible(_detailVisible);
             }
-            else if (_summaryAvailable && !IsMapOpen() && TopOverlayName() == "NRewardsScreen")
+            else if (_summaryActive)
             {
-                // Still on the rewards moment: the hotkey toggles the compact summary (the recap is for later).
-                _summaryActive = !_summaryActive;
-                if (!_summaryActive) _detail?.SetVisible(false);
+                // The end-of-combat summary is up: C closes it (pressed again, C opens the recap).
+                _summaryActive = false; _summaryAvailable = false;
+                _detail?.SetVisible(false);
             }
-            else if (_recapEnabled && _run.HasData())
+            else if (_recapEnabled)
             {
+                // Out of combat, anywhere (map, event, shop, rest site, rewards): the run recap, even with no fight yet.
+                EnsureViews();
                 _recapVisible = !_recapVisible;
                 if (!_recapVisible) _detail?.SetVisible(false);
             }
@@ -1789,20 +1793,7 @@ public static class DamageChartsMod
         _fightRunState = _fightRun != null ? rs : null;
         if (_run.EnsureRun(_fightRun?.RunId)) GD.Print("[STS2 Damage] another run: run recap reset");
 
-        var labels = new string[_players.Count];
-        Player? me = rs != null ? LocalContext.GetMe(rs) : null;
-        int localSlot = 0;
-        _playerColors = PlayerColors(_players);
-        for (int i = 0; i < _players.Count; i++)
-        {
-            string name = TextHelper.SafeGetText(() => _players[i].Character.Title) ?? $"P{i + 1}";
-            bool isMe = ReferenceEquals(_players[i], me);
-            if (isMe) localSlot = i;
-            // Two players on one class share a color family, so say who's who.
-            if (!isMe && ClassRepeats(_players, i) && PlayerName(_players[i]) is { } who) name = $"{name} · {who}";
-            labels[i] = isMe && _players.Count > 1 ? $"{name} (You)" : name;
-        }
-        _playerIcons = ClassIcons(_players);
+        var (labels, me, localSlot) = SetupPlayers(rs);
 
         _summaryActive = false; // a new fight clears any lingering end-of-combat summary
         _summaryAvailable = false;
@@ -1830,6 +1821,72 @@ public static class DamageChartsMod
         UnsubscribeAll();
         EnsureViews();
         GD.Print($"[STS2 Damage] combat start ({_players.Count} player(s))");
+    }
+
+    // The run's players as the views name and colour them: labels per slot, the local player, colours and class icons.
+    private static (string[] Labels, Player? Me, int LocalSlot) SetupPlayers(RunState? rs)
+    {
+        var labels = new string[_players.Count];
+        Player? me = rs != null ? LocalContext.GetMe(rs) : null;
+        int localSlot = 0;
+        _playerColors = PlayerColors(_players);
+        for (int i = 0; i < _players.Count; i++)
+        {
+            string name = TextHelper.SafeGetText(() => _players[i].Character.Title) ?? $"P{i + 1}";
+            bool isMe = ReferenceEquals(_players[i], me);
+            if (isMe) localSlot = i;
+            // Two players on one class share a color family, so say who's who.
+            if (!isMe && ClassRepeats(_players, i) && PlayerName(_players[i]) is { } who) name = $"{name} · {who}";
+            labels[i] = isMe && _players.Count > 1 ? $"{name} (You)" : name;
+        }
+        _playerIcons = ClassIcons(_players);
+        return (labels, me, localSlot);
+    }
+
+    // ===== Recap after Continue =====
+    // RunAggregate lives in memory, so after launching the game and pressing Continue the recap had nothing until the
+    // next fight. The runs file already holds this run's fights: read them back once per run, before any fight of
+    // this session, so C shows the whole run anywhere (map, event, shop, rest site).
+    private static string? _seededRun;
+
+    private static void TrySeedRun(RunState rs)
+    {
+        var ident = ReadRunIdentity(rs);
+        if (ident == null || ident.RunId == _seededRun) return;
+        _seededRun = ident.RunId;
+        try
+        {
+            _run.EnsureRun(ident.RunId);
+            if (_run.HasData()) return;   // this session already folded fights of the run
+            _players = rs.Players ?? (IReadOnlyList<Player>)Array.Empty<Player>();
+            if (_players.Count == 0) return;
+            var (labels, _, localSlot) = SetupPlayers(rs);
+            _localSlot = localSlot;
+            string path = Path.Combine(OS.GetUserDataDir(), "damage-charts", "runs", ident.RunId + ".json");
+            if (!File.Exists(path)) return;
+            var fights = RunStatsFile.ParseFights(File.ReadAllText(path), ident.RunId);
+            if (fights == null || fights.Count == 0) return;
+            var recorded = RunStatsFile.ReadBack(fights, ident.SteamIds);
+            var first = RunStatsFile.Seed(_run, recorded, labels, localSlot, FloorsPerAct(rs));
+            // Data covers the run from its earliest recorded fight: only floors before it are "no data".
+            if (first is { } f) _trackStart = new TrackStart(f.Act, Math.Max(0, f.ActFloor - 1), Fresh: f.Act == 0 && f.ActFloor <= 1);
+            GD.Print($"[STS2 Damage] run recap: {recorded.Count} fight(s) read back from the runs file");
+        }
+        catch (Exception ex) { ErrorLog.NoteOnce($"run recap: runs file not read back: {ex.Message}"); }
+    }
+
+    // The floors each act has had so far (RunState.MapPointHistory, one list per act), read by name.
+    private static List<int> FloorsPerAct(RunState rs)
+    {
+        var counts = new List<int>();
+        try
+        {
+            if (InstanceGet(rs, "MapPointHistory") is System.Collections.IEnumerable acts)
+                foreach (var act in acts)
+                    counts.Add(act is System.Collections.ICollection c ? c.Count : 0);
+        }
+        catch { }
+        return counts;
     }
 
     private static void OnCombatEnd()

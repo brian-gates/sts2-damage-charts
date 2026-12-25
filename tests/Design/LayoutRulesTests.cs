@@ -267,6 +267,24 @@ public class LayoutRulesTests
 
     // ===== S5: the run recap =====
 
+    // C out of combat with no fight yet: the title row, one line in a panel where the cards go, and the act chart.
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void TheEmptyRecapFitsTheWindow(float vw, float vh, float ui)
+    {
+        var (p, msg) = ScreenLayout.RecapEmpty(vw, vh, ui);
+        string at = $"empty recap {vw}x{vh} ui {ui}";
+        var window = new Box(0, 0, vw, vh);
+        AllInside(at, window, ("title", p.Title), ("subtitle", p.Subtitle), ("panel", p.Cards[0]), ("chart", p.Chart));
+        AllInside(at, p.Cards[0], ("message", msg));
+        NoOverlaps(at, ("title", p.Title), ("subtitle", p.Subtitle), ("panel", p.Cards[0]), ("chart", p.Chart));
+        Assert.False(p.Chart.Intersects(ScreenLayout.BackButton(vw, vh, ui).Rect), $"{at}: the chart covers the back button");
+        // The line fits on one line at Body size (T3: nothing shrinks to fit).
+        Assert.True(msg.W >= ScreenLayout.EmptyRecapLine.Length * Design.Type.Body * 0.6f * p.K - Eps,
+            $"{at}: the empty line doesn't fit");
+        Assert.True(p.Chart.H >= ScreenLayout.RecapChartMin * p.K - Eps, $"{at}: the chart is under its minimum");
+    }
+
     [Theory]
     [MemberData(nameof(FightCases))]
     public void RecapFitsTheWindow(float vw, float vh, float ui, int players, bool _)

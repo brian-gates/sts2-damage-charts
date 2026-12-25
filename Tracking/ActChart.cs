@@ -32,6 +32,21 @@ internal static class ActChart
         return m.Act <= 0 && act.Index == 0 ? Math.Max(0, m.Floor) : 0;
     }
 
+    // A run floor (TotalFloor, 1-based) as (act, floor within the act), from the floors each act has had so far (the
+    // map point history per act; the last entry is the current act, still growing). Null when the floor is past them.
+    public static (int Act, int ActFloor)? Locate(int runFloor, IReadOnlyList<int> floorsPerAct)
+    {
+        if (runFloor <= 0) return null;
+        int start = 0;
+        for (int i = 0; i < floorsPerAct.Count; i++)
+        {
+            int n = Math.Max(0, floorsPerAct[i]);
+            if (runFloor <= start + n) return (i, runFloor - start);
+            start += n;
+        }
+        return null;
+    }
+
     // Whether any fight held is on a floor of act `index`.
     public static bool HasFights(int index, IReadOnlyList<FightColumn> cols)
     {
