@@ -24,8 +24,9 @@ internal interface ILogCanvas
 
 internal static class LogRowPainter
 {
-    // A player's round badge: the class icon in a ring of the player's colour, else a filled disc with their initial.
-    public static void PlayerBadge(ILogCanvas cv, Texture2D? classIcon, Color color, string initial, float x, float y, float d)
+    // A player's round badge: the class icon in a ring of the player's colour, else a plain disc in that colour.
+    // Never a letter (R2): the colour still says who it is.
+    public static void PlayerBadge(ILogCanvas cv, Texture2D? classIcon, Color color, float x, float y, float d)
     {
         if (classIcon != null)
         {
@@ -36,27 +37,19 @@ internal static class LogRowPainter
             return;
         }
         cv.Box(x, y, d, d, color, default, 0f, d * 0.5f);
-        int size = InitialSize(cv, d, 0.55f);
-        cv.Text(initial, x, y + (d - cv.LineHeight(size)) * 0.5f, size, Design.Inset, LogTextRole.Bold, d, HorizontalAlignment.Center);
     }
 
-    // An enemy's square badge: dark red with an HP-red edge, the fight's room art inside, else the initials.
-    public static void FoeBadge(ILogCanvas cv, Texture2D? art, string initials, float x, float y, float d)
+    // An enemy's square badge: dark red with an HP-red edge, the fight's room art (or the intent sword) inside, else
+    // empty. Never letters (R2).
+    public static void FoeBadge(ILogCanvas cv, Texture2D? art, float x, float y, float d)
     {
         cv.Box(x, y, d, d, Design.FoeFill, Design.TakenText, 1f, d * 0.22f);
         if (art != null)
         {
             float inset = d * 0.1f;
             cv.Icon(art, x + inset, y + inset, d - 2f * inset, d - 2f * inset, cover: false);
-            return;
         }
-        int size = InitialSize(cv, d, 0.42f);
-        cv.Text(initials, x, y + (d - cv.LineHeight(size)) * 0.5f, size, Design.Ink, LogTextRole.Bold, d, HorizontalAlignment.Center);
     }
-
-    // A badge's letters fill a share of it, never under the Small floor (T1).
-    private static int InitialSize(ILogCanvas cv, float d, float share) =>
-        (int)Math.Max(Design.Type.Small, d * share / Math.Max(0.01f, cv.K));
 
     // The ability / source slot: its art (a card portrait cropped to cover, framed), else an empty button-coloured
     // square; "×N" on the corner when the row merges N hits.

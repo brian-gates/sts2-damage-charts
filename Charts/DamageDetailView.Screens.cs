@@ -218,24 +218,24 @@ internal sealed partial class DamageDetailView
     public string?[] PlayerIcons = Array.Empty<string?>();
     public FightMeta? LiveFight;
 
-    // A player's class badge: the character's own class icon inside a ring in the class colour, else a circle in the
-    // class colour with the class's initial.
+    // A player's class badge: the character's own class icon inside a ring in the class colour, else a plain disc in
+    // the class colour (R2: no letters).
     private void PlayerBadge(ref int cur, ref int boxCur, ref int iconCur, int slot, float x, float y, float d, Color[] palette)
     {
         var c = palette[Math.Clamp(slot, 0, palette.Length - 1)];
         string? path = slot >= 0 && slot < PlayerIcons.Length ? PlayerIcons[slot] : null;
         var cv = new LogCanvas(this, cur, boxCur, iconCur);
-        LogRowPainter.PlayerBadge(cv, path != null ? LoadTex(path) : null, c, FightRounds.Initial(PlayerName(slot)), x, y, d);
+        LogRowPainter.PlayerBadge(cv, path != null ? LoadTex(path) : null, c, x, y, d);
         cv.Done(ref cur, ref boxCur, ref iconCur);
     }
 
     // An enemy's square badge, dark red with an HP-red edge. The game has no per-monster portraits, so it shows the
     // fight's room art (GameArt.EnemyIconCandidates: the boss's map icon, the elite or monster room icon), else the
-    // enemy's initials.
+    // attack intent's sword.
     private void FoeBadge(ref int cur, ref int boxCur, ref int iconCur, string? name, float x, float y, float d)
     {
         var cv = new LogCanvas(this, cur, boxCur, iconCur);
-        LogRowPainter.FoeBadge(cv, _foeTex, FightRounds.Initials(name), x, y, d);
+        LogRowPainter.FoeBadge(cv, _foeTex ?? GameAssets.IntentAttackIcon(10), x, y, d);
         cv.Done(ref cur, ref boxCur, ref iconCur);
     }
 
@@ -587,9 +587,10 @@ internal sealed partial class DamageDetailView
     {
         bool current = floor == act.Floor;
         if (!current && kind == FightKind.Unknown && (floor - 1) % every != 0 && floor != act.Floors) return;
-        string text = kind switch { FightKind.Boss => "B", FightKind.Elite => "E", _ => floor.ToString() };
-        // Text tokens (C3): the floor reached gold, floors behind ink, floors ahead muted (fainter), elites red text.
-        var color = current ? SGold : floor > act.Floor ? SMuted : kind == FightKind.Elite ? Design.TakenText : SInk;
+        // Always the floor number (R2: no letters); an elite's number is red text, a boss's bold gold.
+        string text = floor.ToString();
+        // Text tokens (C3): the floor reached gold, floors behind ink, floors ahead muted (fainter).
+        var color = current || kind == FightKind.Boss ? SGold : floor > act.Floor ? SMuted : kind == FightKind.Elite ? Design.TakenText : SInk;
         Text(ref cur, text, lb.X, lb.Y, Design.Type.Small, color, fight ? FontRole.Bold : FontRole.Body, lb.W, HorizontalAlignment.Center);
     }
 

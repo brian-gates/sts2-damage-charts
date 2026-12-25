@@ -24,9 +24,16 @@ public class LiveFightWiringTests
         {
             if (!Regex.IsMatch(lines[i], @"_detail\.Render\(_tracker\.SourceSnapshot\(\)")) continue;
             renders++;
-            bool set = false;
-            for (int j = Math.Max(0, i - 6); j < i; j++) set |= lines[j].Contains("_detail.LiveFight = _fightMeta");
+            bool set = false, icons = false;
+            for (int j = Math.Max(0, i - 6); j < i; j++)
+            {
+                set |= lines[j].Contains("_detail.LiveFight = _fightMeta");
+                icons |= lines[j].Contains("_detail.PlayerIcons = _playerIcons");
+            }
             Assert.True(set, $"DamageChartsMod.cs:{i + 1}: a live render without _detail.LiveFight = _fightMeta just before it");
+            // Without the class icons the log's who column falls back to a plain disc (the Mac test showed a "T" for
+            // The Ironclad on every summary row before the summary set them).
+            Assert.True(icons, $"DamageChartsMod.cs:{i + 1}: a live render without _detail.PlayerIcons = _playerIcons just before it");
         }
         Assert.True(renders >= 2, "expected the C view and the summary renders");
     }

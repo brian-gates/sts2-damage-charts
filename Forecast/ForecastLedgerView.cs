@@ -150,7 +150,7 @@ internal sealed class ForecastLedgerView
         LogRowPainter.Ability(cv, tex, cover, r.Hits, c.AbilityX, by, med, hot ? Design.Gold : null);
         // Target: always you.
         LogRowPainter.PlayerBadge(cv, Tex(people.Icon(people.LocalSlot)), people.Color(people.LocalSlot),
-            FightRounds.Initial(people.Name(people.LocalSlot)), c.TargetX, b.Y + (b.H - small) * 0.5f, small);
+            c.TargetX, b.Y + (b.H - small) * 0.5f, small);
 
         bool incoming = r.Side == LedgerSide.Incoming;
         bool dim = !r.InTotal;   // "if played", hidden, Regen: shown, not counted
@@ -172,9 +172,9 @@ internal sealed class ForecastLedgerView
     private void Who(Canvas cv, LedgerRow r, ForecastPeople people, float x, float y, float d)
     {
         if (r.WhoSlot >= 0)
-            LogRowPainter.PlayerBadge(cv, Tex(people.Icon(r.WhoSlot)), people.Color(r.WhoSlot), FightRounds.Initial(people.Name(r.WhoSlot)), x, y, d);
+            LogRowPainter.PlayerBadge(cv, Tex(people.Icon(r.WhoSlot)), people.Color(r.WhoSlot), x, y, d);
         else if (r.WhoName != null)
-            LogRowPainter.FoeBadge(cv, null, FightRounds.Initials(r.WhoName), x, y, d);
+            LogRowPainter.FoeBadge(cv, GameAssets.IntentAttackIcon(10), x, y, d);
     }
 
 

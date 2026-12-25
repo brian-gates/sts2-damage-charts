@@ -117,6 +117,23 @@ public class DesignRulesTests
         Assert.True(bad.Count == 0, "C2: bar fills must go through TakenFill.Paint (taken is always striped)\n" + string.Join("\n", bad));
     }
 
+    // R2: rows use game art, never letter badges. The painter's badges draw no text at all, and the act chart's floor
+    // labels are numbers (no "B" / "E").
+    [Fact]
+    public void BadgesHaveNoLetters()
+    {
+        string painter = Code("Charts/LogRowPainter.cs");
+        foreach (var name in new[] { "PlayerBadge", "FoeBadge" })
+        {
+            int at = painter.IndexOf($"public static void {name}(", StringComparison.Ordinal);
+            Assert.True(at >= 0, name);
+            int end = painter.IndexOf("\n    }", at, StringComparison.Ordinal);
+            Assert.DoesNotContain("cv.Text(", painter[at..end]);
+        }
+        Assert.DoesNotContain("FightKind.Boss => \"B\"", Code("Charts/DamageDetailView.Screens.cs"));
+        Assert.DoesNotContain("Initial(", Code("Forecast/ForecastLedgerView.cs"));
+    }
+
     [Fact]
     public void TheTakenStripeIsTheApprovedOne()
     {
