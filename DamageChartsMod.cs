@@ -1928,7 +1928,7 @@ public static class DamageChartsMod
             var fights = RunStatsFile.ParseFights(File.ReadAllText(path), ident.RunId);
             if (fights == null || fights.Count == 0) return;
             var recorded = RunStatsFile.ReadBack(fights, ident.SteamIds);
-            var first = RunStatsFile.Seed(_run, recorded, labels, localSlot, FloorsPerAct(rs));
+            var first = RunStatsFile.Seed(_run, recorded, labels, localSlot, FloorsPerAct(rs), ModelArt.For);
             // Data covers the run from its earliest recorded fight: only floors before it are "no data".
             if (first is { } f) _trackStart = new TrackStart(f.Act, Math.Max(0, f.ActFloor - 1), Fresh: f.Act == 0 && f.ActFloor <= 1);
             GD.Print($"[STS2 Damage] run recap: {recorded.Count} fight(s) read back from the runs file");
