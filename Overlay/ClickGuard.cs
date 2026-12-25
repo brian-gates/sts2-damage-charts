@@ -13,17 +13,21 @@ internal static class ClickGuard
 {
     public static bool Owns(bool overPanel, HoverOwner hovered) => overPanel && hovered != HoverOwner.Game;
 
-    // Whether the game takes a click on the hovered control. `chain` is the hovered control, then its Control
-    // ancestors, in the order Godot hands a click up: a Stop control keeps it, a Pass control handles it and hands
-    // it on, an Ignore control never sees it. So the game took it when a Stop control is met, or a clickable
-    // (a button, NClickableControl) sees it on the way. A full-screen Pass layer over us (co-op's) with no
-    // clickable above it takes nothing, and must not swallow our panel's clicks (1.8.1 bug).
+    // Whether the game acts on a click on the hovered control. `chain` is the hovered control, then its Control
+    // ancestors, in the order Godot hands a click up: a Pass control hands it on, a Stop control keeps it, an
+    // Ignore control never sees it. The game acts on it only if a control that reacts to clicks (a button,
+    // NClickableControl, its own _GuiInput or a gui_input handler) sees it on that way. A Stop control that does
+    // nothing with it is not the game's click: every combat room has a full-screen Stop
+    // BackCombatVfxContainer over our panels in GUI order, and counting it killed every press on them in 1.8.0
+    // and 1.8.1 (drag, left click, right-click toggle). Game screens with Stop backdrops (map, deck, menus)
+    // hide our panels anyway (IsBlockingUiOpen).
     public static bool GameTakes(IEnumerable<GuiLink> chain)
     {
         foreach (var l in chain)
         {
             if (l.Filter == MouseStop.Ignore) continue;
-            if (l.Clickable || l.Filter == MouseStop.Stop) return true;
+            if (l.Clickable) return true;
+            if (l.Filter == MouseStop.Stop) return false;   // kept here, by a control that does nothing with it
         }
         return false;
     }
