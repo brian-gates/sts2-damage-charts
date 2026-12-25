@@ -1314,10 +1314,6 @@ public static class DamageChartsMod
             _tipShown = false;
             _summaryOnScreen = false;
             if (_frame % 30 == 0) ReloadConfigIfChangedOnDisk();
-            if (_frame > 120 && _frame % 30 == 0)
-            {
-                try { UiTheme.EnsurePanelStyle(((SceneTree)Engine.GetMainLoop()).Root); } catch { }
-            }
             HandleHotkey();
 
             // Run lifecycle: a fresh run (not-in-progress -> in-progress) clears the run-wide aggregate
@@ -2325,7 +2321,6 @@ public static class DamageChartsMod
         {
             var root = ((SceneTree)Engine.GetMainLoop()).Root;
             UiTheme.EnsureFont(root);
-            UiTheme.EnsurePanelStyle(root);
             if (ForecastReader.Debug && !_layersDumped) { _layersDumped = true; DumpCanvasLayers(root, 0); DumpTargetNodes(root); }
             Vector2? savedPos = (_posXFrac.HasValue && _posYFrac.HasValue) ? new Vector2(_posXFrac.Value, _posYFrac.Value) : null;
             // A view whose content the game freed (mounted beneath its hover tips) still owns its layer.

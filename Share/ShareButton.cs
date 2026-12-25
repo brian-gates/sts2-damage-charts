@@ -166,7 +166,7 @@ internal sealed class ShareButton
         if (spot == ShareSpot.GameOver) _run = new Face(_root, "Share run", _sGlow, _sIdle);
         _fight = new Face(_root, "Share fight", _sGlow, _sIdle);
 
-        _msg = UiTheme.MakePanel(0.92f, 1f);
+        _msg = PanelFrame.Make();   // the shared flat frame (P1)
         _msg.MouseFilter = Control.MouseFilterEnum.Stop;
         _msg.Visible = false;
         _root.AddChild(_msg);
@@ -176,7 +176,7 @@ internal sealed class ShareButton
         _close = UiTheme.MakeLabel(20, UiTheme.Gray);
         _close.Text = "✕";
         _msg.AddChild(_close);
-        _get = UiTheme.MakePanel(0.9f, 1f);
+        _get = PanelFrame.Make();   // the "Get Spire Sync" box inside the message: the same frame
         _get.MouseFilter = Control.MouseFilterEnum.Ignore;
         _msg.AddChild(_get);
         _getLabel = UiTheme.MakeLabel(20, UiTheme.Gold);
@@ -545,8 +545,8 @@ internal sealed class ShareButton
         int fs = (int)Math.Round(20 * sc);
         if (sc != _msgStyledScale)
         {
-            UiTheme.RestylePanel(_msg, 0.92f, sc);
-            UiTheme.RestylePanel(_get, 0.9f, sc);
+            PanelFrame.Apply(_msg, sc);
+            PanelFrame.Apply(_get, sc);
             UiTheme.Apply(_msgText, fs, UiTheme.Cream);
             UiTheme.Apply(_getLabel, fs, UiTheme.Gold);
             _msgStyledScale = sc;

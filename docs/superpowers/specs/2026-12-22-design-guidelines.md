@@ -108,8 +108,12 @@ There are five sizes at ui_scale 1, from `Design.Type`. There are no other font 
 - **P1.** Every panel has the same frame: `Ui/PanelFrame.cs`, flat `Panel` background, 1 px `Edge` border (2 px `Taken`
   when the turn could kill you), `Space.S` corners, a soft shadow. That covers the in-combat panel, both hover cards
   (the forecast's and a round's), the full-style chart, the end-of-combat summary and the takeover's panels (recap
-  cards, act chart, the fight screen's sidebar and chart box). No game StyleBox and no hover-tip bevel. **static**
-  (`EveryPanelFrameComesFromPanelFrame`)
+  cards, act chart, the fight screen's sidebar and chart box) and the Share message with its "Get Spire Sync" box. No
+  game StyleBox, no hover-tip bevel, no lifted nine-patch: the old paths (`UiTheme.MakePanel`/`RestylePanel`/
+  `EnsurePanelStyle`, `GameAssets.NativePanel`) are deleted. Inner cards, tiles, highlights and buttons inside a panel
+  may be their own `StyleBoxFlat`, with colours from `Design` tokens and corners from `Design.Space` (bars are pills,
+  half their height). The only `StyleBoxTexture` is the game's scrollbar art. **static**
+  (`EveryPanelFrameComesFromPanelFrame` scans every source file; `InnerCardsTakeTheirCornersFromDesignSpace`)
 - **P2.** In combat there is one panel (S7). Its forecast column is on the left, the per-round chart on the right
   (most recent rounds that fit, then the coming enemy turn at the same damage per pixel), the HP bar under both.
   Forecast off leaves the chart alone in the frame; the compact chart off leaves the forecast alone. Same layout code

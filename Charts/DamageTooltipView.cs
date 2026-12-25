@@ -12,14 +12,13 @@ namespace STS2_DamageCharts.Charts;
 // the full view's "Damage / Round" chart, or a whole fight of the recap's "Damage / Fight" chart. It draws
 // a GroupDetail: a title (plus an Elite/Boss tag, encounter name and round count when known), then one
 // section per player with dealt by source, taken (by source when recorded) and heal/block. Flips to the
-// cursor's left/up near screen edges and stays inside the viewport; scales with resolution. With
-// native_visuals it is drawn as one of the game's own hover tips (see NativeLook for why it's reproduced
-// rather than instanced). The layout is rebuilt only when the detail object, scale or look changes; on
-// other frames it is just repositioned.
+// cursor's left/up near screen edges and stays inside the viewport; scales with resolution. Its frame is the
+// shared flat PanelFrame (P1), like the panel it belongs to. The layout is rebuilt only when the detail object,
+// scale or viewport changes; on other frames it is just repositioned.
 internal sealed class DamageTooltipView
 {
-    // Native layout, in 1080p units: hover_tip.tscn draws text at 22px (Title bold, Description regular)
-    // with a 300px minimum description width; rows run a touch smaller so a long list stays compact.
+    // The game-look text layout (unused while the card is flat, P1), in 1080p units: hover_tip.tscn's text sizes
+    // (22px Title bold, Description regular, 300px minimum width), rows a touch smaller.
     private const float NativeContentW = 290f;
     private const float NativeContentWPct = 340f;   // amounts carry "(NN%)"
     private const float NativeIcon = 26f;
@@ -103,15 +102,13 @@ internal sealed class DamageTooltipView
         catch (Exception ex) { _shown = null; ErrorLog.Once("tooltip render", ex); }
     }
 
-    // One layout for both looks. Native: hover_tip.png frame + shadow, gold Kreon-bold title, cream
-    // Kreon-regular text with the tip's soft shadow, amounts right-aligned in the game's numeric Kreon, each
-    // source's own icon, and the attack-intent sword on Taken. Flat (native_visuals off or the art missing):
-    // the themed panel, the default font, the same rows at ~3/4 size.
+    // The card's layout, inside the flat PanelFrame. `native` (the game's Kreon text and its shadow at 1080p
+    // sizes) is off: the card draws flat, in the default font, the same rows at ~3/4 size.
     private Vector2 Layout(GroupDetail d, Color[] palette, float sc, bool native, int k, ref int cur, ref int iconCur)
     {
         float u = native ? sc : sc * FlatUnit;           // px per layout unit
-        Font? title = native ? GameAssets.NumericFont : null;  // hover_tip.tscn Title: kreon_bold_glyph_space_one
-        Font? body = native ? GameAssets.BodyFont : null;      // hover_tip.tscn Description: kreon_regular_glyph_space_one
+        Font? title = native ? GameAssets.NumericFont : null;
+        Font? body = native ? GameAssets.BodyFont : null;
         Font? num = native ? GameAssets.NumericFont : null;
         var dim = new Color(UiTheme.Cream.R, UiTheme.Cream.G, UiTheme.Cream.B, 0.6f);
 
@@ -123,10 +120,10 @@ internal sealed class DamageTooltipView
             try { if (f != null) contentW = Math.Min(contentW, f.GetStringSize(d.Title, HorizontalAlignment.Left, -1, F(22, u)).X + 12f * u); }
             catch { }
         }
-        float left = (native ? NativeLook.InsetL : FlatPad) * u;
-        float W = left + contentW + (native ? NativeLook.InsetR : FlatPad) * u;
+        float left = FlatPad * u;
+        float W = left + contentW + FlatPad * u;
         float right = left + contentW;
-        float y = (native ? NativeLook.InsetT : FlatPad) * u;
+        float y = FlatPad * u;
         float rowH = 30f * u, iconSz = NativeIcon * u, gap = 8f * u;
         float amtW = (d.ShowPct ? 120f : 80f) * u;
 
@@ -171,7 +168,7 @@ internal sealed class DamageTooltipView
 
         }
 
-        float height = y + (native ? NativeLook.InsetB : FlatPad) * u;
+        float height = y + FlatPad * u;
         _bg.Visible = true;
         PanelFrame.Apply(_bg, sc);
         _bg.SetPosition(Vector2.Zero);

@@ -18,9 +18,10 @@ namespace STS2_DamageCharts.Charts;
 // log scrolls via a poll-driven draggable scrollbar plus mouse-wheel routed in from the mod's
 // input hook (see ScrollBy).
 // With native_visuals on (GameAssets), it borrows the game's own look: Kreon fonts (the glyph-spaced
-// numeric variant for totals), the hover-tip panel for the summary, the main menu's dark_blur backstop
+// numeric variant for totals), the main menu's dark_blur backstop
 // for the takeover, the scrollbar art from scenes/ui/scrollbar.tscn, and an icon on every source row.
-// Each piece falls back to the original look on its own when its asset is missing.
+// Each piece falls back to the original look on its own when its asset is missing. Panels are always the flat
+// PanelFrame (P1), never the game's hover-tip frame.
 internal sealed partial class DamageDetailView
 {
 
@@ -38,10 +39,10 @@ internal sealed partial class DamageDetailView
     private bool _panelVisible;
     private readonly Control _inputBlock;  // Stop-filter catcher: full screen (takeover) or the summary panel
     private readonly ColorRect _dim;      // full-screen dim backdrop (interactive mode only)
-    private readonly Panel _bgShadow;     // native hover-tip drop shadow behind _bg (native summary only)
-    private readonly Panel _bg;           // themed panel (summary mode)
-    private readonly Control _frameLayer; // the game's panel frames (full view, native_visuals), beneath everything
-    private readonly List<(Panel Shadow, Panel Frame)> _frames = new();
+    private readonly Panel _bg;           // the summary's frame (PanelFrame)
+    private readonly StyleBoxFlat _btnStyle;   // the back button's
+    private readonly Control _frameLayer; // the takeover's panel frames (PanelFrame), beneath everything
+    private readonly List<Panel> _frames = new();
     private int _frameCur;
     private readonly Control _boxLayer;   // rounded panels (full view's sidebar, cards, pill bars), behind bars and text
     private readonly Control _barLayer;   // behind text
@@ -128,7 +129,7 @@ internal sealed partial class DamageDetailView
 
     // When true, render as an end-of-combat summary (compact, click-through over rewards).
     public bool SummaryMode;
-    // The summary panel's outer frame (art included) in viewport pixels, as of the last summary render; empty
+    // The summary panel's frame in viewport pixels, as of the last summary render; empty
     // otherwise. Share fight sits under it.
     public Rect2 SummaryFrame { get; private set; }
     // When true, the full-screen takeover is the run recap (titled "Run Recap"; fight dividers between the
@@ -165,8 +166,6 @@ internal sealed partial class DamageDetailView
         _dim = new ColorRect { Color = Design.Alpha(Colors.Black, 0.82f), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         _container.AddChild(_dim);
 
-        _bgShadow = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
-        _container.AddChild(_bgShadow);
 
         _bg = PanelFrame.Make();   // the summary's frame: the shared flat frame (P1)
         _bg.MouseFilter = Control.MouseFilterEnum.Ignore;
@@ -202,12 +201,10 @@ internal sealed partial class DamageDetailView
         // Close/back button (full-screen only); clicks detected by polling in UpdateMouse. Added last → on
         // top. Visual only (MouseFilter.Ignore); we animate it ourselves in Render.
         _btn = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
-        // High-contrast styling so the button reads against the dark takeover backdrop (a dark themed
-        // panel blended in): a lighter slate fill with a bright gold border.
-        var btnStyle = new StyleBoxFlat { BgColor = Design.Alpha(Design.Button, 0.96f), BorderColor = Design.Gold };
-        btnStyle.SetCornerRadiusAll(8);
-        btnStyle.SetBorderWidthAll(3);
-        Th.Stylebox(_btn, "panel", btnStyle);
+        // High-contrast styling so the button reads against the dark takeover backdrop: the Button token with a
+        // gold (highlight) border; corners and border width scale like the panels' (PanelFrame.Radius).
+        _btnStyle = new StyleBoxFlat { BgColor = Design.Alpha(Design.Button, 0.96f), BorderColor = Design.Gold };
+        Th.Stylebox(_btn, "panel", _btnStyle);
         _container.AddChild(_btn);
         _btnGlyph = UiTheme.MakeLabel(20, UiTheme.Gold);
         _btnGlyph.Text = "←";
@@ -509,7 +506,6 @@ internal sealed partial class DamageDetailView
             }
             _bg.Visible = !full;
             if (!full) { _bg.SetPosition(Vector2.Zero); _bg.SetSize(new Vector2(_w, _h)); }
-            _bgShadow.Visible = false;
             if (!full) PanelFrame.Apply(_bg, _fontScale);
             SummaryFrame = full ? new Rect2() : new Rect2(_container.Position, new Vector2(_w, _h));
             _barLayer.SetSize(new Vector2(_w, _h));
@@ -547,6 +543,8 @@ internal sealed partial class DamageDetailView
                 var piv = new Vector2(bw * 0.5f, bh * 0.5f);
 
                 _btn.Visible = true;
+                int br = PanelFrame.Radius(_fontScale), bb = Math.Max(2, (int)Math.Round(2f * _fontScale));
+                if (_btnStyle.CornerRadiusTopLeft != br || _btnStyle.BorderWidthTop != bb) { _btnStyle.SetCornerRadiusAll(br); _btnStyle.SetBorderWidthAll(bb); }
                 _btn.SetPosition(new Vector2(bx, by)); _btn.SetSize(new Vector2(bw, bh));
                 _btn.PivotOffset = piv; _btn.Scale = new Vector2(scale, scale); _btn.Modulate = mod;
 
@@ -614,7 +612,7 @@ internal sealed partial class DamageDetailView
             for (int i = barCur; i < _bars.Count; i++) _bars[i].Visible = false;
             for (int i = iconCur; i < _icons.Count; i++) _icons[i].Visible = false;
             for (int i = boxCur; i < _boxes.Count; i++) _boxes[i].Panel.Visible = false;
-            for (int i = _frameCur; i < _frames.Count; i++) { _frames[i].Frame.Visible = false; _frames[i].Shadow.Visible = false; }
+            for (int i = _frameCur; i < _frames.Count; i++) _frames[i].Visible = false;
         }
         catch (Exception ex)
         {
@@ -633,7 +631,7 @@ internal sealed partial class DamageDetailView
             foreach (var b in _bars) b.Visible = false;
             foreach (var i in _icons) i.Visible = false;
             foreach (var b in _boxes) b.Panel.Visible = false;
-            foreach (var f in _frames) { f.Frame.Visible = false; f.Shadow.Visible = false; }
+            foreach (var f in _frames) f.Visible = false;
         }
         catch { }
     }
@@ -737,23 +735,20 @@ internal sealed partial class DamageDetailView
     private void PanelBg(ref int boxCur, float x, float y, float w, float h, float u)
     {
         if (w <= 0f || h <= 0f) return;
-        (Panel Shadow, Panel Frame) f;
+        Panel f;
         if (_frameCur < _frames.Count) f = _frames[_frameCur];
         else
         {
-            f = (new Panel { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false }, PanelFrame.Make());
-            f.Frame.MouseFilter = Control.MouseFilterEnum.Ignore;
-            _frameLayer.AddChild(f.Shadow);
-            _frameLayer.AddChild(f.Frame);
+            f = PanelFrame.Make();
+            f.MouseFilter = Control.MouseFilterEnum.Ignore;
+            _frameLayer.AddChild(f);
             _frames.Add(f);
         }
         _frameCur++;
-        PanelFrame.Apply(f.Frame, Math.Max(0.1f, _fontScale));
-        f.Frame.Scale = Vector2.One;
-        f.Frame.SetPosition(new Vector2(x, y));
-        f.Frame.SetSize(new Vector2(w, h));
-        f.Frame.Visible = true;
-        f.Shadow.Visible = false;
+        PanelFrame.Apply(f, Math.Max(0.1f, _fontScale));
+        f.SetPosition(new Vector2(x, y));
+        f.SetSize(new Vector2(w, h));
+        f.Visible = true;
     }
 
     private void RenderSidebar(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, SourceSnapshot snap,
@@ -787,7 +782,7 @@ internal sealed partial class DamageDetailView
             float tx = ix + (i % 2) * (tw + tg), ty = cy + (i / 2) * (th + tg);
             var tile = ETiles[i];
             if (i == 0) tile = tile with { Bg = Design.TileOf(_sidebarDealer), Value = _sidebarDealer };   // C1
-            Box(ref boxCur, tx, ty, tw, th, tile.Bg, default, 0f, 4f * u);
+            Box(ref boxCur, tx, ty, tw, th, tile.Bg, default, 0f, Design.Space.XS * _fontScale);
             // Native: the game's icon for the stat at the tile's left; caption and number centered beside it.
             float textX = tx, textW = tw;
             var tileTex = _eNative ? TileIcon(i) : null;
@@ -866,9 +861,9 @@ internal sealed partial class DamageDetailView
             var name = Next(ref cur, 21, ECream, FontRole.Body, e.Name, Math.Max(0f, iw - (nameX - ix) - 60f * u));
             name.SetPosition(new Vector2(nameX, cy));
             float by = cy + 21f * u;
-            Box(ref boxCur, ix, by, iw, 6f * u, _eNative ? EHpTrack : ETrack, default, 0f, 3f * u);
+            Box(ref boxCur, ix, by, iw, 6f * u, _eNative ? EHpTrack : ETrack, default, 0f, 6f * u * 0.5f);   // a pill: half its height
             float bw = LogLayout.BarWidth(e.Total, max, iw, 6f * u);
-            if (bw > 0f) Box(ref boxCur, ix, by, bw, 6f * u, c, default, 0f, 3f * u);
+            if (bw > 0f) Box(ref boxCur, ix, by, bw, 6f * u, c, default, 0f, 6f * u * 0.5f);
             cy += pitch;
         }
         if (more > 0)

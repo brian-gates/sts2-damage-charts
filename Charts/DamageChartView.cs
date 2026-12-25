@@ -568,22 +568,16 @@ internal sealed class DamageChartView
     }
 }
 
-// The game's hover-tip text look (scenes/ui/hover_tip.tscn): its fonts, insets and source icons. Panels no longer
-// draw its 9-slice bevel; every frame is the flat PanelFrame (P1).
+// The game's hover-tip text treatment (scenes/ui/hover_tip.tscn): its label fonts and soft text shadow, and source
+// icons by res:// path. Text only: every panel's frame is the flat PanelFrame (P1); the hover-tip 9-slice frame is
+// not drawn anywhere.
 //
 // Why reproduce instead of instantiating hover_tip.tscn: its labels are the game's MegaLabel /
 // MegaRichTextLabel scripts, whose _Ready asserts theme overrides, applies the locale font substitution
-// and auto-sizes; and the scene is one Title + one Description, while we need icon/name/amount rows that
-// re-layout every frame. Copying its texture, 9-slice, insets, fonts and colours gives the same look with
-// plain Godot nodes and no game code running on our side.
+// and auto-sizes. Copying its fonts and shadow gives the same text with plain Godot nodes and no game code
+// running on our side.
 internal static class NativeLook
 {
-    // images/ui/hover_tip.png is 320x96 but hover_tip.tscn samples a 339x107 region, so the frame's right
-    // 19px / bottom 11px are transparent (room for its +8px shadow). Oversize the frame by that much so the
-    // VISIBLE box lines up with our rect.
-    public const float OverhangX = 19f, OverhangY = 11f;
-    // Text insets from the visible box: hover_tip.tscn's TextContainer (L22 T16 R45 B28) minus the overhang.
-    public const float InsetL = 22f, InsetT = 16f, InsetR = 26f, InsetB = 17f;
     // hover_tip.tscn Title/Description: font_shadow_color (0,0,0,0.25098), shadow offset (3,2) at size 22.
     private static Color ShadowColor => Design.Shadow;
     private const string MetaKey = "sts2dc_native";

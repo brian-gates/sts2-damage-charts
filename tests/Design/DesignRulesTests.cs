@@ -160,24 +160,46 @@ public class DesignRulesTests
         Assert.Contains("(\"SAVED\", Design.TileSaved, Design.Saved)", screens);
     }
 
-    // P1: every panel (the in-combat panel and its two hover cards, the takeover's panels) gets its frame from the one
-    // shared helper, PanelFrame: no game StyleBox, no hover-tip bevel, no per-view border styling.
+    // P1: every panel (the in-combat panel and its two hover cards, the full chart, the summary, the takeover's panels,
+    // the Share message) gets its frame from the one shared helper, PanelFrame: no game StyleBox, no hover-tip bevel,
+    // no lifted nine-patch. The banned frame APIs are checked across the whole mod, not a list of views.
     [Fact]
     public void EveryPanelFrameComesFromPanelFrame()
     {
-        var views = new[]
-        {
-            "Forecast/DamageForecastView.cs", "Forecast/ForecastLedgerView.cs", "Charts/DamageChartView.cs",
-            "Charts/DamageTooltipView.cs", "Charts/DamageDetailView.cs",
-        };
         var bad = new List<string>();
-        foreach (var f in views)
+        var banned = new[]
+        {
+            @"\bMakePanel\(", @"\bRestylePanel\(", @"\bNativePanel(Shadow)?\(", @"\bHoverTipBox\(", @"\bEnsurePanelStyle\(",
+            @"\bNinePatchRect\b", @"hover_tip\.png", @"\bEnsureFrame\(", @"\bLayoutFrame\(", @"\bMakeFramePanel\(",
+        };
+        foreach (var f in Sources().Where(p => p != "Ui/PanelFrame.cs"))
+        {
+            var lines = Code(f).Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                foreach (var b in banned)
+                    if (Regex.IsMatch(lines[i], b)) bad.Add($"{f}:{i + 1}: {lines[i].Trim()}");
+                // A StyleBoxTexture is the game's scrollbar art only (GameAssets.ScrollTrackStyle / ScrollGrabberStyle),
+                // never a panel's background.
+                if (Regex.IsMatch(lines[i], @"new\s+StyleBoxTexture\b"))
+                {
+                    string? method = null;
+                    for (int j = i; j >= 0 && method == null; j--)
+                        if (Regex.Match(lines[j], @"static\s+StyleBoxTexture\?\s+(\w+)\(") is { Success: true } m) method = m.Groups[1].Value;
+                    if (f != "Ui/GameAssets.cs" || method == null || !method.StartsWith("Scroll"))
+                        bad.Add($"{f}:{i + 1}: a StyleBoxTexture outside the scrollbar art: {lines[i].Trim()}");
+                }
+            }
+        }
+        // Every framed view draws its frame with the helper.
+        foreach (var f in new[]
+                 {
+                     "Forecast/DamageForecastView.cs", "Forecast/ForecastLedgerView.cs", "Charts/DamageChartView.cs",
+                     "Charts/DamageTooltipView.cs", "Charts/DamageDetailView.cs", "Share/ShareButton.cs",
+                 })
         {
             string c = Code(f);
             if (!c.Contains("PanelFrame.Make()") || !c.Contains("PanelFrame.Apply(")) bad.Add($"{f}: doesn't use PanelFrame");
-            foreach (var banned in new[] { "NativeLook.EnsureFrame", "NativeLook.LayoutFrame", "NativeLook.MakeFramePanel",
-                                           "GameAssets.NativePanel()", "UiTheme.MakePanel", "UiTheme.RestylePanel" })
-                if (c.Contains(banned)) bad.Add($"{f}: {banned}");
         }
         // The forecast and its hover no longer style their own frame.
         foreach (var f in new[] { "Forecast/DamageForecastView.cs", "Forecast/ForecastLedgerView.cs" })
@@ -187,6 +209,26 @@ public class DesignRulesTests
         foreach (var t in new[] { "Design.Panel", "Design.Edge", "Design.Taken", "Design.Space.S" })
             if (!h.Contains(t)) bad.Add($"PanelFrame: {t}");
         Assert.True(bad.Count == 0, "P1: a panel frame not from PanelFrame\n" + string.Join("\n", bad));
+    }
+
+    // P1 for what sits inside a panel: the takeover's inner cards, tiles, highlights and the back button take their
+    // corners from Design.Space (as PanelFrame does), not literal pixel radii.
+    [Fact]
+    public void InnerCardsTakeTheirCornersFromDesignSpace()
+    {
+        var bad = new List<string>();
+        foreach (var f in new[] { "Charts/DamageDetailView.cs", "Charts/DamageDetailView.Screens.cs", "Charts/CombatLogView.cs" })
+        {
+            var lines = Code(f).Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                // Box(ref boxCur, x, y, w, h, bg, border, borderW, radius...): a literal radius ("8f * k", "4f * u").
+                var m = Regex.Match(lines[i], @"Box\(ref boxCur,.*,\s*(?<r>\d+(\.\d+)?f\s*\*\s*[ku])\s*(,\s*(true|false)\s*,\s*(true|false))?\);");
+                if (m.Success) bad.Add($"{f}:{i + 1}: {lines[i].Trim()}");
+                if (Regex.IsMatch(lines[i], @"SetCornerRadiusAll\(\d+\)")) bad.Add($"{f}:{i + 1}: {lines[i].Trim()}");
+            }
+        }
+        Assert.True(bad.Count == 0, "P1: an inner card with a literal corner radius\n" + string.Join("\n", bad));
     }
 
     // R2: rows use game art, never letter badges. The painter's badges draw no text at all, and the act chart's floor

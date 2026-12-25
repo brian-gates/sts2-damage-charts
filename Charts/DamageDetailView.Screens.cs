@@ -391,7 +391,7 @@ internal sealed partial class DamageDetailView
                 if (_fold.IsHighlighted(c.Round)) { hx0 = Math.Min(hx0, c.Box.X); hx1 = Math.Max(hx1, c.Box.X + c.Box.W); }
             }
             if (hx1 > hx0)
-                Box(ref boxCur, hx0, plot.Y, hx1 - hx0, plot.H, Design.Alpha(Design.Gold, 0.07f), SGold, 1f, 4f * k);
+                Box(ref boxCur, hx0, plot.Y, hx1 - hx0, plot.H, Design.Alpha(Design.Gold, 0.07f), SGold, 1f, Design.Space.XS * k);
         }
 
         RenderCombatLog(ref cur, ref barCur, ref iconCur, ref boxCur, fv, items, shown, CombatLogLayout.Columns(gx, gw, k),
@@ -659,7 +659,7 @@ internal sealed partial class DamageDetailView
             float tx = ix + i * (tw + tg);
             // DEALT is the player's class colour (C1); the others keep their tokens.
             Color bg = i == 0 ? Design.TileOf(dealer) : STiles[i].Bg, value = i == 0 ? dealer : STiles[i].Value;
-            Box(ref boxCur, tx, cy, tw, th, bg, default, 0f, 8f * k);
+            Box(ref boxCur, tx, cy, tw, th, bg, default, 0f, Design.Space.S * k);
             Text(ref cur, STiles[i].Label, tx + 7f * k, cy + 5f * k, Design.Type.Small, SMuted, width: tw - 10f * k);
             Text(ref cur, CountText(vals[i], 2), tx + 7f * k, cy + 18f * k, Design.Type.Title, value, FontRole.Numeric, tw - 10f * k);
         }
@@ -694,7 +694,7 @@ internal sealed partial class DamageDetailView
         {
             var r = rows[i];
             bool hovered = new Rect2(x - 6f * k, y, w + 12f * k, rowH).HasPoint(_mouse);
-            if (hovered) Box(ref boxCur, x - 6f * k, y, w + 12f * k, rowH, Design.Hover, default, 0f, 6f * k);
+            if (hovered) Box(ref boxCur, x - 6f * k, y, w + 12f * k, rowH, Design.Hover, default, 0f, Design.Space.XS * k);
             AddHot(r.IsRest ? Hot.Rest : Hot.Source, x - 6f * k, y, w + 12f * k, rowH, slot, side, i);
             float isz = 18f * k, nx = x + isz + 7f * k;
             Texture2D? tex = r.IsRest ? null : (r.Icon != null ? LoadTex(r.Icon) : null) ?? FallbackIcon(r.Name, r.Amount, side == 1);
@@ -704,15 +704,15 @@ internal sealed partial class DamageDetailView
                 ic.Texture = tex;
                 ic.SetPosition(new Vector2(x, y + 2f * k)); ic.SetSize(new Vector2(isz, isz));
             }
-            else Box(ref boxCur, x, y + 2f * k, isz, isz, r.IsRest ? SRestBar : SPanel, SEdge, 1f, 4f * k);
+            else Box(ref boxCur, x, y + 2f * k, isz, isz, r.IsRest ? SRestBar : SPanel, SEdge, 1f, Design.Space.XS * k);
             float pctW = 32f * k, amtW = 52f * k;
             Text(ref cur, r.Name, nx, y + 1f * k, Design.Type.Body, r.IsRest ? SMuted : SInk, FontRole.Body, Math.Max(10f * k, w - (nx - x) - pctW - amtW - 6f * k));
             Text(ref cur, CountText(r.Amount, 2), x + w - pctW - amtW, y, Design.Type.Body, SInk, FontRole.Numeric, amtW, HorizontalAlignment.Right);
             Text(ref cur, $"{r.Pct}%", x + w - pctW, y + 2f * k, Design.Type.Small, SMuted, width: pctW, align: HorizontalAlignment.Right);
             float by = y + Math.Min(21f * k, rowH - 4f * k), track = w - (nx - x);
-            Box(ref boxCur, nx, by, track, 4f * k, STrack, default, 0f, 2f * k);
+            Box(ref boxCur, nx, by, track, 4f * k, STrack, default, 0f, 4f * k * 0.5f);   // a pill: half its height
             float bw = RecapRows.BarWidth(r.Share, track, 2f * k);
-            if (bw > 0f) Box(ref boxCur, nx, by, bw, 4f * k, r.IsRest ? SRestBar : fill, default, 0f, 2f * k);
+            if (bw > 0f) Box(ref boxCur, nx, by, bw, 4f * k, r.IsRest ? SRestBar : fill, default, 0f, 4f * k * 0.5f);
             y += rowH;
         }
         return y;
