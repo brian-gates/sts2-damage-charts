@@ -162,6 +162,7 @@ internal sealed class DamageChartView
                 Vector2 at = _container.Position;   // where the chart is drawn, so the grab point stays put
                 // Only a press the game didn't take (no game popup over us): never a drag, resize or click otherwise.
                 bool ours = overPanel && ClickGuard.Owns(overPanel, GuiOwner.Of(_container, _mount.Holder));
+                if (overPanel && !ours) GuiOwner.NoteRefused(_container);
                 _drag.Press(global.X, global.Y, ours, overGrip, at.X, at.Y, _w, _h, _effMul);   // _w/_h are at _effMul
             }
             else if (leftDown && _drag.IsResizing) // dragging the corner grip: top-left stays, size follows

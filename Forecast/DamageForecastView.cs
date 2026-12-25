@@ -175,7 +175,9 @@ internal sealed class DamageForecastView
                 var m = _container.GetLocalMousePosition();
                 over = m.X >= 0 && m.X <= _w && m.Y >= 0 && m.Y <= _h;
             }
-            return _right.Update(rightDown, over, over ? Hovered() : HoverOwner.None);
+            var owner = over ? Hovered() : HoverOwner.None;
+            if (over && owner == HoverOwner.Game && rightDown) GuiOwner.NoteRefused(_container);
+            return _right.Update(rightDown, over, owner);
         }
         catch { return false; }
     }
@@ -204,7 +206,10 @@ internal sealed class DamageForecastView
                 Vector2 at = _container.Position;   // where the panel is drawn, so the grab point stays put
                 // Past PanelDrag's threshold (scaled with the panel) it's a move; released before that, a click.
                 // Only a press the game didn't take: no popup (Drink / Discard, card selection, the map...) over us.
-                bool ours = overPanel && ClickGuard.Owns(overPanel, Hovered());
+                var owner = overPanel ? Hovered() : HoverOwner.None;
+                bool ours = ClickGuard.Owns(overPanel, owner);
+                if (overPanel) Common.ErrorLog.NoteOnce($"forecast panel: first press over it, owner {owner}");
+                if (overPanel && !ours) GuiOwner.NoteRefused(_container);
                 _drag.Press(global.X, global.Y, ours, overGrip: false, at.X, at.Y, _w, _h, 1f, Plan.Scale);
             }
             else if (leftDown && _drag.IsActive)

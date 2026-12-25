@@ -121,6 +121,55 @@ public class PanelDragTests
         Assert.False(ClickGuard.Owns(false, HoverOwner.None));
     }
 
+    // ----- What counts as the game taking the click (hovered control first, then its ancestors) -----
+
+    private static GuiLink L(MouseStop f, bool clickable = false) => new(clickable, f);
+
+    [Fact]
+    public void ThePotionPopupsButtonTakesTheClick()
+    {
+        // Drink button (a clickable that stops the mouse) inside the popup.
+        Assert.True(ClickGuard.GameTakes(new[] { L(MouseStop.Stop, clickable: true), L(MouseStop.Pass) }));
+        // A Pass child of a button: the click goes up to the button.
+        Assert.True(ClickGuard.GameTakes(new[] { L(MouseStop.Pass), L(MouseStop.Pass, clickable: true) }));
+    }
+
+    [Fact]
+    public void AStopBackdropTakesTheClick()
+    {
+        // The map's or a modal's backdrop: not a button, but it keeps the click.
+        Assert.True(ClickGuard.GameTakes(new[] { L(MouseStop.Stop) }));
+        Assert.True(ClickGuard.GameTakes(new[] { L(MouseStop.Pass), L(MouseStop.Stop) }));
+    }
+
+    [Fact]
+    public void AFullScreenPassLayerOverThePanelTakesNothing()
+    {
+        // Co-op's layer over the combat screen: Pass all the way up, no clickable. The panel keeps its clicks.
+        Assert.False(ClickGuard.GameTakes(new[] { L(MouseStop.Pass), L(MouseStop.Pass), L(MouseStop.Ignore) }));
+        Assert.False(ClickGuard.GameTakes(System.Array.Empty<GuiLink>()));
+    }
+
+    [Fact]
+    public void AnIgnoredClickableNeverSeesTheClick()
+    {
+        Assert.False(ClickGuard.GameTakes(new[] { L(MouseStop.Pass), L(MouseStop.Ignore, clickable: true) }));
+        // The click stops at a Stop control: a clickable above it never sees it, but the Stop one took it anyway.
+        Assert.True(ClickGuard.GameTakes(new[] { L(MouseStop.Stop), L(MouseStop.Pass, clickable: true) }));
+    }
+
+    [Fact]
+    public void APassLayerOverThePanelLetsItClickAndDrag()
+    {
+        var d = new PanelDrag();
+        var owner = ClickGuard.GameTakes(new[] { L(MouseStop.Pass) }) ? HoverOwner.Game : HoverOwner.None;
+        d.Press(250f, 280f, ClickGuard.Owns(true, owner), false, 100f, 200f, 200f, 100f, 1f);
+        Assert.Equal(PanelRelease.Click, d.Release(250f, 280f, ClickGuard.Owns(true, owner)));
+        d.Press(250f, 280f, ClickGuard.Owns(true, owner), false, 100f, 200f, 200f, 100f, 1f);
+        d.Move(300f, 300f);
+        Assert.True(d.IsMoving);
+    }
+
     [Fact]
     public void ADrinkClickOverThePanelNeitherClicksNorDrags()
     {
