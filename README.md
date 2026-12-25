@@ -11,11 +11,13 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
   (Plating, Orichalcum, Cloak Clasp, Frost orbs, and an ally's Frost while their Hibernate is up); ignores enemies that will die to Poison before they act. A thin
   HP bar previews the loss. Reads **Safe** when nothing can hurt you and pulses when the turn can kill
   you; when a Lizard Tail or Fairy in a Bottle would revive you, it names it instead of pulsing. Hover it for the per-round HP-lost history and an itemized list of sources.
-- **Damage Out | In / Round**: a small always-on chart stacked above the forecast, damage dealt vs taken
-  for the last 8 rounds; hover a player's bar for that round's breakdown. Players are drawn in the website's class
+- **Damage Out | In / Round**: a small always-on chart beside the forecast, in the same panel: damage dealt (up)
+  vs taken (down, striped) for the most recent rounds that fit, ending with the coming enemy turn as a dashed bar
+  at the same scale (its round number in gold). Hover a player's bar for that round's breakdown, the dashed bar for
+  the forecast's breakdown; click it for combat stats. Players are drawn in the website's class
   colours (Ironclad, Silent, Defect, Regent, Necrobinder; other characters keep the game's own colour), a second
-  player of the same class in a shade of it. `show_bars: false` hides it, `bars_style:
-  "full"` swaps in the larger chart.
+  player of the same class in a shade of it. `show_bars: false` leaves the forecast alone in the panel, `forecast:
+  false` the chart alone; `bars_style: "full"` swaps in the larger chart in its own panel.
 - **Combat stats** (hotkey, default **C**): a full-screen fight screen. A sidebar shows each player's damage
   taken | dealt as a split bar and the same per-round chart as in combat, over every round of the fight (hover a
   player's bar for the round's breakdown and to preview that round in the log, click it to open the round there). Beside it, the
@@ -178,11 +180,12 @@ After the first publish, subscribe in-client and verify the overlay loads in a r
 - `classic_detail`: set `true` to use the pre-1.8 full view (source columns plus a scrolling combat log)
   for combat stats and the recap, instead of the fight screen and player cards.
 - `show_bars`: **default `true`.** Set `false` to hide the always-on Damage Out | In / Round chart.
-- `bars_style`: `"compact"` (default), the small chart above the forecast, or `"full"` for the larger one.
-- `bars_anchor`: `"forecast"` (default) stacks the chart above the forecast; dragging it switches to
-  `"free"` and remembers the spot.
-- `bars_scale`: a number (default `1.0`, range `0.75` to `2.5`) that sizes the chart on top of `ui_scale`.
-  Dragging the grip in the chart's bottom-right corner sets it and remembers it.
+- `bars_style`: `"compact"` (default), the chart inside the in-combat panel beside the forecast, or `"full"` for the
+  larger one in its own panel (dragged freely).
+- `bars_anchor`: no longer used. The compact chart is part of the in-combat panel, which goes where the forecast
+  goes; the full chart is always placed freely. Old values are kept in the file and ignored.
+- `bars_scale`: a number (default `1.0`, range `0.75` to `2.5`) that sizes the full chart on top of `ui_scale`.
+  Dragging the grip in its bottom-right corner sets it and remembers it. The compact chart follows the panel's size.
 - `ui_scale`: a number (default `1.0`) that scales every panel (text and spacing) on top of the automatic
   resolution scaling. Bump it (e.g. `1.25`) if text reads too small.
 - `native_visuals`: **default `true`.** Set `false` for the original flat look.

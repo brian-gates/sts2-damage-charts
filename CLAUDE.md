@@ -6,9 +6,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A standalone damage analytics and incoming-damage forecast mod for **Slay the Spire 2** (a Godot/C#
 game). In combat it shows a forecast of HP about to be lost (docked beside the player) and a hotkey-toggled
-by-source breakdown; after combat, a summary beside the rewards list; out of combat, a run recap. A small
-always-on dealt/taken-per-round chart sits above the forecast (`show_bars`, `bars_style`). With `native_visuals` on (default) every panel uses
-the game's own fonts, icons and frames via `Ui/GameAssets.cs`. It reads game state directly and depends on no
+by-source breakdown; after combat, a summary beside the rewards list; out of combat, a run recap. The forecast
+and a small always-on dealt/taken-per-round chart share one in-combat panel (`ForecastLayout.Combat`; the chart is
+`DamageChartView` in embedded mode drawn over `DamageForecastView`'s frame, ending with the coming enemy turn from
+`RoundChart.BuildCombat`); `show_bars`, `bars_style` and `forecast` remove sections. Every panel's frame is
+`Ui/PanelFrame.cs` (flat, no game bevel). With `native_visuals` on (default) the game's own fonts and icons come via
+`Ui/GameAssets.cs`. It reads game state directly and depends on no
 other mod.
 
 ## Build & install

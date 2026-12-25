@@ -12,13 +12,13 @@ A surface is done when it passes every rule that applies to it.
 
 | ID | Surface | Opened by |
 |---|---|---|
-| S1 | In-combat chart, compact and full | always on in combat |
+| S1 | In-combat chart: compact (the in-combat panel's right-hand column, with S7) and full (its own panel) | always on in combat |
 | S2 | In-combat C view | C during a fight |
 | S3 | End-of-combat summary, with Share fight | shown after a fight |
 | S4 | Fight screen | clicking a fight in the run recap |
 | S5 | Run recap | C anywhere out of combat (map, event, shop, rest site, rewards once the summary is closed), and the game-over screen; with no fight yet, one line ("No fights recorded yet this session") in place of the cards, above the act chart (`ScreenLayout.RecapEmpty`). After Continue it is rebuilt from the runs file. |
 | S6 | Hover cards | hovering any bar, row, icon or round |
-| S7 | Incoming forecast: the panel, and its hover (the enemy turn as one round of the log) | always on in combat; hover the panel |
+| S7 | The in-combat panel: the forecast (number + "HP", "HP X to Y", the change chip, the HP bar) and the compact S1 chart in one frame, ending with the coming enemy turn as a dashed, lightly hatched taken bar (its round number in gold); and the forecast's hover (the enemy turn as one round of the log) | always on in combat; hover the number or the forecast column |
 
 S2, S3 and S4 show the same fight, so they use the same components: header, totals, per-round chart and combat log. They differ only in size and in which rounds start open.
 
@@ -105,6 +105,16 @@ There are five sizes at ui_scale 1, from `Design.Type`. There are no other font 
 - **G2.** No two drawn elements overlap, unless one is the background of the other. **audit**
 - **G3.** Everything is inside its panel and the panel is inside the window. This is checked at 1280×720, 1920×1080 and 3840×2160. **layout + audit**
 - **G4.** Columns line up: the left edges in a column of rows match within 1 px. **audit**
+- **P1.** Every panel has the same frame: `Ui/PanelFrame.cs`, flat `Panel` background, 1 px `Edge` border (2 px `Taken`
+  when the turn could kill you), `Space.S` corners, a soft shadow. That covers the in-combat panel, both hover cards
+  (the forecast's and a round's), the full-style chart, the end-of-combat summary and the takeover's panels (recap
+  cards, act chart, the fight screen's sidebar and chart box). No game StyleBox and no hover-tip bevel. **static**
+  (`EveryPanelFrameComesFromPanelFrame`)
+- **P2.** In combat there is one panel (S7). Its forecast column is on the left, the per-round chart on the right
+  (most recent rounds that fit, then the coming enemy turn at the same damage per pixel), the HP bar under both.
+  Forecast off leaves the chart alone in the frame; the compact chart off leaves the forecast alone. Same layout code
+  (`ForecastLayout.Combat`, `RoundChart.BuildCombat`), sections removed. In co-op the forecast column is in the local
+  player's row only, since the forecast is the local player's. **layout** (`TheCombatPanelFitsAndKeepsItsSectionsApart`)
 
 ## 7. Interaction
 
@@ -132,14 +142,17 @@ G3 for S2-S5, S7 and the chart, B2/B3 for the shared log (and the S7 hover, whic
 boss floor, 15 to 19 floors, floors before tracking, the act after a transition), R2 (the painter's badges draw no
 text: a class icon in a ring, else a plain disc in the class colour; an enemy's room art or the intent sword; floor
 labels are numbers), C1 on the log (rows, round headers and the fight screen's totals draw dealt in the dealer's class
-colour, a round split by dealer; `Design.Dealt` only for a hit with no player behind it), and S7's panel keeping out
+colour, a round split by dealer; `Design.Dealt` only for a hit with no player behind it), C1 on the stat tiles (the
+recap card's and the classic sidebar's DEALT tile is the player's class colour over `Design.TileOf`; HEALED and SAVED
+keep their tokens), P1 (one flat frame on every panel), P2 (the in-combat panel: solo and 4 players, 1 and 14 rounds,
+forecast off, chart off, lethal with a revive line, the chip, at every size and placement), and S7's panel keeping out
 of the game's build watermark (`ForecastLayout.Watermark`, the top-right corner) at every window size.
 
 Not met yet, or only partly checked:
 
 | Rule | Where | What is left |
 |---|---|---|
-| T (sizes are roles) | classic C view sidebar, S1 chart frame, S6 hover cards | Still literal sizes; the static check covers the redesigned surfaces only (S3 branch, log, fight screen, recap, S7). |
+| T (sizes are roles) | classic C view sidebar, S1 full chart, S6 hover cards | Still literal sizes; the static check covers the redesigned surfaces only (S3 branch, log, fight screen, recap, S7). |
 | T2 | all | Needs the audit; not checked. |
 | G1 | `DamageDetailView.Screens.cs` (recap cards, chart panel), `ScreenLayout.cs`, classic C view | Mockup px values remain (sidebar 280, chart 170/200, card widths). The static check covers the log and the summary only. |
 | R3 | classic C view sidebar, recap cards, S6 | Icon sizes there are not yet `Design.Icon`. Checked for the log, the summary and the chart (icons snap to 16/20/28). |
