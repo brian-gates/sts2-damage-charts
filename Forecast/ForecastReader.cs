@@ -10,8 +10,12 @@ using STS2_DamageCharts.Ui;
 
 namespace STS2_DamageCharts.Forecast;
 
-// Reads live combat state into a plain ForecastInputs. Every game access is reflection-by-name so a
-// game rename degrades to "unknown" (hidden flag) rather than crashing combat. Never throws.
+// Reads live combat state into a plain ForecastInputs. Game access is mostly reflection-by-name so a game rename
+// degrades to "unknown" (hidden flag) rather than crashing combat. A few reads call game members directly
+// (ForecastAllies: AttackIntent.DamageCalc, Hook.ModifyDamage, PowerModel.Owner / Applier); those sit in
+// [NoInlining] methods called inside a try, so a missing member (MissingMethodException when the method is
+// compiled) is caught at the call site: the attack keeps the game's number and loses its credits. An enemy that
+// can't be read at all marks the forecast hidden. Never throws.
 internal static partial class ForecastReader
 {
     // Opt-in (config "forecast_debug": true). Dumps real type/member names once per session so the
@@ -43,7 +47,7 @@ internal static partial class ForecastReader
                 ReadWuppy(mePlayer!, out wuppyHp);
                 endTurnBlock = ReadEndTurnBlock(cs, mePlayer!, me, block, localSlot, blockSources)
                                + AllyHibernateBlock(cs, players, mePlayer!, blockSources);
-                blockSources.AddRange(AllyGivenBlock(cs, players, mePlayer!));
+                blockSources.AddRange(SafeAllyGivenBlock(cs, players, mePlayer!));
                 buffer = ReadPowerAmount(me, "BufferPower");
                 intangibleStacks = ReadPowerAmount(me, "IntangiblePower");
                 intangible = intangibleStacks > 0;
@@ -70,7 +74,8 @@ internal static partial class ForecastReader
                 bool alive = true;
                 try { alive = enemy.IsAlive; } catch { }
                 if (alive && DiesToPoisonBeforeActing(enemy)) continue;
-                if (!TryReadEnemy(enemy, alive, items, me0, players)) hasHidden = true;
+                try { if (!TryReadEnemy(enemy, alive, items, me0, players)) hasHidden = true; }
+                catch { hasHidden = true; }   // one unreadable enemy doesn't drop the others
             }
         }
         catch { }
@@ -508,22 +513,28 @@ internal static partial class ForecastReader
         if (intents.Count == 0) return !alive;
 
         string name = SafeName(enemy);
+        string? source = null;
+        try { if (GetProp(enemy, "CombatId") is { } id) source = "c" + id; } catch { }
         bool readable = true;
         foreach (var intent in intents)
         {
             var threat = IntentRules.Classify(TypeChain(intent.GetType()), GetProp(intent, "IntentType")?.ToString());
             if (threat == IntentThreat.None) continue;   // buff/defend/etc: no HP threat
             int perHit = threat is IntentThreat.Attack or IntentThreat.DeathBlow ? ResolveIntentDamage(intent, enemy) : 0;
-            var outcome = IntentRules.Resolve(threat, alive, perHit);
+            // What powers on you already took off each hit (an ally's Tank or Intercept, Intangible): read before
+            // deciding, since Intercept shows the attack as 0 and it must still be listed and credited.
+            var reductions = me != null && players != null && alive && (threat is IntentThreat.Attack or IntentThreat.DeathBlow)
+                ? SafeReductions(intent, enemy, me, players, perHit) : null;
+            int prevented = 0;
+            if (reductions != null) foreach (var r in reductions) prevented += r.PerHit;
+            var outcome = IntentRules.Resolve(threat, alive, perHit, prevented);
             if (Debug && threat == IntentThreat.DeathBlow) LogDeathBlow(enemy, intent, perHit);
             if (outcome == IntentRules.Outcome.Hidden) { readable = false; continue; }
             if (outcome != IntentRules.Outcome.Add) continue;
 
             int hits = IntentHits(intent);
-            var reductions = me != null && players != null && outcome == IntentRules.Outcome.Add
-                ? ReadReductions(intent, enemy, me, players, perHit) : null;
             items.Add(new ForecastItem(name, ForecastKind.Attack, hits, perHit, blockable: true, conditional: false,
-                reductions: reductions));
+                reductions: reductions, source: source));
         }
         return readable;
     }

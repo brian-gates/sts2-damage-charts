@@ -40,4 +40,17 @@ public class IntentRulesTests
     {
         Assert.Equal((O)expected, IntentRules.Resolve((IntentThreat)threat, alive, perHit));
     }
+
+    // An attack the game shows as 0 because an ally covers you (Intercept, x0) or Tank floors it still counts when
+    // something was prevented, so the forecast can credit it; with nothing prevented a 0 stays a non-threat.
+    [Theory]
+    [InlineData(IntentThreat.Attack, true, 0, 9, O.Add)]
+    [InlineData(IntentThreat.Attack, true, 0, 1, O.Add)]
+    [InlineData(IntentThreat.Attack, true, 0, 0, O.Skip)]
+    [InlineData(IntentThreat.Attack, false, 0, 9, O.Skip)]
+    [InlineData(IntentThreat.DeathBlow, true, 0, 12, O.Add)]
+    public void ZeroAfterReductionStillCounts(object threat, bool alive, int perHit, int prevented, object expected)
+    {
+        Assert.Equal((O)expected, IntentRules.Resolve((IntentThreat)threat, alive, perHit, prevented));
+    }
 }

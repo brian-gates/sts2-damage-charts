@@ -83,7 +83,8 @@ internal sealed class ForecastLedger
                     if (it.GrossTotal <= 0) continue;
                     string? tag = it.Hits > 1 ? $"{it.GrossPerHit}×{it.Hits}" : null;
                     if (it.Conditional) tag = tag == null ? "if it lands" : tag + ", if it lands";
-                    L.Incoming.Add(new LedgerRow(LedgerSide.Incoming, Key("atk", it.Label), it.Label, tag, it.GrossTotal, it.Hits, -1, it.Label,
+                    // Keyed by the enemy (CombatId), not its name: two Louses keep their own rows when one dies.
+                    L.Incoming.Add(new LedgerRow(LedgerSide.Incoming, Key("atk", it.Source ?? it.Label), it.Label, tag, it.GrossTotal, it.Hits, -1, it.Label,
                         new LedgerArt(LedgerArtKind.Attack, null, it.GrossPerHit), !it.Conditional));
                     if (!it.Conditional)
                         foreach (var red in it.Reductions) if (red.PerHit > 0) reductions.Add((red, red.PerHit * it.Hits));

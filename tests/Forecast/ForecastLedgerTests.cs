@@ -194,6 +194,48 @@ public class ForecastLedgerTests
     }
 
     [Fact]
+    public void TwoEnemiesWithOneNameKeepTheirOwnRowsWhenOneDies()
+    {
+        List<ForecastItem> Lice(bool both)
+        {
+            var l = new List<ForecastItem>();
+            if (both) l.Add(new ForecastItem("Louse", ForecastKind.Attack, 1, 5, true, false, source: "c1"));
+            l.Add(new ForecastItem("Louse", ForecastKind.Attack, 1, 7, true, false, source: "c2"));
+            return l;
+        }
+        var t = new ForecastChangeTracker();
+        t.Observe(Ledger(0, items: Lice(true)), 3, 0);
+        var c = t.Observe(Ledger(0, items: Lice(false)), 3, 10)!.Value;
+        Assert.Equal((12, 7), (c.OldLoss, c.NewLoss));
+        Assert.Equal("atk:c1", c.Cause!.Value.Key);   // the one that died, not the survivor
+        Assert.Equal("gone", c.Cause.Value.Tag);
+    }
+
+    [Fact]
+    public void AChangeInTheGuaranteedLossCountsWhileTheWorstCaseIsCapped()
+    {
+        // Beating Remnant caps the turn at 20: 15 certain + a 10 "if played" card reads 15–20. Block 5 takes the
+        // certain part to 10 while the worst case stays 20; that is still a change.
+        List<ForecastItem> Items() => new()
+        {
+            new("Slam", ForecastKind.Attack, 1, 15, true, false, source: "c1"),
+            new("Offering", ForecastKind.SelfCard, 1, 10, blockable: false, conditional: true),
+        };
+        ForecastLedger At(int block) => ForecastLedger.Build(DamageForecast.Compute(
+            new ForecastInputs(60, 80, block, 0, false, Items(), turnHpLossLimit: 20)), Me, Name);
+        var before = At(0); var after = At(5);
+        Assert.Equal((15, 20), (before.MinLoss, before.MaxLoss));
+        Assert.Equal(20, after.MaxLoss);
+        Assert.Equal(10, after.MinLoss);
+        var t = new ForecastChangeTracker();
+        t.Observe(before, 1, 0);
+        var c = t.Observe(after, 1, 10);
+        Assert.NotNull(c);
+        Assert.Equal((15, 10), (c!.Value.OldLoss, c.Value.NewLoss));
+        Assert.Equal(ForecastLedger.OwnBlockKey, c.Value.Cause!.Value.Key);
+    }
+
+    [Fact]
     public void AChangeWithoutANewRowNamesTheBiggestMoveTheSameWay()
     {
         var t = new ForecastChangeTracker();
@@ -207,7 +249,7 @@ public class ForecastLedgerTests
         stronger[0] = new ForecastItem("Rush", ForecastKind.Attack, 1, 13, true, false, reductions: new[] { Tank(4) });
         var up = t.Observe(Ledger(9, items: stronger), 2, 20)!.Value;
         Assert.True(up.Delta > 0);
-        Assert.Equal("atk:Rush", up.Cause!.Value.Key);
+        Assert.Equal("atk:Rush", up.Cause!.Value.Key);   // no CombatId: the label stands in
         Assert.Equal("Rush's attack: 12 to 15", ForecastChangeTracker.Describe(up.Cause.Value, up, Me, Name));
     }
 }

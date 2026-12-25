@@ -18,32 +18,35 @@ internal sealed class ForecastChangeTracker
 
     private Dictionary<string, int>? _prev;
     private ForecastLedger? _prevLedger;
-    private int _prevLoss, _round = int.MinValue;
+    private int _prevLoss, _prevMin, _round = int.MinValue;
 
     public ForecastChangeInfo? Last { get; private set; }
 
-    // The headline the panel shows: the worst case.
+    // The headline the panel shows is the range MinLoss–MaxLoss: a change in either end is a change (Block played
+    // while the worst case is capped still moves the guaranteed loss). The chip names the end that moved, the worst
+    // case first.
     private static int Loss(ForecastLedger l) => l.MaxLoss;
 
     public ForecastChangeInfo? Observe(ForecastLedger ledger, int round, long nowMs)
     {
         var now = ledger.Contributions();
-        int loss = Loss(ledger);
+        int loss = Loss(ledger), min = ledger.MinLoss;
         if (round != _round || _prev == null)
         {
             // A new turn starts clean: the first forecast of it is the baseline, not a change.
-            _round = round; _prev = now; _prevLedger = ledger; _prevLoss = loss; Last = null;
+            _round = round; _prev = now; _prevLedger = ledger; _prevLoss = loss; _prevMin = min; Last = null;
             return null;
         }
-        if (loss != _prevLoss)
+        if (loss != _prevLoss || min != _prevMin)
         {
-            Last = new ForecastChangeInfo(_prevLoss, loss, FindCause(_prev, now, loss - _prevLoss, ledger, _prevLedger), nowMs, round);
+            var (from, to) = loss != _prevLoss ? (_prevLoss, loss) : (_prevMin, min);
+            Last = new ForecastChangeInfo(from, to, FindCause(_prev, now, to - from, ledger, _prevLedger), nowMs, round);
         }
         else if (Last is { Cause: { } cause } last && ledger.Find(cause.Key) is { } fresh)
         {
             Last = last with { Cause = fresh };   // keep the pinned row's amounts current
         }
-        _prev = now; _prevLedger = ledger; _prevLoss = loss;
+        _prev = now; _prevLedger = ledger; _prevLoss = loss; _prevMin = min;
         return Last;
     }
 

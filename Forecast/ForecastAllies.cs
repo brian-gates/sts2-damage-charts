@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -42,12 +43,27 @@ internal static partial class ForecastReader
 
     private static bool _reductionLogged;
 
+    // The direct game calls below are compiled when first called; a game update that renames one throws
+    // MissingMethodException at that point, in the caller. These wrappers are the callers: they catch it.
+    private static List<ForecastReduction>? SafeReductions(object intentObj, Creature enemy, Player me, IReadOnlyList<Player> players, int shown)
+    {
+        try { return ReadReductions(intentObj, enemy, me, players, shown); }
+        catch { return null; }
+    }
+
+    private static List<BlockSource> SafeAllyGivenBlock(CombatState cs, IReadOnlyList<Player> players, Player me)
+    {
+        try { return AllyGivenBlock(cs, players, me); }
+        catch { return new List<BlockSource>(); }
+    }
+
     // AttackIntent.GetSingleDamage is floor((base + additive hooks) x every multiplicative hook, capped), run with the
     // local player as the target. The hooks that changed it come back from Hook.ModifyDamage; the ones that are powers
     // on the player taking damage off (an ally's GuardedPower from Tank, CoveredPower from Intercept, any other
     // applied by an ally) and the cap (IntangiblePower) are the reductions. Applied one at a time from the damage
     // without them, each is credited what it took off. Null when the intent isn't an attack or the rebuilt number
     // doesn't match what the game shows (then nothing is credited and the total stays the game's).
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static List<ForecastReduction>? ReadReductions(object intentObj, Creature enemy, Player me, IReadOnlyList<Player> players, int shown)
     {
         try
@@ -123,6 +139,7 @@ internal static partial class ForecastReader
     // Block an ally put on the player this turn (Lift, Demonic Shield, any card of theirs that targets you): the
     // combat history's BlockGainedEntry for the player whose CardPlay is an ally's card, this turn. Grouped by giver
     // and card. Block from relics, powers or potions has no card and isn't credited (it stays "Your Block").
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static List<BlockSource> AllyGivenBlock(CombatState cs, IReadOnlyList<Player> players, Player me)
     {
         var list = new List<BlockSource>();

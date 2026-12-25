@@ -42,10 +42,15 @@ internal readonly struct ForecastItem
     public readonly IReadOnlyList<ForecastReduction> Reductions;
     // The power or card type behind a DoT / self-damage item, for its icon (null: by label).
     public readonly string? Art;
+    // Who it comes from, stable for the fight (an enemy's Creature.CombatId): rows keep their identity when another
+    // enemy of the same name dies. Null when unknown (the label stands in).
+    public readonly string? Source;
 
     public ForecastItem(string label, ForecastKind kind, int hits, int damagePerHit, bool blockable, bool conditional,
-                        bool nextTurnStart = false, IReadOnlyList<ForecastReduction>? reductions = null, string? art = null)
+                        bool nextTurnStart = false, IReadOnlyList<ForecastReduction>? reductions = null, string? art = null,
+                        string? source = null)
     {
+        Source = source;
         Reductions = reductions ?? Array.Empty<ForecastReduction>();
         Art = art;
         NextTurnStart = nextTurnStart;

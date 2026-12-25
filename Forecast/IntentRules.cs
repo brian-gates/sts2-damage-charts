@@ -34,12 +34,15 @@ internal static class IntentRules
     // only threatens through a death blow (a dead enemy's leftover intents are not moves it will make).
     // An ordinary attack with no readable number stays a non-threat (a modified 0 is a real answer); a death
     // blow we can't put a number on is hidden, so the panel never claims Safe while it is pending.
-    public static Outcome Resolve(IntentThreat threat, bool alive, int perHit)
+    // `prevented` is what the player's own powers already took off each hit (an ally's Intercept makes the shown
+    // number 0, Tank can floor a small hit to 0): such an attack still counts, so the hover credits who stopped it.
+    public static Outcome Resolve(IntentThreat threat, bool alive, int perHit, int prevented = 0)
     {
+        int gross = perHit + Math.Max(0, prevented);
         switch (threat)
         {
-            case IntentThreat.DeathBlow: return perHit > 0 ? Outcome.Add : Outcome.Hidden;
-            case IntentThreat.Attack: return alive && perHit > 0 ? Outcome.Add : Outcome.Skip;
+            case IntentThreat.DeathBlow: return gross > 0 ? Outcome.Add : Outcome.Hidden;
+            case IntentThreat.Attack: return alive && gross > 0 ? Outcome.Add : Outcome.Skip;
             case IntentThreat.Unknown: return alive ? Outcome.Hidden : Outcome.Skip;
             default: return Outcome.Skip;
         }
