@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using STS2_DamageCharts.Ui;
 
@@ -77,7 +78,8 @@ internal static class LogRowPainter
     // px-per-damage for both sides (FightLog.PxPerDamage); a bar never leaves its side's room.
     public static void Split(ILogCanvas cv, LogColumns c, float y, float rowH, float barH, long left, long right, float pxPer,
                              Color leftBar, Color leftNum, Color rightBar, Color rightNum, bool showZero = false,
-                             string? leftText = null, string? rightText = null, LogTextRole role = LogTextRole.Numeric)
+                             string? leftText = null, string? rightText = null, LogTextRole role = LogTextRole.Numeric,
+                             IReadOnlyList<(long Amount, Color Color)>? rightParts = null)
     {
         float mid = c.Mid, gap = c.Gap;
         float cy = y + rowH * 0.5f, ly = cy - cv.LineHeight(Design.Type.Body) * 0.5f, by = cy - barH * 0.5f;
@@ -94,7 +96,22 @@ internal static class LogRowPainter
         {
             float w = cv.Text(rightText ?? right.ToString(), mid + gap, ly, Design.Type.Body, rightNum, role);
             float bw = Math.Min(right * pxPer, Math.Max(0f, c.DealtRoom - w - 2f * gap));
-            if (bw > 0f) cv.Box(mid + gap + w + gap, by, bw, barH, rightBar, default, 0f, barH * 0.5f, left: false);
+            float bx = mid + gap + w + gap;
+            if (bw > 0f && rightParts is { Count: > 1 })
+            {
+                // Split by dealer (a round where several players dealt): each part in its own colour, in order.
+                long total = 0;
+                foreach (var p in rightParts) total += Math.Max(0, p.Amount);
+                for (int i = 0; i < rightParts.Count && total > 0; i++)
+                {
+                    float pw = bw * Math.Max(0, rightParts[i].Amount) / total;
+                    bool last = i == rightParts.Count - 1;
+                    if (pw > 0f) cv.Box(bx, by, pw, barH, rightParts[i].Color, default, 0f, barH * 0.5f, left: false, right: last);
+                    bx += pw;
+                }
+            }
+            else if (bw > 0f) cv.Box(bx, by, bw, barH, rightParts is { Count: 1 } ? rightParts[0].Color : rightBar, default, 0f,
+                barH * 0.5f, left: false);
         }
         cv.Rect(mid - 0.5f, y, Math.Max(1f, cv.K), rowH, Design.Axis);
     }

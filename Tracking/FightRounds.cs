@@ -36,7 +36,17 @@ internal sealed class RoundSummary
     public int Round;
     public long Dealt;
     public long Taken;
+    public long[] DealtBy = Array.Empty<long>();   // per player slot: the round's dealt bar is split by dealer (C1)
     public readonly List<RoundRow> Rows = new();   // first-seen order
+
+    // The round's dealt amount by dealer, in slot order, players who dealt nothing left out: each part is drawn in
+    // that player's class colour.
+    public List<(long Amount, int Slot)> Dealers()
+    {
+        var parts = new List<(long, int)>();
+        for (int s = 0; s < DealtBy.Length; s++) if (DealtBy[s] > 0) parts.Add((DealtBy[s], s));
+        return parts;
+    }
 }
 
 internal sealed class FightRoundsView
@@ -69,12 +79,16 @@ internal static class FightRounds
 
         foreach (var h in hits)
         {
-            if (!byRound.TryGetValue(h.Round, out var rs)) { rs = new RoundSummary { Round = h.Round }; byRound[h.Round] = rs; }
+            if (!byRound.TryGetValue(h.Round, out var rs))
+            {
+                rs = new RoundSummary { Round = h.Round, DealtBy = new long[playerCount] };
+                byRound[h.Round] = rs;
+            }
             long amount = h.Kind == HitKind.Potion ? 0 : Math.Max(0, h.Amount);
             if (h.Kind == HitKind.Dealt)
             {
                 rs.Dealt += amount;
-                if (h.Slot >= 0 && h.Slot < playerCount) v.Dealt[h.Slot] += amount;
+                if (h.Slot >= 0 && h.Slot < playerCount) { v.Dealt[h.Slot] += amount; rs.DealtBy[h.Slot] += amount; }
             }
             else if (h.Kind == HitKind.Taken)
             {

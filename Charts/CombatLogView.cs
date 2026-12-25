@@ -178,8 +178,11 @@ internal sealed partial class DamageDetailView
         var chev = Text(ref cur, "›", c.ChevronX, ty, Design.Type.Heading, Design.Muted, FontRole.Bold, Design.Icon.Small * k, HorizontalAlignment.Center);
         if (open) { chev.PivotOffset = new Vector2(Design.Icon.Small * k * 0.5f, LineHeight(Design.Type.Heading) * 0.5f); chev.Rotation = MathF.PI * 0.5f; }
         Text(ref cur, RoundLabel(r.Round), c.LabelX, ty, Design.Type.Heading, hl ? Design.Gold : Design.Ink, FontRole.Bold, c.LabelW);
+        // Dealt in the dealers' class colours (C1), split by dealer when several dealt this round.
+        var parts = new List<(long, Color)>();
+        foreach (var (amount, slot) in r.Dealers()) parts.Add((amount, ClassColor(palette, slot)));
         SplitAt(ref cur, ref boxCur, ref barCur, c, y, h, Design.Space.S * k, r.Taken, r.Dealt, px,
-            Design.Taken, Design.TakenText, Design.Dealt, Design.Dealt);
+            Design.Taken, Design.TakenText, parts.Count > 0 ? parts[0].Item2 : ClassColor(palette, 0), Design.Ink, parts: parts);
 
         if (c.LinesW > 0f)
             Text(ref cur, RecapRows.Count(r.Rows.Count, "line"), c.LinesX, cy - LineHeight(Design.Type.Small) * 0.5f, Design.Type.Small,
@@ -278,7 +281,7 @@ internal sealed partial class DamageDetailView
             HitKind.Taken or HitKind.Absorbed => (Design.Taken, Design.TakenText),
             HitKind.Buffered => (Design.Saved, Design.Saved),
             HitKind.Healed => (Design.Healed, Design.Healed),
-            _ => (Design.Dealt, Design.Ink),
+            _ => (ClassColor(palette, row.WhoSlot), Design.Ink),   // dealt: the dealer's class colour (C1)
         };
         SplitAt(ref cur, ref boxCur, ref barCur, c, y, rowH, Design.Space.S * k * 0.75f, side < 0 ? row.Amount : 0,
             side > 0 ? row.Amount : 0, px, bar, num, bar, num);
@@ -289,11 +292,12 @@ internal sealed partial class DamageDetailView
     // value mirrored. One px-per-damage for both sides (FightLog.PxPerDamage); a bar never leaves its side's room.
     private void SplitAt(ref int cur, ref int boxCur, ref int barCur, LogColumns c, float y, float rowH, float barH,
                          long left, long right, float pxPer, Color leftBar, Color leftNum, Color rightBar, Color rightNum,
-                         bool showZero = false)
+                         bool showZero = false, IReadOnlyList<(long, Color)>? parts = null)
     {
         var cv = new LogCanvas(this, cur, boxCur, 0, barCur);
         LogRowPainter.Split(cv, c, y, rowH, barH, left, right, pxPer, leftBar, leftNum, rightBar, rightNum, showZero,
-            left > 0 || showZero ? CountText(left, 2) : null, right > 0 || showZero ? CountText(right, 2) : null);
+            left > 0 || showZero ? CountText(left, 2) : null, right > 0 || showZero ? CountText(right, 2) : null,
+            rightParts: parts);
         int ic = 0;
         cv.Done(ref cur, ref boxCur, ref ic, ref barCur);
     }
@@ -341,13 +345,17 @@ internal sealed partial class DamageDetailView
     }
 
     // The fight screen's per-player totals: the same split bar, its centre line in the middle of `w`, one scale.
+    // A player's class colour (C1); Design.Dealt only when the slot is unknown (no player dealt it).
+    private static Color ClassColor(Color[] palette, int slot) =>
+        slot >= 0 && palette.Length > 0 ? palette[Math.Min(slot, palette.Length - 1)] : Design.Dealt;
+
     private void SplitBar(ref int cur, ref int boxCur, ref int barCur, float x, float y, float w, float rowH, long taken, long dealt,
-                          long scale, float k)
+                          long scale, float k, Color dealtColor)
     {
         float half = w * 0.5f;
         var c = new LogColumns(x, w, k, false, x, x, 0f, x, x, x, x, x + half, half, half, x + w, x + w, x + w, 0f);
         float px = FightLog.PxPerDamage(half, half, scale, scale, c.NumberSlot, c.Gap);
         SplitAt(ref cur, ref boxCur, ref barCur, c, y, rowH, Design.Space.S * k, taken, dealt, px,
-            Design.Taken, Design.TakenText, Design.Dealt, Design.Dealt, showZero: true);
+            Design.Taken, Design.TakenText, dealtColor, Design.Ink, showZero: true);
     }
 }

@@ -339,7 +339,8 @@ internal sealed partial class DamageDetailView
             Box(ref boxCur, ix + iw * 0.5f - nameW * 0.5f - dot - Design.Space.XS * k, ry + (nameH - dot) * 0.5f, dot, dot,
                 palette[Math.Clamp(s, 0, palette.Length - 1)], default, 0f, dot * 0.5f);
             SplitBar(ref cur, ref boxCur, ref barCur, ix, ry + nameH, iw, P.TotalsPitch - nameH - Design.Space.XS * k,
-                s < fv.Taken.Length ? fv.Taken[s] : 0, s < fv.Dealt.Length ? fv.Dealt[s] : 0, fv.MaxPlayer, k);
+                s < fv.Taken.Length ? fv.Taken[s] : 0, s < fv.Dealt.Length ? fv.Dealt[s] : 0, fv.MaxPlayer, k,
+                palette[Math.Clamp(s, 0, palette.Length - 1)]);
             ry += P.TotalsPitch;
         }
 

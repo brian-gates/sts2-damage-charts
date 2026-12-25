@@ -117,6 +117,30 @@ public class DesignRulesTests
         Assert.True(bad.Count == 0, "C2: bar fills must go through TakenFill.Paint (taken is always striped)\n" + string.Join("\n", bad));
     }
 
+    // C1: dealt is the dealer's class colour on every log surface (the Mac test of 7d49d9c showed log rows and round
+    // headers in a fixed light blue while the totals above were salmon). In the log files the fixed Design.Dealt is
+    // allowed only as ClassColor's fallback for a hit with no player behind it.
+    [Fact]
+    public void LogRowsDrawDealtInTheDealersClassColour()
+    {
+        var bad = new List<string>();
+        foreach (var f in new[] { "Charts/CombatLogView.cs", "Charts/LogRowPainter.cs", "Forecast/ForecastLedgerView.cs" })
+        {
+            var lines = Code(f).Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (!Regex.IsMatch(lines[i], @"\bDesign\.Dealt\b|\bHex\.Dealt\b|\bLogPalette\.Dealt\b")) continue;
+                bool fallback = Regex.IsMatch(lines[i], @"palette\[.*\]\s*:\s*Design\.Dealt;");
+                if (!fallback) bad.Add($"{f}:{i + 1}: {lines[i].Trim()}");
+            }
+        }
+        Assert.True(bad.Count == 0, "C1: a log path draws dealt in a fixed colour instead of the dealer's class colour\n" + string.Join("\n", bad));
+        // Every dealt bar in the log resolves its colour through ClassColor(palette, slot).
+        string log = Code("Charts/CombatLogView.cs");
+        Assert.Contains("ClassColor(palette, row.WhoSlot)", log);
+        Assert.Contains("ClassColor(palette, slot)", log);
+    }
+
     // R2: rows use game art, never letter badges. The painter's badges draw no text at all, and the act chart's floor
     // labels are numbers (no "B" / "E").
     [Fact]

@@ -223,4 +223,18 @@ public class FightRoundsTests
         Assert.Null(rows[2].Ability);   // unknown source: the generic heal
         Assert.Equal("Heal", FightRounds.RowDetail(rows[2], 4, _ => "The Ironclad").Title);
     }
+
+    // A round's dealt bar is split by dealer so each part takes its player's class colour (C1).
+    [Fact]
+    public void ARoundsDealtIsSplitByDealer()
+    {
+        var v = FightRounds.Build(new List<Hit>
+        {
+            Dealt(1, 0, "Strike", "Nob", 6), Dealt(1, 2, "Zap", "Nob", 3), Dealt(1, 0, "Bash", "Nob", 8), Taken(1, 1, "Nob", 9),
+            Dealt(2, 1, "Shiv", "Nob", 4),
+        }, 3);
+        Assert.Equal(new[] { (14L, 0), (3L, 2) }, v.Rounds[0].Dealers());
+        Assert.Equal(new[] { (4L, 1) }, v.Rounds[1].Dealers());
+        Assert.Equal(17L, v.Rounds[0].Dealt);
+    }
 }
