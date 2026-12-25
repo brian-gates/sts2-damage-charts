@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Xunit;
@@ -113,7 +114,8 @@ public class RoundChartTests
         Assert.Empty(L.Cells);
     }
 
-    // Option B: the coming enemy turn is the last column, at the real bars' damage per pixel.
+    // Option B: this round's column is the last one; the coming enemy turn's forecast goes there, at the real bars'
+    // damage per pixel.
     [Fact]
     public void TheForecastIsTheLastColumnOnTheSameScale()
     {
@@ -130,7 +132,7 @@ public class RoundChartTests
     }
 
     [Fact]
-    public void ManyRoundsKeepTheMostRecentWithTheForecastLast()
+    public void ManyRoundsKeepTheMostRecentWithThisRoundLast()
     {
         var rows = Enumerable.Range(1, 12).Select(r => Row(r, 1, new[] { (0, "Strike", 6, (string?)null) }, new (int, int)[0])).ToList();
         var c = RoundChart.BuildCombat(rows, 1, new ChartBox(0, 0, 120, 60), 62, 1f, 6, 13, 8, 0);
@@ -161,8 +163,60 @@ public class RoundChartTests
     public void NoForecastMeansNoGhost()
     {
         var rows = new List<ChartRow> { Row(1, 1, new[] { (0, "Strike", 6, (string?)null) }, new (int, int)[0]) };
-        var c = RoundChart.BuildCombat(rows, 1, new ChartBox(0, 0, 80, 60), 62, 1f, 4, null, 0, 0);
+        var c = RoundChart.BuildCombat(rows, 1, new ChartBox(0, 0, 80, 60), 62, 1f, 4, 1, null, 0);
         Assert.Null(c.Ghost);
         Assert.Null(c.GhostLabel);
+    }
+
+    // No layout shift: the columns don't move when the forecast appears or goes, or when this round's first bar lands
+    // (before it, this round's column is empty; after, its bar is in the same column).
+    [Fact]
+    public void ColumnsStayPutWithOrWithoutTheForecastAndThisRoundsFirstBar()
+    {
+        var past = Enumerable.Range(1, 11).Select(r => Row(r, 2, new[] { (0, "Strike", 6 + r, (string?)null) }, new[] { (1, r % 3) })).ToList();
+        var withNow = past.Append(Row(12, 2, new[] { (0, "Bash", 9, (string?)null) }, new (int, int)[0])).ToList();
+        var plot = new ChartBox(10, 0, 160, 60);
+        var layouts = new[]
+        {
+            RoundChart.BuildCombat(past, 2, plot, 62, 1f, 8, 12, 9, 0, 10),
+            RoundChart.BuildCombat(past, 2, plot, 62, 1f, 8, 12, null, 0, 10),
+            RoundChart.BuildCombat(withNow, 2, plot, 62, 1f, 8, 12, 9, 0, 10),
+            RoundChart.BuildCombat(withNow, 2, plot, 62, 1f, 8, 12, null, 0, 10),
+        };
+        foreach (var l in layouts)
+        {
+            Assert.Equal(layouts[0].GhostCell, l.GhostCell);   // this round's column
+            foreach (var c in l.Bars.Cells.Where(c => c.Round < 12))
+                Assert.Equal(layouts[0].Bars.Cells.Single(x => x.Round == c.Round && x.Slot == c.Slot).Box.X, c.Box.X, 3);
+            Assert.Equal(new[] { 5, 6, 7, 8, 9, 10, 11 }, l.Bars.Cells.Where(c => c.Round < 12).Select(c => c.Round).Distinct().ToArray());
+        }
+        Assert.Contains(layouts[2].Bars.Cells, c => c.Round == 12 && Math.Abs(c.Box.X - layouts[0].GhostCell.X) < 0.01f);
+    }
+
+    // The scale floor: one small early round doesn't fill the chart. Each side spans at least ScaleFloor(maxHp) damage
+    // (a tenth of max HP, never under 10); above the floor the real peak sets the scale as before.
+    [Theory]
+    [InlineData(80, 10)]
+    [InlineData(70, 10)]
+    [InlineData(150, 15)]
+    [InlineData(0, 10)]
+    public void TheScaleFloorIsATenthOfMaxHp(int maxHp, long floor) => Assert.Equal(floor, RoundChart.ScaleFloor(maxHp));
+
+    [Fact]
+    public void OneEarlyRoundDoesNotFillTheChart()
+    {
+        var rows = new List<ChartRow> { Row(1, 1, new[] { (0, "Strike", 6, (string?)null) }, new (int, int)[0]) };
+        var plot = new ChartBox(0, 0, 100, 60);
+        var c = RoundChart.BuildCombat(rows, 1, plot, 62, 1f, 5, 1, 0, 0, RoundChart.ScaleFloor(80));
+        float dealtH = c.Bars.Segs.Sum(s => s.Bar.H);
+        Assert.Equal(60f / 20f, c.Bars.PerDamage, 3);                           // 10 a side: 20 damage over 60 px
+        Assert.InRange(dealtH, 6 * c.Bars.PerDamage - 1.5f, 6 * c.Bars.PerDamage + 0.5f);
+        Assert.True(dealtH < 60f * 0.5f, "a 6-damage round fills well under the dealt side");
+        Assert.Equal(30f, c.Bars.BaseY, 2);                                     // room below for what comes in
+        // Past the floor the peak sets it, as without a floor.
+        var big = new List<ChartRow> { Row(1, 1, new[] { (0, "Strike", 50, (string?)null) }, new[] { (0, 30) }) };
+        var b = RoundChart.BuildCombat(big, 1, plot, 62, 1f, 5, 2, null, 0, 10);
+        Assert.Equal(60f / 80f, b.Bars.PerDamage, 3);
+        Assert.Equal(b.Bars.Plot.Y, b.Bars.Grid.Single(g => g.Value == 50).Y, 2);
     }
 }

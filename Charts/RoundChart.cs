@@ -47,8 +47,8 @@ internal sealed class RoundChartLayout
     }
 }
 
-// The in-combat panel's chart (option B): the most recent rounds that fit, ending with the coming enemy turn as one
-// more column. Ghost is that turn's forecast loss as a taken bar (dashed outline, light hatch) under the line, in the
+// The in-combat panel's chart (option B): the most recent rounds that fit, ending with this round's column, where
+// the coming enemy turn's forecast also goes. Ghost is that turn's forecast loss as a taken bar (dashed outline, light hatch) under the line, in the
 // local player's cell, at the real bars' damage per pixel; it hangs below what that round has already taken when the
 // round already has a column (the player dealt or took damage this turn). GhostCell is its hover box (the forecast
 // card), GhostLabel its round number (gold).
@@ -56,34 +56,43 @@ internal sealed record CombatChartLayout(RoundChartLayout Bars, ChartBox? Ghost,
 
 internal static class RoundChart
 {
+    // The in-combat floor of the scale (ScaleFloor): each side of the line spans at least a tenth of the local
+    // player's max HP, and never under 10 damage (an 80 HP Ironclad: 10 a side, so a 6-damage first round fills 30%
+    // of the dealt side, not all of it).
+    public const long MinSideFloor = 10;
+    public static long ScaleFloor(int maxHp) => Math.Max(MinSideFloor, Math.Max(0, maxHp) / 10);
+
+    // currentRound's column is always the last one: the past rounds take the capacity - 1 columns before it (the most
+    // recent that fit), so nothing moves when this round's first bar, or the forecast (ghost), appears or goes.
     public static CombatChartLayout BuildCombat(IReadOnlyList<ChartRow> rows, int playerCount, ChartBox plot, float labelsY, float sc,
-                                               int capacity, int? ghostRound, long ghostLoss, int localSlot)
+                                               int capacity, int currentRound, long? ghostLoss, int localSlot, long minSide = 0)
     {
         playerCount = Math.Max(1, playerCount);
-        capacity = Math.Max(1, capacity);
-        bool ghost = ghostRound is int;
-        // The ghost's round already has a column when the last row is that round; otherwise it takes one more.
-        bool shared = ghost && rows.Count > 0 && rows[^1].Round == ghostRound;
-        int room = ghost && !shared ? capacity - 1 : capacity;
-        int count = Math.Min(rows.Count, Math.Max(0, room));
-        int start = rows.Count - count;
-        long already = shared && localSlot >= 0 && localSlot < rows[^1].Taken.Length ? rows[^1].Taken[localSlot] : 0;
-        var bars = Build(rows, playerCount, plot, sc, compact: true, start, count, capacity, extraTaken: ghost ? already + Math.Max(0, ghostLoss) : 0);
+        capacity = Math.Max(2, capacity);
+        int past = 0;
+        while (past < rows.Count && rows[past].Round < currentRound) past++;
+        bool hasCurrent = past < rows.Count && rows[past].Round == currentRound;
+        int pastShown = Math.Min(past, capacity - 1);
+        int start = past - pastShown, count = pastShown + (hasCurrent ? 1 : 0);
+        bool ghost = ghostLoss is long;
+        long already = hasCurrent && localSlot >= 0 && localSlot < rows[past].Taken.Length ? rows[past].Taken[localSlot] : 0;
+        var bars = Build(rows, playerCount, plot, sc, compact: true, start, count, capacity,
+            extraTaken: ghost ? already + Math.Max(0, ghostLoss!.Value) : 0, minSide: minSide);
         // Round numbers sit on the panel's label row.
         for (int i = 0; i < bars.Labels.Count; i++) bars.Labels[i] = bars.Labels[i] with { Y = labelsY };
-        if (!ghost) return new CombatChartLayout(bars, null, default, null);
 
         float groupW = plot.W / capacity, cellW = groupW / playerCount;
-        int gi = shared ? count - 1 : count;
-        float groupX = plot.X + gi * groupW;
+        float groupX = plot.X + pastShown * groupW;
+        var cell = new ChartBox(groupX, plot.Y, groupW, plot.H);
+        if (!ghost) return new CombatChartLayout(bars, null, cell, null);
+
         int slot = Math.Clamp(localSlot, 0, playerCount - 1);
         float cellX = groupX + slot * cellW, barW = cellW * 0.7f, barX = cellX + cellW * 0.15f;
         float y = bars.BaseY + 1f + bars.PerDamage * already;
-        float h = bars.PerDamage * Math.Max(0, ghostLoss);
+        float h = bars.PerDamage * Math.Max(0, ghostLoss!.Value);
         ChartBox? bar = h > 0.5f ? new ChartBox(barX, y, barW, Math.Max(h - 1f, 1f)) : null;
-        var cell = new ChartBox(groupX, plot.Y, groupW, plot.H);
-        if (shared) bars.Labels.RemoveAll(l => l.Round == ghostRound);
-        var label = new ChartRoundLabel(groupX, groupW, labelsY, ghostRound!.Value, false);
+        bars.Labels.RemoveAll(l => l.Round == currentRound);   // one gold number for this round
+        var label = new ChartRoundLabel(groupX, groupW, labelsY, currentRound, false);
         return new CombatChartLayout(bars, bar, cell, label);
     }
 
@@ -123,7 +132,8 @@ internal static class RoundChart
     // Lays out rows[start .. start + count) in `capacity` equal groups (left-aligned, so a short fight isn't stretched
     // across the plot). `dim(rowIndex)` greys a round (the fight screen dims rounds off the current page).
     public static RoundChartLayout Build(IReadOnlyList<ChartRow> rows, int playerCount, ChartBox plot, float sc, bool compact,
-                                         int start, int count, int capacity, Func<int, bool>? dim = null, long extraTaken = 0)
+                                         int start, int count, int capacity, Func<int, bool>? dim = null, long extraTaken = 0,
+                                         long minSide = 0)
     {
         var L = new RoundChartLayout { Plot = plot, Compact = compact };
         playerCount = Math.Max(1, playerCount);
@@ -140,12 +150,15 @@ internal static class RoundChart
                 if (s < r.Taken.Length) L.MaxTaken = Math.Max(L.MaxTaken, r.Taken[s]);
             }
         L.MaxTaken = Math.Max(L.MaxTaken, extraTaken);   // the forecast column shares the scale (one damage per px)
-        L.BaseY = ChartScale.Baseline(L.MaxDealt, L.MaxTaken, top, plot.H);
-        L.PerDamage = ChartScale.PerDamage(L.MaxDealt, L.MaxTaken, plot.H);
+        // The scale floor (minSide, the in-combat panel): each side of the line spans at least that much damage, so one
+        // small early round doesn't fill the chart and the taken side always has room for the forecast.
+        long sd = Math.Max(L.MaxDealt, minSide), st = Math.Max(L.MaxTaken, minSide);
+        L.BaseY = ChartScale.Baseline(sd, st, top, plot.H);
+        L.PerDamage = ChartScale.PerDamage(sd, st, plot.H);
 
         L.Grid.Add(new ChartGrid(L.BaseY, 0, true));
-        if (L.MaxDealt > 0) L.Grid.Add(new ChartGrid(top, L.MaxDealt, false));
-        if (L.MaxTaken > 0) L.Grid.Add(new ChartGrid(bottom, L.MaxTaken, false));
+        if (L.MaxDealt > 0) L.Grid.Add(new ChartGrid(L.BaseY - L.PerDamage * L.MaxDealt, L.MaxDealt, false));
+        if (L.MaxTaken > 0) L.Grid.Add(new ChartGrid(L.BaseY + L.PerDamage * L.MaxTaken, L.MaxTaken, false));
 
         float groupW = plot.W / capacity, cellW = groupW / playerCount;
         int every = LabelEvery(groupW, sc);

@@ -301,6 +301,7 @@ public static class DamageChartsMod
             // bars_anchor: kept in the file (round-tripped) but unused since the compact chart joined the in-combat panel.
             _barsDocked = !(root.TryGetProperty("bars_anchor", out var ban) && ban.ValueKind == JsonValueKind.String && ban.GetString() == "free");
             _barsScale = ChartScale.Read(root);
+            _panelCompact = PanelCompact(root);
             if (root.TryGetProperty("forecast", out var fc) && fc.ValueKind == JsonValueKind.False) _showForecast = false;
             if (root.TryGetProperty("forecast_pos_x_frac", out var fpx) && fpx.TryGetSingle(out var ffx)) _fcPosXFrac = ffx;
             if (root.TryGetProperty("forecast_pos_y_frac", out var fpy) && fpy.TryGetSingle(out var ffy)) _fcPosYFrac = ffy;
@@ -349,6 +350,7 @@ public static class DamageChartsMod
                 ["forecast_anchor"] = _fcAnchorPlayer ? "player" : "free",
                 ["bars_style"] = _barsCompact ? "compact" : "full",
                 ["bars_anchor"] = _barsDocked ? "forecast" : "free",
+                ["combat_panel"] = _panelCompact ? "compact" : "merged",
                 ["native_visuals"] = GameAssets.Enabled,
                 ["vfx_moments"] = VfxMoments.Enabled,
             };
@@ -406,6 +408,7 @@ public static class DamageChartsMod
                 _showBars = showBars;
                 if (!_showBars) _bars?.Hide();
             }
+            _panelCompact = PanelCompact(root);
             VfxMoments.Enabled = root.TryGetProperty("vfx_moments", out var vm) && vm.ValueKind == JsonValueKind.True;
             bool runStats = RunStatsFile.Enabled(root);
             if (runStats != _runStatsFile)
@@ -416,6 +419,10 @@ public static class DamageChartsMod
         }
         catch (Exception ex) { GD.PrintErr($"[STS2 Damage] config reload failed: {ex.Message}"); }
     }
+
+    // combat_panel: "compact" or anything else (missing, "merged") for the merged panel.
+    private static bool PanelCompact(JsonElement root) =>
+        root.TryGetProperty("combat_panel", out var cp) && cp.ValueKind == JsonValueKind.String && cp.GetString() == "compact";
 
     private static Vector2 RootMouse()
     {
@@ -1393,7 +1400,8 @@ public static class DamageChartsMod
                         if (_showForecast) UpdateForecast(cs);
                         else if (MergedChart) UpdateChartOnlyPanel();
                         else _forecast?.Hide();
-                        if (_showBars && _bars != null)
+                        // combat_panel "compact" hides the compact chart (the full style keeps its own panel).
+                        if (_showBars && _bars != null && !(_barsCompact && _panelCompact))
                         {
                             _bars.UiScaleMul = _uiScale;
                             _bars.Compact = _barsCompact;
@@ -1405,8 +1413,10 @@ public static class DamageChartsMod
                                 // The coming enemy turn: the local player's forecast loss (the forecast is the local
                                 // player's, so co-op draws it in their row only).
                                 // While the enemy turn plays out its real bars arrive, so the forecast column goes.
-                                _bars.Ghost = _showForecast && _fcPlanningNow && _frozenForecast is { } fr
-                                    ? (cs.RoundNumber, (long)fr.MaxLoss, _localSlot) : null;
+                                _bars.CurrentRound = cs.RoundNumber;
+                                _bars.LocalSlot = _localSlot;
+                                _bars.GhostLoss = _showForecast && _fcPlanningNow && _frozenForecast is { } fr ? fr.MaxLoss : null;
+                                _bars.MinSide = RoundChart.ScaleFloor(_frozenForecast?.MaxHp ?? 0);
                             }
                             _bars.Docked = false;   // bars_anchor no longer applies: compact is part of the panel, full is free
                             _bars.DockRect = null;
@@ -1555,7 +1565,11 @@ public static class DamageChartsMod
 
     // The round chart is part of the in-combat panel (option B) in its compact style; "bars_style": "full" keeps the
     // big standalone chart.
-    private static bool MergedChart => _showBars && _barsCompact;
+    private static bool MergedChart => _showBars && _barsCompact && !_panelCompact;
+    // combat_panel "compact": the in-combat panel is the forecast alone (no round chart); "merged" (default) puts the
+    // compact chart beside it. Right-click on the panel toggles it in game.
+    private static bool _panelCompact;
+    private static string PanelHint => _panelCompact ? "Right-click: show the round chart" : "Right-click: compact";
     private static bool _fcPlanningNow;   // the player side is acting (the forecast is live, not frozen)
 
     // The forecast is off but the compact chart is on: the panel frames the chart alone, where the forecast would be.
@@ -1618,6 +1632,13 @@ public static class DamageChartsMod
                     art, cover, _fcChange.ChipAlpha(nowMs, cs.RoundNumber));
             }
             _forecast.Render(r, chip);
+            if (_forecast.TakeRightClick(Input.IsMouseButtonPressed(MouseButton.Right)))
+            {
+                _panelCompact = !_panelCompact;   // merged <-> compact, remembered
+                _forecast.ShowChart = MergedChart;
+                if (!MergedChart && _barsCompact) _bars?.Hide();
+                SaveConfig();
+            }
             if (_forecast.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left)))
             {
                 _fcAnchorPlayer = _forecast.AnchorToPlayer;   // a drag undocks it
@@ -1625,7 +1646,10 @@ public static class DamageChartsMod
             }
             // The forecast card: over the number, or over the chart's coming-enemy-turn column.
             if (!_forecast.IsDragging && (_forecast.IsHovered() || (MergedChart && _bars != null && _bars.GhostHovered())))
+            {
+                if (_forecastLedger != null) _forecastLedger.Hint = _showBars && _barsCompact ? PanelHint : null;
                 _forecastLedger?.Render(ledger, change, cs.RoundNumber, _fcPeople, RootMouse());
+            }
             else _forecastLedger?.Hide();
             Perf.Stop("fc.render", pr);
             if (ForecastReader.Debug)

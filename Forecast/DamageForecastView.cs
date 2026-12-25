@@ -130,6 +130,25 @@ internal sealed class DamageForecastView
         catch { return false; }
     }
 
+    // A right-click released over the panel (combat_panel's in-game toggle); poll once a tick. Right-click because
+    // left-click on the chart opens combat stats and a left drag moves the panel.
+    private bool _rightLast;
+    public bool TakeRightClick(bool rightDown)
+    {
+        bool clicked = false;
+        try
+        {
+            if (IsValid() && _mount.Visible && rightDown && !_rightLast && !_drag.IsActive)
+            {
+                var m = _container.GetLocalMousePosition();
+                clicked = m.X >= 0 && m.X <= _w && m.Y >= 0 && m.Y <= _h;
+            }
+        }
+        catch { }
+        _rightLast = rightDown;
+        return clicked;
+    }
+
     public bool UpdateMouse(bool leftDown)
     {
         if (!IsValid()) return false;
@@ -187,7 +206,8 @@ internal sealed class DamageForecastView
 
             bool showChip = has && chip is { Alpha: > 0.01f, Delta: not 0 };
             bool revive = has && r.Revived && r.Revive != null;
-            var p = ForecastLayout.Combat(_vp.X, _vp.Y, Math.Clamp(UiScaleMul, 0.5f, 4f), has, ShowChart, ChartPlayers, showChip, revive);
+            // The plan never depends on the chip, a revive or "safe": those fill reserved slots (no layout shift).
+            var p = ForecastLayout.Combat(_vp.X, _vp.Y, Math.Clamp(UiScaleMul, 0.5f, 4f), has, ShowChart, ChartPlayers);
             Plan = p;
             float sc = p.Scale;
             _w = p.Frame.W; _h = p.Frame.H;
@@ -207,9 +227,21 @@ internal sealed class DamageForecastView
             string num = r.IsSafe ? "0" : (r.MinLoss == r.MaxLoss ? r.MinLoss.ToString() : $"{r.MinLoss}–{r.MaxLoss}") + (r.HasHidden ? " +?" : "");
             var numColor = r.IsSafe ? Design.Healed : Design.TakenText;
             SetLabel(_number, p.Number, num, Design.Type.Display, numColor, GameAssets.NumericFont ?? GameAssets.KreonBold, sc);
-            SetLabel(_unit, p.Unit, r.IsSafe ? "safe" : "HP", Design.Type.Heading, r.IsSafe ? Design.Healed : Design.Muted, GameAssets.KreonBold, sc);
+            // The unit follows the number's text on its baseline ("0 safe", "12 HP"), inside the number's row.
+            float numW = p.Number.W;
+            try
+            {
+                var font = _number.GetThemeFont("font");
+                int fs = _number.GetThemeFontSize("font_size");
+                if (font != null) numW = Math.Min(p.Number.W, font.GetStringSize(num, HorizontalAlignment.Left, -1, fs).X);
+            }
+            catch { }
+            var unitBox = new Box(p.Number.X + numW + Design.Space.XS * sc, p.Unit.Y, p.Unit.W, p.Unit.H);
+            SetLabel(_unit, unitBox, r.IsSafe ? "safe" : "HP", Design.Type.Heading, r.IsSafe ? Design.Healed : Design.Muted, GameAssets.KreonBold, sc);
             int now = Math.Max(0, r.HpBeforeLoss), after = Math.Max(0, now - Math.Max(0, r.MaxLoss));
-            SetLabel(_range, p.Range, after == now ? $"HP {now}" : $"HP {now} to {after}", Design.Type.Small, Design.Muted, null, sc);
+            // The HP line, or (same row) the revive that saves you.
+            if (revive) SetLabel(_range, p.Revive, $"{r.Revive} revives you", Design.Type.Small, Design.Gold, null, sc);
+            else SetLabel(_range, p.Range, after == now ? $"HP {now}" : $"HP {now} to {after}", Design.Type.Small, Design.Muted, null, sc);
 
             LayoutHpBar(r, p.Bar, sc);
 
@@ -237,8 +269,7 @@ internal sealed class DamageForecastView
                 Put(_art, p.ChipArt);
             }
 
-            _revive.Visible = revive;
-            if (revive) SetLabel(_revive, p.Revive, $"{r.Revive} revives you", Design.Type.Small, Design.Gold, null, sc);
+            _revive.Visible = false;   // the revive is drawn on the HP line's row (_range)
         }
         catch (Exception ex) { ErrorLog.Once("forecast render", ex); }
     }

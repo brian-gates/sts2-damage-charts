@@ -25,7 +25,8 @@ internal readonly record struct ForecastPanelPlan(
     float Scale, Box Frame, Box Number, Box Unit, Box Bar, Box Chip, Box ChipText, Box ChipRing, Box ChipArt, Box Revive);
 
 // The in-combat panel (option B): the forecast and the per-round chart in one flat frame. Either section may be off
-// (config "forecast" / "show_bars"); the same plan then drops it. Range is "HP X to Y" under the number. Chart is the
+// (config "forecast" / "show_bars" / combat_panel "compact"); the same plan then drops it. Range is "HP X to Y" under
+// the number (Revive is the same row: a revive replaces that line). Chart is the
 // chart's region (bars and the round numbers under them), Plot the bars' part of it; Capacity how many round
 // columns fit (the coming enemy turn's column included). The HP bar runs under both, the panel's full inner width.
 //
@@ -42,7 +43,7 @@ internal readonly record struct ForecastHoverPlan(
     float Scale, Box Frame, Box Title, Box Legend, Box Changed, Box ChangedLabel, Box ChangedRing, Box ChangedArt, Box ChangedText,
     Box IncomingLabel, IReadOnlyList<Box> Incoming, Box IncomingMore,
     Box PreventedLabel, IReadOnlyList<Box> Prevented, Box PreventedMore,
-    Box Total, Box TotalLabel, Box TotalHp, LogColumns Columns, int IncomingShown, int PreventedShown)
+    Box Total, Box TotalLabel, Box TotalHp, LogColumns Columns, int IncomingShown, int PreventedShown, Box Footer)
 {
     // A row's note (label over its tag) sits right of the split, in the log's strip column.
     public Box Note(Box row) => new(Columns.StripX, row.Y, Math.Max(0f, Frame.Right - Design.Space.PanelPad * Scale - Columns.StripX), row.H);
@@ -68,7 +69,11 @@ internal static class ForecastLayout
     public const float CombatPlotH = 56f;      // the bars' height, at least (taller when the forecast column is)
     public static float GroupMin(int players) => Math.Max(20f, Math.Clamp(players, 1, 8) * 8f + 6f);
 
-    public static CombatPanelPlan Combat(float vw, float vh, float ui, bool forecast, bool chart, int players, bool chip, bool revive)
+    // Mode "merged" (config combat_panel, the default): forecast and chart side by side. "compact": the forecast
+    // column alone at the slim panel's width (chart = false). The chip row and the "HP X to Y" row (which also names a
+    // revive) are always reserved, so the frame and every section keep their place whether a chip, a revive, "safe"
+    // or the forecast column is showing (no layout shift).
+    public static CombatPanelPlan Combat(float vw, float vh, float ui, bool forecast, bool chart, int players)
     {
         float s = BaseScale(vh, ui);
         if (!forecast && !chart) forecast = true;   // never an empty frame
@@ -78,27 +83,23 @@ internal static class ForecastLayout
         float between = forecast && chart ? Design.Space.M * s : 0f;
         float w = pad + leftW + between + chartW + pad;
 
-        Box number = default, unit = default, range = default, chipBox = default, chipText = default, ring = default, art = default, rev = default;
+        Box number = default, unit = default, range = default, chipBox = default, chipText = default, ring = default, art = default;
         float leftBottom = pad;
         if (forecast)
         {
             float numH = Line(Design.Type.Display, s), unitW = Px(Design.Type.Heading, s) * 2.8f, unitH = Line(Design.Type.Heading, s);
             number = new Box(pad, pad, leftW - unitW - xs, numH);
+            // The unit's slot: the view draws "HP" / "safe" right after the number's text, inside this slot's row.
             unit = new Box(number.Right + xs, pad + numH - unitH - xs, unitW, unitH);
             range = new Box(pad, number.Bottom, leftW, Line(Design.Type.Small, s));
-            float y = range.Bottom + xs;
-            if (chip)
-            {
-                float ic = Design.Icon.Small * s, th = Line(Design.Type.Body, s), h = Math.Max(ic, th) + xs;
-                chipBox = new Box(pad, y, leftW, h);
-                float cy = y + (h - ic) * 0.5f;
-                chipText = new Box(pad + xs, y + (h - th) * 0.5f, Math.Min(Px(Design.Type.Body, s) * 0.6f * 4.5f, leftW - 2f * (ic + xs) - xs), th);
-                ring = new Box(chipText.Right + xs, cy, ic, ic);
-                art = new Box(ring.Right + xs, cy, ic, ic);
-                y = chipBox.Bottom + xs;
-            }
-            if (revive) { rev = new Box(pad, y, leftW, Line(Design.Type.Small, s)); y = rev.Bottom + xs; }
-            leftBottom = y - xs;
+            float ic = Design.Icon.Small * s, th = Line(Design.Type.Body, s), h = Math.Max(ic, th) + xs;
+            chipBox = new Box(pad, range.Bottom + xs, leftW, h);
+            float cy = chipBox.Y + (h - ic) * 0.5f;
+            // Fixed slots: the delta text ellipsizes in its box, the ring and the art never move.
+            chipText = new Box(pad + xs, chipBox.Y + (h - th) * 0.5f, Math.Min(Px(Design.Type.Body, s) * 0.6f * 4.5f, leftW - 2f * (ic + xs) - xs), th);
+            ring = new Box(chipText.Right + xs, cy, ic, ic);
+            art = new Box(ring.Right + xs, cy, ic, ic);
+            leftBottom = chipBox.Bottom;
         }
 
         Box chartBox = default, plot = default;
@@ -121,7 +122,7 @@ internal static class ForecastLayout
         float bottom = top;
         if (forecast) { bar = new Box(pad, top + gap, w - 2f * pad, Design.Space.S * s); bottom = bar.Bottom; }
         return new CombatPanelPlan(s, new Box(0f, 0f, w, bottom + pad), forecast, chart, number, unit, range, chipBox, chipText,
-            ring, art, rev, bar, chartBox, plot, labelsY, capacity);
+            ring, art, range, bar, chartBox, plot, labelsY, capacity);
     }
 
     // ---- Panel ----
@@ -272,10 +273,12 @@ internal static class ForecastLayout
         var totalLabel = new Box(cols.WhoX, y + (totalH - Line(Design.Type.Heading, s)) * 0.5f,
             Math.Max(0f, cols.Mid - cols.TakenRoom - cols.WhoX - gap), Line(Design.Type.Heading, s));
         var totalHp = new Box(cols.StripX, y + (totalH - Line(Design.Type.Body, s)) * 0.5f, Math.Max(0f, w - pad - cols.StripX), Line(Design.Type.Body, s));
-        y = total.Bottom + pad;
+        // The footer: a muted hint (the panel's right-click toggle), always reserved.
+        var footer = new Box(pad, total.Bottom + Design.Space.XS * s, inner, Line(Design.Type.Small, s));
+        y = footer.Bottom + pad;
 
         return new ForecastHoverPlan(s, new Box(0f, 0f, w, y), title, legend, ch, chLabel, chRing, chArt, chText,
-            inLabel, inRows, inMore, prLabel, prRows, prMore, total, totalLabel, totalHp, cols, inRows.Count, prRows.Count);
+            inLabel, inRows, inMore, prLabel, prRows, prMore, total, totalLabel, totalHp, cols, inRows.Count, prRows.Count, footer);
     }
 
     // The hover beside the cursor: to its lower right, flipped left / up when it would leave the window, then clamped.

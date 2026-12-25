@@ -57,12 +57,16 @@ internal sealed class DamageChartView
 
     // Embedded (the compact style, option B): no frame or title of its own; drawn into the in-combat panel's chart
     // column (DamageForecastView frames it) at EmbedOrigin (the panel's top-left, viewport), per EmbedPlan, ending
-    // with the coming enemy turn (Ghost: its round, the forecast loss and the local player's slot; null when the
-    // forecast is off). The panel moves it; a click on it still toggles the detail view.
+    // with CurrentRound's column, where the coming enemy turn's forecast (GhostLoss, in LocalSlot's cell; null when
+    // there is none to show) goes. MinSide: the scale's floor (RoundChart.ScaleFloor). The panel moves it; a click on
+    // it still toggles the detail view.
     public bool Embedded { get; set; }
     public Vector2 EmbedOrigin { get; set; }
     public CombatPanelPlan EmbedPlan { get; set; }
-    public (int Round, long Loss, int Slot)? Ghost { get; set; }
+    public int CurrentRound { get; set; } = 1;
+    public long? GhostLoss { get; set; }
+    public int LocalSlot { get; set; }
+    public long MinSide { get; set; } = RoundChart.MinSideFloor;
     private ChartBox? _ghostCell;
     private readonly List<ColorRect> _ghostRects = new();
 
@@ -369,11 +373,10 @@ internal sealed class DamageChartView
         _grip.Visible = false;
 
         var plot = new ChartBox(plan.Plot.X, plan.Plot.Y, plan.Plot.W, plan.Plot.H);
-        var g = Ghost;
         var cc = RoundChart.BuildCombat(snap.Rows, snap.PlayerCount, plot, plan.LabelsY, sc, plan.Capacity,
-            g?.Round, g?.Loss ?? 0, g?.Slot ?? 0);
+            CurrentRound, GhostLoss, LocalSlot, MinSide);
         foreach (var c in cc.Bars.Cells) _cellRects.Add((new Rect2(c.Box.X, c.Box.Y, c.Box.W, c.Box.H), c.Round, c.Slot));
-        _ghostCell = g != null ? cc.GhostCell : null;
+        _ghostCell = GhostLoss != null ? cc.GhostCell : null;
         ChartCell? hover = null;
         try { var m = _container.GetLocalMousePosition(); hover = cc.Bars.CellAt(m.X, m.Y); } catch { }
         if (hover is { } hv && _ghostCell is { } gcell && gcell.Contains(hv.Box.X + 1f, hv.Box.Y + 1f)) hover = null;

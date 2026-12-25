@@ -61,6 +61,9 @@ internal sealed class ForecastLedgerView
     public void Hide() { if (IsValid()) _layer.Visible = false; }
     public void Dispose() { if (IsValid()) _layer.QueueFree(); }
 
+    // A muted hint in the footer (the panel's right-click toggle), or null.
+    public string? Hint { get; set; }
+
     public void Render(ForecastLedger ledger, ForecastChangeInfo? change, int round, ForecastPeople people, Vector2 mouse)
     {
         if (!IsValid()) return;
@@ -131,6 +134,7 @@ internal sealed class ForecastLedgerView
         string hp = L.HpTo == L.HpToWorst ? $"HP {L.HpFrom} to {L.HpTo}" : $"HP {L.HpFrom} to {L.HpToWorst}–{L.HpTo}";
         if (L.Revive != null) hp += $", {L.Revive} revives you";
         Text(p.TotalHp, hp, Design.Type.Body, L.HpToWorst <= 0 && L.Revive == null ? Design.TakenText : Design.Ink, LogTextRole.Numeric);
+        if (!string.IsNullOrEmpty(Hint)) Text(p.Footer, Hint, Design.Type.Small, Design.Muted, LogTextRole.Body);
     }
 
     private void Row(Canvas cv, ForecastHoverPlan p, Box b, LedgerRow r, float px, ForecastPeople people, string? highlight)

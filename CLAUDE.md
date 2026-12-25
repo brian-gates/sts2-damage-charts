@@ -9,7 +9,9 @@ game). In combat it shows a forecast of HP about to be lost (docked beside the p
 by-source breakdown; after combat, a summary beside the rewards list; out of combat, a run recap. The forecast
 and a small always-on dealt/taken-per-round chart share one in-combat panel (`ForecastLayout.Combat`; the chart is
 `DamageChartView` in embedded mode drawn over `DamageForecastView`'s frame, ending with the coming enemy turn from
-`RoundChart.BuildCombat`); `show_bars`, `bars_style` and `forecast` remove sections. Every panel's frame is
+`RoundChart.BuildCombat`); `show_bars`, `bars_style`, `forecast` and `combat_panel` ("merged" / "compact", toggled by
+right-clicking the panel) remove sections. Nothing in that panel may shift with the chip, a revive, "safe", lethal or
+the forecast column (guideline P3). Every panel's frame is
 `Ui/PanelFrame.cs` (flat, no game bevel). With `native_visuals` on (default) the game's own fonts and icons come via
 `Ui/GameAssets.cs`. It reads game state directly and depends on no
 other mod.
