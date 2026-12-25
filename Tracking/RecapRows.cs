@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using STS2_DamageCharts.Ui;
 
 namespace STS2_DamageCharts.Tracking;
 
@@ -57,6 +58,20 @@ internal static class RecapRows
     // A card is its fixed parts (badge row, tiles, block line, two list headings, padding) plus one line per source
     // row and a potions line when anyone used one. Cards are sized to their content, never stretched.
     public const float CardBase = 188f, PotionsLine = 20f, RowMax = 28f, RowMin = 22f;
+
+    // The card's potions row (the summary's look): each potion an icon (Icon.Small), "×N" beside it when used more than
+    // once, no label. Slot: icon, gap, room for "×NN", spacing; k = mockup px to screen px. When they don't all fit
+    // `width`, as many as fit and a "+N" chip after them.
+    public static float PotionStep(float k) => (Design.Icon.Small + Design.Space.XS + Design.Type.Small * 1.6f + Design.Space.S) * k;
+    public static float PotionMoreW(float k) => Design.Type.Small * 0.6f * 3f * k;
+    public static (int Shown, bool More) PotionFit(int count, float width, float k)
+    {
+        if (count <= 0) return (0, false);
+        float step = PotionStep(k);
+        if (count * step - Design.Space.S * k <= width + 0.01f) return (count, false);
+        int shown = Math.Max(0, (int)Math.Floor((width - PotionMoreW(k) + Design.Space.S * k) / step));
+        return (Math.Min(shown, count - 1), true);
+    }
 
     // Lines a list of `count` sources takes with `top` shown: all of them when at most one would fold, else top + the
     // "Everything else" row; an empty list still shows its "—" line.

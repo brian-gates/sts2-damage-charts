@@ -34,7 +34,7 @@ internal sealed partial class DamageDetailView
     private readonly List<SourceEntry>[,] _recapRest = new List<SourceEntry>[8, 2];
 
     private enum Hot { Row, Source, Rest, Fight, RoundToggle, ExpandAll, OpenFight, BackToRecap, FightPrev, FightNext, RoundCell,
-                       SummarySource, SummaryPotion }
+                       SummarySource, SummaryPotion, RecapPotion }
     private readonly record struct HotRegion(Rect2 R, Hot Kind, int A, int B, int C);
     private readonly List<HotRegion> _hot = new();
     private Vector2 _mouse = new(-1e6f, -1e6f);
@@ -141,7 +141,8 @@ internal sealed partial class DamageDetailView
         for (int i = _hot.Count - 1; i >= 0; i--)
         {
             var h = _hot[i];
-            if (h.Kind is not (Hot.Row or Hot.Source or Hot.Rest or Hot.Fight or Hot.RoundCell or Hot.SummarySource or Hot.SummaryPotion)
+            if (h.Kind is not (Hot.Row or Hot.Source or Hot.Rest or Hot.Fight or Hot.RoundCell or Hot.SummarySource or Hot.SummaryPotion
+                    or Hot.RecapPotion)
                 || !h.R.HasPoint(_mouse)) continue;
             var key = (h.Kind, h.A, h.B, h.C);
             if (_hoverKey != key || _hoverDetail == null)
@@ -177,6 +178,8 @@ internal sealed partial class DamageDetailView
                     return SummaryDetail(_summarySnap, h.A == 1, h.B);
                 case Hot.SummaryPotion when _summarySnap != null:
                     return SummaryDetail(_summarySnap, null, h.A);
+                case Hot.RecapPotion when _recapSnap != null && h.A < _recapSnap.PerPlayer.Length && h.B < _recapSnap.PerPlayer[h.A].Potions.Count:
+                    return RecapRows.SummarySourceDetail(PlayerName(h.A), null, _recapSnap.PerPlayer[h.A].Potions[h.B], 0);
                 case Hot.Fight when h.A - 1 < _cols.Count && Run != null:
                     return RecapRows.FightDetail(_cols[h.A - 1], Run.Labels, Run.PlayerCount);
             }
@@ -667,15 +670,28 @@ internal sealed partial class DamageDetailView
         cy += 22f * k;
         if (potionsLine)
         {
-            var sb = new System.Text.StringBuilder(ps.Potions.Count > 0 ? "Potions: " : "Potions: none");
-            for (int i = 0; i < ps.Potions.Count; i++)
+            // The potions used: their icons (game art, R2), "×N" when more than once, "+N" past the card's width;
+            // hover one for its name. Nothing for a player who used none (the row stays so cards line up).
+            float potH = RecapRows.PotionsLine * k, icon = Design.Icon.Small * k, mid = cy + potH * 0.5f, px = ix;
+            var (shown, more) = RecapRows.PotionFit(ps.Potions.Count, iw, k);
+            float step = RecapRows.PotionStep(k), smallH = LineHeight(Design.Type.Small);
+            for (int i = 0; i < shown; i++)
             {
-                if (i > 0) sb.Append(", ");
-                sb.Append(ps.Potions[i].Name);
-                if (ps.Potions[i].Total > 1) sb.Append(" ×").Append(ps.Potions[i].Total);
+                var e = ps.Potions[i];
+                if ((e.Icon != null ? LoadTex(e.Icon) : null) is { } tex)
+                {
+                    var ic = NextIcon(ref iconCur);
+                    ic.Texture = tex;
+                    ic.SetPosition(new Vector2(px, mid - icon * 0.5f)); ic.SetSize(new Vector2(icon, icon));
+                }
+                else Box(ref boxCur, px, mid - icon * 0.5f, icon, icon, SPanel, SEdge, 1f, Design.Space.XS * k);
+                if (e.Total > 1)
+                    Text(ref cur, $"×{e.Total}", px + icon + Design.Space.XS * k, mid - smallH * 0.5f, Design.Type.Small, SMuted, FontRole.Numeric);
+                AddHot(Hot.RecapPotion, px, cy, step - Design.Space.S * k, potH, slot, i);
+                px += step;
             }
-            Text(ref cur, sb.ToString(), ix, cy, Design.Type.Small, SMuted, width: iw);
-            cy += RecapRows.PotionsLine * k;
+            if (more) Text(ref cur, $"+{ps.Potions.Count - shown}", px, mid - smallH * 0.5f, Design.Type.Small, SMuted, FontRole.Numeric);
+            cy += potH;
         }
 
         cy = SourceList(ref cur, ref boxCur, ref iconCur, slot, 0, "TOP DAMAGE DEALT", _recapRows[slot, 0], palette[Math.Clamp(slot, 0, palette.Length - 1)], ix, cy, iw, rowH, k);

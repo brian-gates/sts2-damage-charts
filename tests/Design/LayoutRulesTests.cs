@@ -296,6 +296,33 @@ public class LayoutRulesTests
         Assert.True(p.Chart.H >= ScreenLayout.RecapChartMin * p.K - Eps, $"{at}: the chart is under its minimum");
     }
 
+    // The recap card's potions row: icons (no label), "×N", and "+N" past the card's width; 0, 1 and many potions.
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void RecapPotionIconsFitTheCard(float vw, float vh, float ui)
+    {
+        foreach (int players in new[] { 1, 4 })
+        {
+            var counts = Enumerable.Repeat(14, players).ToArray();
+            float k = ScreenLayout.RecapK(vw, vh, ui, RecapRows.FitCards(players, counts, counts, true, 0f).Height);
+            var fit = RecapRows.FitCards(players, counts, counts, true, ScreenLayout.RecapCardsRoom(vh, k));
+            var card = ScreenLayout.Recap(vw, vh, ui, players, fit.Height * k, k).Cards[0];
+            float inner = card.W - 2f * 14f * k;   // RenderPlayerCard's padding
+            Assert.True(RecapRows.PotionsLine * k >= Design.Icon.Small * k - Eps, "the row holds an icon");
+            foreach (int n in new[] { 0, 1, 3, 25 })
+            {
+                string at = $"recap potions {vw}x{vh} ui {ui} {players}p {n} potions";
+                var (shown, more) = RecapRows.PotionFit(n, inner, k);
+                float used = shown * RecapRows.PotionStep(k) - (shown > 0 ? Design.Space.S * k : 0f) + (more ? RecapRows.PotionMoreW(k) + Design.Space.S * k : 0f);
+                Assert.True(used <= inner + Eps, $"{at}: {shown} icons{(more ? " and +N" : "")} take {used} of {inner}");
+                if (n == 0) Assert.Equal((0, false), (shown, more));
+                if (n == 1) Assert.Equal((1, false), (shown, more));
+                if (more) Assert.True(shown >= 1 && shown < n, $"{at}: more without any shown");
+                if (!more) Assert.Equal(n, shown);
+            }
+        }
+    }
+
     [Theory]
     [MemberData(nameof(FightCases))]
     public void RecapFitsTheWindow(float vw, float vh, float ui, int players, bool _)

@@ -37,7 +37,8 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
   for its card. C hides and shows it until you move on.
 - **Run recap**: the same hotkey out of combat (e.g. on the victory/death screen) opens a run-wide recap,
   laid out like Spire Sync's run page. Each player gets a card with dealt / taken / healed / saved tiles,
-  block (plus absorbed, when a pet like Wuppy or Osty took hits for you), potions used, and their top
+  block (plus absorbed, when a pet like Wuppy or Osty took hits for you), the potions used as their icons ("×N" when
+  used more than once, "+N" past the card's width; hover one for its name), and their top
   sources dealt and taken (8 each with one or two players, 4 with more) plus an "Everything else" row. Each bar shows that source's share of the
   player's total. Below that, the act chart has one slot per floor of the current act: each fight shows dealt above
   the line and taken below, boss and elite fights are marked with their icons, and floors without a fight or still
