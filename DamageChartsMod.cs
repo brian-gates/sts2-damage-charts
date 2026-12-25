@@ -1450,6 +1450,8 @@ public static class DamageChartsMod
                 {
                     _rewardsSeen = true;
                     _detail.SummaryMode = true; _detail.SetVisible(true);
+                    // This fight's meta (its outcome line, the log's fold key) and icons, even if C was never pressed.
+                    _detail.PlayerIcons = _playerIcons; _detail.LiveFight = _fightMeta;
                     _detail.Render(_tracker.SourceSnapshot(), _playerColors);
                     _detail.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left));
                     if (_detail.TakeCloseRequest()) { _summaryActive = false; _detail.SetVisible(false); } // ✕ clicked
@@ -1691,6 +1693,15 @@ public static class DamageChartsMod
     private static ActInfo? ReadAct(RunState? rs)
     {
         if (rs == null) return null;
+        // ReadActCore calls game members directly; if an update renames one, the MissingMethodException is thrown
+        // here, where ReadActCore is compiled, so it is caught here and the recap keeps the last act it read.
+        try { return ReadActCore(rs); }
+        catch { return null; }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static ActInfo? ReadActCore(RunState rs)
+    {
         try
         {
             int index = rs.CurrentActIndex;
