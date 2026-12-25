@@ -10,7 +10,7 @@ internal static partial class Design
     public static readonly Color Ink = C(Hex.Ink), Muted = C(Hex.Muted), Gold = C(Hex.Gold);
     public static readonly Color Taken = C(Hex.Taken), TakenText = C(Hex.TakenText), Dealt = C(Hex.Dealt);
     public static readonly Color TakenDark = C(Hex.TakenDark), TakenSmall = C(Hex.TakenSmall);
-    public static readonly Color SlotPassed = C(Hex.SlotPassed), SlotAhead = C(Hex.SlotAhead);
+    public static readonly Color SlotPassed = C(Hex.SlotPassed), SlotAhead = C(Hex.SlotAhead), SlotUnknown = C(Hex.SlotUnknown);
     public static readonly Color Healed = C(Hex.Healed), Saved = C(Hex.Saved);
     public static readonly Color Panel = C(Hex.Panel), Track = C(Hex.Track), Edge = C(Hex.Edge);
     public static readonly Color Axis = C(Hex.Axis), Rule = C(Hex.Rule), Raised = C(Hex.Raised), Hover = C(Hex.Hover);

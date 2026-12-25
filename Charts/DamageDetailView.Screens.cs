@@ -490,8 +490,11 @@ internal sealed partial class DamageDetailView
         RenderActChart(ref cur, ref barCur, ref iconCur, ref boxCur, R.Chart, players, palette, k);
     }
 
-    // The act being viewed: set by the mod each frame from the run state (ActChart.Resolve fills gaps).
+    // The current act, the acts seen this run (by index) and where tracking began: set by the mod; ActChart.Pick
+    // chooses the act to chart from them.
     public ActInfo Act { get; set; } = new(0, 1, 0, false);
+    public IReadOnlyDictionary<int, ActInfo> ActsSeen { get; set; } = new Dictionary<int, ActInfo>();
+    public TrackStart? TrackStart { get; set; }
 
     // One slot per floor of the act (ScreenLayout.ActChart): a fight's floor gets its players' bars on the centre line
     // (dealt above in the class colour, taken below, striped), the boss / elite marker under it, and the fight's hover
@@ -499,7 +502,7 @@ internal sealed partial class DamageDetailView
     private void RenderActChart(ref int cur, ref int barCur, ref int iconCur, ref int boxCur, STS2_DamageCharts.Share.Box chart, int players,
                                 Color[] palette, float k)
     {
-        var act = ActChart.Resolve(Act, _cols);
+        var act = ActChart.Pick(Act, ActsSeen, _cols, TrackStart);
         var (kinds, fightAt) = ActChart.Slots(act, _cols);
         long maxD = 0, maxT = 0;
         foreach (int j in fightAt)
@@ -516,8 +519,9 @@ internal sealed partial class DamageDetailView
         Text(ref cur, ActChart.Title(act), P.Title.X, P.Title.Y, Design.Type.Heading, SInk, FontRole.Bold, P.Title.W);
         Text(ref cur, ActChart.Caption(act), P.Caption.X, P.Caption.Y, Design.Type.Small, SMuted, width: P.Caption.W,
             align: HorizontalAlignment.Right);
-        Text(ref cur, "Dashed: floors without a fight and floors still ahead · hover for numbers, click for the fight",
-            P.Note.X, P.Note.Y, Design.Type.Small, SMuted, width: P.Note.W);
+        string note = "Dashed: floors without a fight and floors still ahead · hover for numbers, click for the fight";
+        if (Array.IndexOf(kinds, FloorSlot.Unknown) >= 0) note = "Solid line: no data (before tracking began) · " + note;
+        Text(ref cur, note, P.Note.X, P.Note.Y, Design.Type.Small, SMuted, width: P.Note.W);
 
         for (int i = 0; i < P.Slots.Length; i++)
         {
@@ -553,6 +557,14 @@ internal sealed partial class DamageDetailView
                 else FloorLabel(ref cur, lb, floor, act, c.Meta.Kind, P.LabelEvery, true);
                 AddHot(Hot.Fight, hot.Position.X, hot.Position.Y, hot.Size.X, hot.Size.Y, c.Fight);
             }
+            else if (kinds[i] == FloorSlot.Unknown)
+            {
+                // No data: a solid line on the centre line instead of a dashed slot (different shape, own token).
+                var g = P.Ghosts[i];
+                float t = Math.Max(1f, Design.Dashes.Width * k * 2f);
+                Dash(ref barCur, g.X, P.LineY - t, g.W, t, Design.SlotUnknown);
+                FloorLabel(ref cur, lb, floor, act, FightKind.Unknown, P.LabelEvery, false);
+            }
             else
             {
                 DashedSlot(ref barCur, P.Ghosts[i], kinds[i] == FloorSlot.Ahead ? Design.SlotAhead : Design.SlotPassed, k);
@@ -571,7 +583,8 @@ internal sealed partial class DamageDetailView
         bool current = floor == act.Floor;
         if (!current && kind == FightKind.Unknown && (floor - 1) % every != 0 && floor != act.Floors) return;
         string text = kind switch { FightKind.Boss => "B", FightKind.Elite => "E", _ => floor.ToString() };
-        var color = current ? SGold : floor > act.Floor ? Design.SlotPassed : kind == FightKind.Elite ? SHp : SMuted;
+        // Text tokens (C3): the floor reached gold, floors behind ink, floors ahead muted (fainter), elites red text.
+        var color = current ? SGold : floor > act.Floor ? SMuted : kind == FightKind.Elite ? Design.TakenText : SInk;
         Text(ref cur, text, lb.X, lb.Y, Design.Type.Small, color, fight ? FontRole.Bold : FontRole.Body, lb.W, HorizontalAlignment.Center);
     }
 

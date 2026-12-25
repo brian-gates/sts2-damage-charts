@@ -1322,8 +1322,14 @@ public static class DamageChartsMod
             // Run lifecycle: a fresh run (not-in-progress -> in-progress) clears the run-wide aggregate
             // so the recap never shows a previous run's data.
             bool runActive = SafeIsRunInProgress();
-            if (runActive && !_runActiveLast) { _run.Clear(); _lastAct = null; _recapVisible = false; _fightRun = null; _fightRunState = null; }
+            if (runActive && !_runActiveLast)
+            {
+                _run.Clear(); _lastAct = null; _actsSeen.Clear(); _trackStart = null; _recapVisible = false;
+                _fightRun = null; _fightRunState = null;
+            }
             _runActiveLast = runActive;
+            // The act and floor, read now and then (and right away until tracking's start is known) for the recap.
+            if (runActive && (_trackStart == null || _frame % 30 == 0)) NoteAct(ReadAct(SafeRunState()));
 
             bool inCombat = SafeIsInCombat();
             // Edge handlers are contained AND state advances regardless, so a throw here can never
@@ -1423,8 +1429,9 @@ public static class DamageChartsMod
                 _detail.Redesign = !_classicDetail;
                 _detail.Run = _run; _detail.PlayerIcons = _playerIcons;
                 // The act on screen: the current one (the run state, else the last fight's, e.g. over the end screen).
-                if (ReadAct(SafeRunState() ?? _fightRunState) is { } act) _lastAct = act;
+                NoteAct(ReadAct(SafeRunState() ?? _fightRunState));
                 if (_lastAct is { } shown) _detail.Act = shown;
+                _detail.ActsSeen = _actsSeen; _detail.TrackStart = _trackStart;
                 _detail.Render(_run.RunSourceSnapshot(), _playerColors);
                 _detail.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left));
                 if (_detail.TakeCloseRequest()) { _recapVisible = false; _detail.RecapMode = false; _detail.SetVisible(false); }
@@ -1685,6 +1692,18 @@ public static class DamageChartsMod
     // encounter's title (else the enemies' names) and whether it is an elite or boss fight. Every read is
     // independent and optional; anything missing stays unknown and the tooltip shows less.
     private static ActInfo? _lastAct;
+    private static readonly Dictionary<int, ActInfo> _actsSeen = new();   // each act as last seen this run (the recap's earlier acts)
+    private static TrackStart? _trackStart;   // where tracking began this run; floors before it have no data
+
+    private static void NoteAct(ActInfo? read)
+    {
+        if (read is not { } a) return;
+        _lastAct = a;
+        _actsSeen[a.Index] = a;
+        // A fresh run is first seen in act 1 at its first floor at most; anything later was continued (or the mod
+        // started mid-run), and the floors up to it have no data.
+        _trackStart ??= new TrackStart(a.Index, a.Floor, Fresh: a.Index == 0 && a.Floor <= 1);
+    }
 
     // The current act: its index, its floor count as the game's map generator sizes it (ActModel.GetNumberOfFloors,
     // boss and ancient floors included; multiplayer acts have one room fewer), and the floor reached in it (the act's
@@ -1723,7 +1742,7 @@ public static class DamageChartsMod
         if (rs == null) return m;
         try { if (InstanceGet(rs, "TotalFloor") is int f && f > 0) m.Floor = f; } catch { }
         var act = ReadAct(rs);
-        if (act is { } a) { m.Act = a.Index; m.ActFloor = a.Floor; _lastAct = a; }
+        if (act is { } a) { m.Act = a.Index; m.ActFloor = a.Floor; NoteAct(a); }
         try
         {
             object? room = InstanceGet(rs, "CurrentRoom");

@@ -31,6 +31,7 @@ internal static partial class Design
         public const string Rule = "24363d";        // card / block borders, dividers
         public const string SlotPassed = "4b6470";  // the act chart: a dashed slot for a floor passed without a fight
         public const string SlotAhead = "2f444c";   // the act chart: a dashed slot for a floor still ahead (fainter)
+        public const string SlotUnknown = "56676c"; // the act chart: a floor from before tracking began (solid line)
         public const string Raised = "1a2b32";      // an open log block
         public const string Hover = "22363f";       // a hovered row
         public const string Inset = "0a1115";       // badge interiors, dark insets

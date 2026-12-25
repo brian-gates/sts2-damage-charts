@@ -34,6 +34,7 @@ Every colour comes from one token file, `Ui/Design.cs`. There are no hex values 
 | `Taken` / `TakenDark` | #FF5555 / #5A1F22 | bars for damage taken or by enemies, always striped: 135°, 3 px each, scaled (`TakenFill`) |
 | `TakenSmall` | #B8383A | a taken bar under 6 px (scaled) on its short side, too small for stripes: solid darker red |
 | `SlotPassed` / `SlotAhead` | #4B6470 / #2F444C | the recap's act chart: dashed slots for a floor passed without a fight / a floor ahead |
+| `SlotUnknown` | #56676C | the recap's act chart: a floor with no data (before tracking began), drawn as a solid line |
 | `TakenText` | #FF8A80 | numbers for damage taken (contrast 4.5:1 on panels) |
 | `Dealt` | #7FC4EF | bars for damage dealt by players, when no player colour applies |
 | `Healed` | #9FE39B | heals |
@@ -74,11 +75,16 @@ There are five sizes at ui_scale 1, from `Design.Type`. There are no other font 
 - **B4.** A one-sided list, such as the sources in a column, has its bars all starting at the same x, with the number on the left of the bar. **layout**
 - **B5.** All bars in one view use one scale. The view states what fills a bar, for example "largest hit". **layout**
 - **B6.** Damage per round always uses the in-combat chart component (RoundChart). No surface draws its own per-round chart. **static**
-- **B7.** The run recap charts the floors of the act being viewed (the current act), not the fights: "Act N · damage per
+- **B7.** The run recap charts the floors of the act being viewed, not the fights. That is the current act, or right
+  after an act transition, until the current act has a fight, the most recent act with fights: "Act N · damage per
   floor" with "floor 4 of 17", one slot per floor, all the same width whatever the number of fights. A fight fills its
   floor (dealt above the centre line in the class colour, taken below, striped; boss and elite markers under it; hover
   card and click as before). A floor passed without a fight is a dashed slot in `SlotPassed`; a floor ahead is fainter,
-  `SlotAhead`. Dashes are `Design.Dashes` (3 px, 2 px gaps, 1 px thick, scaled). **layout** (`ScreenLayout.ActChart`)
+  `SlotAhead`. A floor from before tracking began (a continued save, or the mod started mid-act) has no data and says
+  so: a solid line in `SlotUnknown` instead of a dashed slot, and a footnote. Dashes are `Design.Dashes` (3 px, 2 px
+  gaps, 1 px thick, scaled). Floor numbers: the floor reached `Gold`, floors behind `Ink`, floors ahead `Muted`.
+  Two fights on one floor show the later one (known limit). **layout** (`ScreenLayout.ActChart`) **+ unit**
+  (`ActChart.Pick` / `Slots`)
 
 ## 4. Rows and icons
 
