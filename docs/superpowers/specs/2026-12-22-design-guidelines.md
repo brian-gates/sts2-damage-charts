@@ -129,7 +129,11 @@ Met and enforced by tests: C (no colour literal outside `Ui/Design*.cs`), C2 (ta
 (every font-size helper floors at Small), T3 (nothing shrinks text to fit), R1 (no "→" in drawn text), L1, B6, G2 and
 G3 for S2-S5, S7 and the chart, B2/B3 for the shared log (and the S7 hover, which draws its rows with the log's
 `Charts/LogRowPainter.cs`), B4 for the summary's columns, B7 for the recap's act chart (1 fight, none, a full act, a
-boss floor, 15 to 19 floors).
+boss floor, 15 to 19 floors, floors before tracking, the act after a transition), R2 (the painter's badges draw no
+text: a class icon in a ring, else a plain disc in the class colour; an enemy's room art or the intent sword; floor
+labels are numbers), C1 on the log (rows, round headers and the fight screen's totals draw dealt in the dealer's class
+colour, a round split by dealer; `Design.Dealt` only for a hit with no player behind it), and S7's panel keeping out
+of the game's build watermark (`ForecastLayout.Watermark`, the top-right corner) at every window size.
 
 Not met yet, or only partly checked:
 
@@ -141,5 +145,5 @@ Not met yet, or only partly checked:
 | R3 | classic C view sidebar, recap cards, S6 | Icon sizes there are not yet `Design.Icon`. Checked for the log, the summary and the chart (icons snap to 16/20/28). |
 | R1 data | `Tracking/Hit.cs`, `Tracking/LogText.cs` | The stored log's plain-text lines keep "→". Nothing draws them since the round cards went; excluded from the check with that reason. |
 | S6 / I2 | hover cards | Not converted to the S6 layout; no layout test. |
-| B1, C1, G4, T2 audit | all | `design_audit=true` and `scripts/design_audit.py` are not built. |
+| B1, C1, G4, T2 audit | all | `design_audit=true` and `scripts/design_audit.py` are not built. C1 is checked statically for the log only; the classic C view's "Top sources" sidebar still draws dealt in `Design.Dealt`. |
 

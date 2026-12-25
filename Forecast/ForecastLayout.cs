@@ -83,6 +83,38 @@ internal static class ForecastLayout
     }
 
     // The panel beside the player (right of their hitbox, vertically centred), or at a saved spot; inside the window.
+    // The game's own build watermark in the top-right corner ("[v0.115.0] (date)", the seed, "MODDED (n)", "HASH [...]"):
+    // four lines of small text under the top bar, scaled with the window height like the game's UI. The panel keeps
+    // out of it (measured on a 7d49d9c Mac screenshot, with room to spare).
+    public static Box Watermark(float vw, float vh) => new(vw - 0.19f * vh, 0f, 0.19f * vh, 0.19f * vh);
+
+    // Where the docked panel goes: left of the player's hitbox (bottom-aligned, flipped right near the left edge), else
+    // at the saved fraction of the window; then inside the window, under the relic row (`topInset`) and out of the
+    // game's watermark (moved under it, else to its left).
+    public static Box PlaceDocked(float w, float h, Box? hitbox, (float X, float Y) frac, float vw, float vh, float scale,
+                                  float topInset)
+    {
+        float m = Margin * scale, x, y;
+        if (hitbox is { } hb)
+        {
+            float gap = Design.Space.L * scale;
+            x = hb.X - gap - w;
+            if (x < m) x = hb.Right + gap;
+            y = hb.Bottom - h;
+        }
+        else { x = frac.X * vw; y = frac.Y * vh; }
+        x = Math.Clamp(x, 0f, Math.Max(0f, vw - w));
+        y = Math.Clamp(y, topInset, Math.Max(topInset, vh - h));
+        var box = new Box(x, y, w, h);
+        var wm = Watermark(vw, vh);
+        if (box.Intersects(wm))
+        {
+            if (wm.Bottom + m + h <= vh) box = box with { Y = wm.Bottom + m };
+            else box = box with { X = Math.Max(0f, wm.X - m - w) };
+        }
+        return box;
+    }
+
     public static Box PlacePanel(Box frame, Box? anchor, (float X, float Y)? saved, float vw, float vh, float scale)
     {
         float m = Margin * scale, x, y;

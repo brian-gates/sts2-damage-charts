@@ -422,6 +422,37 @@ public class LayoutRulesTests
         }
     }
 
+    // The game draws its build watermark (version, seed, MODDED, HASH: four small lines) in the top-right corner; the
+    // docked panel must never cover it, wherever the player stands or the panel was saved (Mac test of 7d49d9c).
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void ForecastPanelStaysOutOfTheGamesWatermark(float vw, float vh, float ui)
+    {
+        var wm = ForecastLayout.Watermark(vw, vh);
+        var window = new Box(0, 0, vw, vh);
+        Assert.True(wm.W >= 0.15f * vh && wm.H >= 0.15f * vh, "the reserved corner covers four lines under the top bar");
+        foreach (bool chip in new[] { false, true })
+        {
+            var p = ForecastLayout.Panel(vw, vh, ui, chip, revive: false);
+            float inset = 0.08f * vh;   // under the relic row
+            var hitboxes = new Box?[]
+            {
+                null, new Box(vw * 0.25f, vh * 0.45f, 160, 260), new Box(vw - 200, vh * 0.05f, 180, 160),
+                new Box(vw - p.Frame.W - 40, 0, 120, p.Frame.H), new Box(10, vh * 0.5f, 120, 200),
+            };
+            var fracs = new[] { (0.01f, 0.01f), (1f, 0f), (0.9f, 0.05f), (0.5f, 0.6f), (1f, 1f) };
+            foreach (var hb in hitboxes)
+                foreach (var f in fracs)
+                {
+                    var placed = ForecastLayout.PlaceDocked(p.Frame.W, p.Frame.H, hb, f, vw, vh, p.Scale, inset);
+                    string at = $"forecast panel {vw}x{vh} ui {ui} chip {chip} hitbox {hb} frac {f}";
+                    Assert.False(placed.Intersects(wm), $"{at}: {placed} covers the game's watermark {wm}");
+                    AllInside(at, window, ("placed", placed));
+                    Assert.True(placed.Y >= inset - Eps, $"{at}: over the relic row");
+                }
+        }
+    }
+
     [Theory]
     [MemberData(nameof(ForecastCases))]
     public void ForecastHoverIsOneLogRoundInsideTheWindow(float vw, float vh, float ui, int incoming, int prevented, bool coop)

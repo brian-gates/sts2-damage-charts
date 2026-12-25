@@ -234,18 +234,14 @@ internal sealed class DamageForecastView
             _posFrac = new Vector2(_vp.X > 0 ? margin / _vp.X : 0.02f, _vp.Y > 0 ? Math.Max(margin, inset) / _vp.Y : 0.02f);
             _posFracInit = true;
         }
-        if (AnchorToPlayer && !_drag.IsMoving && AnchorRect is Rect2 hb && _vp.X > 0 && _vp.Y > 0)
-        {
-            // Left of the player's hitbox, bottom-aligned with it (the HP bar sits just below); flip to the right
-            // if the player stands too close to the left edge. Kept as the fraction so a drag starts from here.
-            float gap = Design.Space.L * sc;
-            float ax = hb.Position.X - gap - _w;
-            if (ax < margin) ax = hb.End.X + gap;
-            _posFrac = new Vector2(ax / _vp.X, (hb.End.Y - _h) / _vp.Y);
-        }
-        float px = Math.Clamp(_posFrac.X * _vp.X, 0f, Math.Max(0f, _vp.X - _w));
-        float py = Math.Clamp(_posFrac.Y * _vp.Y, inset, Math.Max(inset, _vp.Y - _h));
-        _container.SetPosition(new Vector2(px, py));
+        // Left of the player's hitbox, bottom-aligned with it (the HP bar sits just below), flipped right near the left
+        // edge; else the saved spot. Never over the game's watermark (ForecastLayout.PlaceDocked). Kept as the fraction
+        // so a drag starts from here.
+        Box? hitbox = AnchorToPlayer && !_drag.IsMoving && AnchorRect is Rect2 hb
+            ? new Box(hb.Position.X, hb.Position.Y, hb.Size.X, hb.Size.Y) : null;
+        var placed = ForecastLayout.PlaceDocked(_w, _h, hitbox, (_posFrac.X, _posFrac.Y), _vp.X, _vp.Y, sc, inset);
+        if (hitbox != null && _vp.X > 0 && _vp.Y > 0) _posFrac = new Vector2(placed.X / _vp.X, placed.Y / _vp.Y);
+        _container.SetPosition(new Vector2(placed.X, placed.Y));
     }
 
     private static void Put(Control c, Box b)
