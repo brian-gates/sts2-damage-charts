@@ -437,21 +437,21 @@ internal static partial class ForecastReader
     // Osty (Necrobinder's summon) is a damage sink in front of the player: its block + HP absorb attacks
     // before overflow reaches the player. Only counts while Osty is alive. `hp` is the HP part, `maxHp` his max HP.
     // `known`: the player has an Osty, alive or dead (a summoned Osty, or Bound Phylactery, the relic that summons him),
-    // so the panel keeps his row through the fight.
+    // so the panel keeps his row through the fight. Either starter relic counts (Bound Phylactery, Phylactery Unbound).
     private static int ReadOstyAbsorb(Player player, out int hp, out int maxHp, out bool known)
     {
         hp = 0; maxHp = 0; known = false;
         try
         {
             object? osty = GetProp(player, "Osty");
-            known = osty != null || HasRelic(player, "BoundPhylactery");
+            known = osty != null || HasRelic(player, "BoundPhylactery") || HasRelic(player, "PhylacteryUnbound");
             if (osty != null) maxHp = Math.Max(0, GetInt(osty, "MaxHp", "MaxHealth"));
             object? aliveObj = GetProp(player, "IsOstyAlive");
             if (aliveObj is bool alive && !alive) return 0;
             if (osty == null) return 0;
             int ohp = GetInt(osty, "CurrentHp", "Hp", "Health");
             int oblock = GetInt(osty, "Block", "CurrentBlock");
-            if (ohp <= 0 && oblock <= 0) return 0;
+            if (ohp <= 0) return 0;   // at 0 HP he's dead, whatever Block is left
             hp = Math.Max(0, ohp);
             return Math.Max(0, ohp) + Math.Max(0, oblock);
         }

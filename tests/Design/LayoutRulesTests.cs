@@ -696,7 +696,8 @@ public class LayoutRulesTests
             Assert.True(p.Osty.Y >= p.Bar.Bottom - Eps, $"{at}: under the HP bar");
             Assert.True(p.OstyBar.W > 0f && Design.Stripe.Fits(p.OstyBar.W, p.OstyBar.H, p.Scale), $"{at}: his bar stripes");
             Assert.True(p.OstyBar.H <= p.Bar.H && p.OstyBar.W < p.Bar.W, $"{at}: his bar is the smaller one");
-            float need = "Osty −99".Length * ForecastLayout.Px(Design.Type.Body, p.Scale) * 0.6f;
+            // The longest short form the view falls back to (the badge names him): a range with a hidden intent.
+            float need = "−99–99 +?".Length * ForecastLayout.Px(Design.Type.Body, p.Scale) * 0.6f;
             Assert.True(p.OstyText.W >= need - Eps, $"{at}: text {p.OstyText.W} < {need}");
             // Only the frame grows; every other section keeps its place.
             Assert.Equal(without with { Frame = p.Frame }, p with { Osty = default, OstyBadge = default, OstyBar = default, OstyText = default });

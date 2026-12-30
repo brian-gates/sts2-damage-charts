@@ -143,6 +143,7 @@ internal sealed class ForecastLedgerView
             for (int i = 0; i < p.OstyShown && i < L.Osty.Count; i++) Row(cv, p, os[i], L.Osty[i], px, people, highlight, atOsty: true);
             if (!p.OstyMore.IsEmpty) Text(p.OstyMore, $"+ {L.Osty.Count - p.OstyShown} more", Design.Type.Small, Design.Muted, LogTextRole.Body);
             var ot = p.OstyTotal;
+            cv.Rect(ot.X, ot.Y, ot.W, Math.Max(1f, s), Design.Rule);
             Text(p.OstyTotalLabel, "Osty loses", Design.Type.Heading, Design.Ink, LogTextRole.Bold);
             string olose = L.OstyLossMin == L.OstyLoss ? L.OstyLoss.ToString() : $"{L.OstyLossMin}–{L.OstyLoss}";
             LogRowPainter.Split(cv, c, ot.Y, ot.H, Design.Space.S * s, L.OstyLoss, 0, px,

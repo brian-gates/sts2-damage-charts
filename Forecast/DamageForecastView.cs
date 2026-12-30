@@ -38,7 +38,8 @@ internal sealed class DamageForecastView
     private readonly TextureRect _ostyIcon, _skull;
     private readonly ColorRect _ostyTrack, _ostyLeft, _ostyLoss, _ostyLossRange;
     private readonly Label _ostyText, _ostyHp;
-    private bool _ostyRow;   // Osty seen this fight: his row stays reserved
+    // Osty seen this fight: his row stays reserved. Static so a view rebuilt mid-fight keeps it (P3).
+    private static bool _ostyRow;
 
     public float UiScaleMul = 1f;
     public ForecastResult? LastResult { get; private set; }
@@ -153,7 +154,7 @@ internal sealed class DamageForecastView
 
     public bool IsValid() => _mount.IsValid && GodotObject.IsInstanceValid(_container);
     // A new fight: Osty's row is reserved again only once he's seen in it.
-    public void BeginFight() => _ostyRow = false;
+    public static void BeginFight() => _ostyRow = false;
     public void Hide() { _mount.Visible = false; }
     public void Dispose() => _mount.Dispose();
     public Vector2 PositionFraction => _posFrac;
@@ -487,27 +488,31 @@ internal sealed class DamageForecastView
         Segment(_ostyLoss, Design.Taken, bar.X + leftW + rangeW, bar.Y, certainW, bar.H, sc);
 
         var t = p.OstyText;
-        string main, hp = "";
+        // A hidden intent might reach him too: "+?" like the headline number.
+        string hidden = alive && r.HasHidden ? " +?" : "";
+        string main, brief, hp = "";
         Color mainColor;
-        if (!alive) { main = "Osty is dead"; mainColor = Design.Muted; }
-        else if (worst <= 0) { main = $"Osty {cur}"; mainColor = Design.Muted; }
+        if (!alive) { main = "Osty is dead"; brief = "dead"; mainColor = Design.Muted; }
+        else if (worst <= 0) { main = r.HasHidden ? "Osty +?" : $"Osty {cur}"; brief = r.HasHidden ? "+?" : $"{cur}"; mainColor = Design.Muted; }
         else
         {
-            main = certain == worst ? $"Osty {minus}{worst}" : $"Osty {minus}{certain}–{worst}";
+            string loss = (certain == worst ? $"{minus}{worst}" : $"{minus}{certain}–{worst}") + hidden;
+            main = "Osty " + loss; brief = loss;
             mainColor = Design.TakenText;
             if (!dies) hp = $"{cur} to {cur - worst}";
         }
         SetLabel(_ostyText, t, main, Design.Type.Body, mainColor, alive && worst > 0 ? GameAssets.KreonBold : null, sc);
+        // Too narrow (compact): drop "Osty " (the badge says who), never cut the number.
+        if (TextWidth(_ostyText, main, float.MaxValue) > t.W) { main = brief; _ostyText.Text = main; }
         float mainW = TextWidth(_ostyText, main, t.W), gap = Design.Space.XS * sc;
         float restX = t.X + mainW + gap, restW = Math.Max(0f, t.Right - restX);
-        _ostyText.Size = new Vector2(Math.Min(t.W, mainW + 1f), t.H);
         _skull.Visible = false;
         _ostyHp.Visible = false;
         if (dies)
         {
             float d = Math.Min(t.H, Design.Icon.Small * sc);
             var skull = GameAssets.SkullIcon;
-            if (skull != null && restW >= d) { _skull.Texture = skull; _skull.Modulate = Design.TakenText; Put(_skull, new Box(restX, t.Y + (t.H - d) * 0.5f, d, d)); _skull.Visible = true; }
+            if (skull != null && restW >= d) { _skull.Texture = skull; Put(_skull, new Box(restX, t.Y + (t.H - d) * 0.5f, d, d)); _skull.Visible = true; }
             else if (restW > 0f) SetLabel(_ostyHp, new Box(restX, t.Y, restW, t.H), "dies", Design.Type.Body, Design.TakenText, null, sc);
         }
         else if (hp.Length > 0)
