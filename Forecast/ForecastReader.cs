@@ -535,7 +535,7 @@ internal static partial class ForecastReader
         {
             var threat = IntentRules.Classify(TypeChain(intent.GetType()), GetProp(intent, "IntentType")?.ToString());
             if (threat == IntentThreat.None) continue;   // buff/defend/etc: no HP threat
-            int perHit = threat is IntentThreat.Attack or IntentThreat.DeathBlow ? ResolveIntentDamage(intent, enemy) : 0;
+            int perHit = threat is IntentThreat.Attack or IntentThreat.DeathBlow ? ResolveIntentDamage(intent, enemy, me) : 0;
             // What powers on you already took off each hit (an ally's Tank or Intercept, Intangible): read before
             // deciding, since Intercept shows the attack as 0 and it must still be listed and credited.
             var reductions = me != null && players != null && alive && (threat is IntentThreat.Attack or IntentThreat.DeathBlow)
@@ -580,7 +580,7 @@ internal static partial class ForecastReader
                 int damage = 0, hits = 0;
                 if (kind == "attack")
                 {
-                    damage = ResolveIntentDamage(intent, enemy);
+                    damage = ResolveIntentDamage(intent, enemy, null);
                     hits = IntentHits(intent);
                 }
                 if (best == null || Live.LiveIntentKind.Rank(kind) < Live.LiveIntentKind.Rank(best.Kind))
@@ -656,12 +656,16 @@ internal static partial class ForecastReader
         catch { return null; }
     }
 
-    // The number the player sees, per hit. AttackIntent.GetSingleDamage(targets, self) is what the intent
-    // shows: the base run through Hook.ModifyDamage against the local player (attacker Strength and Weak,
-    // our Vulnerable, ...). DamageCalc alone is the raw base. A modified 0 is a real answer (e.g. Piercing
-    // Wail's -6 Strength on a 5-damage attack) and must not fall through to the raw base, which over-reports.
-    private static int ResolveIntentDamage(object intent, Creature enemy)
+    // The number the player sees, per hit: the base run through Hook.ModifyDamage against the local player
+    // (attacker Strength and Weak, our Vulnerable, ...), as AttackIntent.GetSingleDamage does. Worked out here
+    // (OwnIntentDamage) rather than by calling GetSingleDamage, which other mods patch: Co-op Spectate makes it
+    // answer for the player being watched. GetSingleDamage / the intent label are the fallback. DamageCalc alone is
+    // the raw base. A modified 0 is a real answer (e.g. Piercing Wail's -6 Strength on a 5-damage attack) and must
+    // not fall through to the raw base, which over-reports.
+    private static int ResolveIntentDamage(object intent, Creature enemy, Player? me)
     {
+        int? own = SafeOwnIntentDamage(intent, enemy, me);
+        if (own is int o) return o;
         try
         {
             object? cs = GetProp(enemy, "CombatState");
