@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A standalone damage analytics and incoming-damage forecast mod for **Slay the Spire 2** (a Godot/C#
 game). In combat it shows a forecast of HP about to be lost (docked beside the player) and a hotkey-toggled
-by-source breakdown; after combat, a summary beside the rewards list; out of combat, a run recap. The forecast
+by-source breakdown; after combat, a summary right of the rewards list; out of combat, a run recap. The forecast
 and a small always-on dealt/taken-per-round chart share one in-combat panel (`ForecastLayout.Combat`; the chart is
 `DamageChartView` in embedded mode drawn over `DamageForecastView`'s frame, ending with the coming enemy turn from
 `RoundChart.BuildCombat`); `show_bars`, `bars_style`, `forecast` and `combat_panel` ("merged" / "compact", toggled by
@@ -103,7 +103,8 @@ doesn't reliably reach controls on these layers.
 - `DamageDetailView` — the hotkey-toggled breakdown. Two modes: a **full-screen takeover** when
   interactive, and a compact click-through **summary** over the rewards screen (wheel arrives through the
   `SuppressPrefix` input hook, not engine GUI callbacks). The summary (S3) is laid out by `Charts/SummaryLayout.cs`
-  (pure; it scales like the Share button and leaves room for Share fight below it): the Dealt and Taken columns as
+  (pure; on the right, clear of the multiplayer player frames on the left, the top bar and the Proceed arrow; it scales
+  like the Share button, gets shorter before it gets smaller, and leaves room for Share fight below it): the Dealt and Taken columns as
   one-sided lists (bars from one x, the number left of the bar, names ellipsized with the full name in a hover card),
   potions as icons, then the same combat log as the fight screen, every round closed. The classic layout's
   log is that log too. The takeover draws the
