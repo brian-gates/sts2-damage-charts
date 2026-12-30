@@ -57,7 +57,13 @@ internal static class GameAssets
         // The top bar's HP heart: the atlas sprite, then its packed source PNG.
         public const string TopBarHeart = UiAtlasSprites + "top_bar/top_bar_heart.tres";
         public const string TopBarHeartPng = "res://images/packed/common_ui/top_bar/top_bar_heart.png";
+        // The skull emote: the panel's mark for a turn that kills Osty.
+        public const string EmoteSkull = "res://images/ui/emote/skull.png";
     }
+
+    public static Texture2D? SkullIcon => Enabled ? Texture(Paths.EmoteSkull) : null;
+    // Osty's badge: Bound Phylactery, the relic that summons him (the game has no Osty icon).
+    public static Texture2D? OstyIcon => Enabled ? RelicIcon("bound_phylactery") : null;
 
     // The game's HP heart (top bar), for the in-combat panel's safe turn; null when native_visuals is off or missing.
     public static Texture2D? HeartIcon => Enabled ? Texture(Paths.TopBarHeart) ?? Texture(Paths.TopBarHeartPng) : null;

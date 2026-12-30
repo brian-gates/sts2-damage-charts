@@ -19,6 +19,9 @@ namespace STS2_DamageCharts.Forecast;
 //           PREVENTED
 //           [who][src][you] |     |████ 6        Tank: allies take less / CptClutch
 //           You lose 10   |   prevented 17       HP 62 to 52
+//           AT OSTY                                  (Necrobinder: each attack's share on Osty, then his total)
+//           [who][src][osty] |   8 ████|        Kin Follower
+//           Osty loses 9  |                       HP 9 to 0, dies
 //
 // All sizes are layout px times the plan's scale; text boxes hold their type size after the view's Small floor.
 internal readonly record struct ForecastPanelPlan(
@@ -34,16 +37,20 @@ internal readonly record struct ForecastPanelPlan(
 //   [ HP 25 to 17   ▔▔▔▔▔▔▔▔ ⬚ ←ghost ]
 //   [ ▼6 (ring)     1 2 3 4 5        ]
 //   [ █████████▓▓▓▓░░░░░░░░░░░░░░░░░ ]
+//   [ (o) ████▓▓▓░░░░  Osty −8 14 to 6 ]   Osty's row (Necrobinder): his badge, his bar on his own max HP, the text
 internal readonly record struct CombatPanelPlan(
     float Scale, Box Frame, bool HasForecast, bool HasChart,
     Box Number, Box Unit, Box Range, Box Chip, Box ChipText, Box ChipRing, Box ChipArt, Box Revive,
-    Box Bar, Box Chart, Box Plot, float LabelsY, int Capacity);
+    Box Bar, Box Chart, Box Plot, float LabelsY, int Capacity,
+    Box Osty = default, Box OstyBadge = default, Box OstyBar = default, Box OstyText = default);
 
 internal readonly record struct ForecastHoverPlan(
     float Scale, Box Frame, Box Title, Box Legend, Box Changed, Box ChangedLabel, Box ChangedRing, Box ChangedArt, Box ChangedText,
     Box IncomingLabel, IReadOnlyList<Box> Incoming, Box IncomingMore,
     Box PreventedLabel, IReadOnlyList<Box> Prevented, Box PreventedMore,
-    Box Total, Box TotalLabel, Box TotalHp, LogColumns Columns, int IncomingShown, int PreventedShown, Box Footer)
+    Box Total, Box TotalLabel, Box TotalHp, LogColumns Columns, int IncomingShown, int PreventedShown, Box Footer,
+    Box OstyLabel = default, IReadOnlyList<Box>? Osty = null, Box OstyMore = default, Box OstyTotal = default,
+    Box OstyTotalLabel = default, Box OstyTotalHp = default, int OstyShown = 0)
 {
     // A row's note (label over its tag) sits right of the split, in the log's strip column.
     public Box Note(Box row) => new(Columns.StripX, row.Y, Math.Max(0f, Frame.Right - Design.Space.PanelPad * Scale - Columns.StripX), row.H);
@@ -77,6 +84,7 @@ internal static class ForecastLayout
     // section keep their place whether a chip, a revive, the safe turn's heart or the forecast column is showing.
     // CompactChars: "−99–99" (the loss's minus included) plus a space before the unit.
     public const float CompactChars = 7f;
+    public const float OstyChars = 17f;   // "Osty −99 99 to 99"
 
     // A safe turn (nothing can be lost, no hidden intent) shows a green heart in the number's slot instead of "0 safe":
     // a square the number's cap height (0.7 em at Display), at the slot's left, centred on the number's line. The slot
@@ -119,7 +127,9 @@ internal static class ForecastLayout
         string core = hi <= 0 ? "0" : lo == hi ? $"{minus}{hi}" : $"{minus}{lo}–{hi}";
         return hidden ? core + " +?" : core;
     }
-    public static CombatPanelPlan Combat(float vw, float vh, float ui, bool forecast, bool chart, int players)
+    // osty: the player has an Osty (alive or dead), so a row for him goes under the HP bar (forecast on only). The view
+    // passes it for the whole fight once he's known, so his death doesn't shrink the panel (P3).
+    public static CombatPanelPlan Combat(float vw, float vh, float ui, bool forecast, bool chart, int players, bool osty = false)
     {
         float s = BaseScale(vh, ui);
         if (!forecast && !chart) forecast = true;   // never an empty frame
@@ -174,10 +184,24 @@ internal static class ForecastLayout
         Box bar = default;
         float bottom = top;
         if (forecast) { bar = new Box(pad, top + gap, w - 2f * pad, Design.Space.S * s); bottom = bar.Bottom; }
+        // Osty's row: a Small icon's height under the HP bar. The text slot holds "Osty −99 99 to 99" (OstyChars at Body),
+        // at most half the row (compact is narrow: the view then drops the HP part); his bar takes the rest.
+        Box ostyRow = default, ostyBadge = default, ostyBar = default, ostyText = default;
+        if (forecast && osty)
+        {
+            float ic = Design.Icon.Small * s, inner = w - 2f * pad;
+            ostyRow = new Box(pad, bottom + xs, inner, Math.Max(ic, Line(Design.Type.Body, s)));
+            ostyBadge = new Box(pad, ostyRow.Y + (ostyRow.H - ic) * 0.5f, ic, ic);
+            float textW = Math.Min(Px(Design.Type.Body, s) * 0.6f * OstyChars, inner * 0.5f);
+            ostyText = new Box(ostyRow.Right - textW, ostyRow.Y, textW, ostyRow.H);
+            float bh = Design.Stripe.MinBar * Math.Max(1f, s), bx = ostyBadge.Right + gap;   // the thinnest bar that still stripes (C2)
+            ostyBar = new Box(bx, ostyRow.Y + (ostyRow.H - bh) * 0.5f, Math.Max(0f, ostyText.X - gap - bx), bh);
+            bottom = ostyRow.Bottom;
+        }
         // The revive's row: the HP line in merged; compact has none (the hover card names it).
         Box revive = forecast && chart ? range : default;
         return new CombatPanelPlan(s, new Box(0f, 0f, w, bottom + pad), forecast, chart, number, unit, range, chipBox, chipText,
-            ring, art, revive, bar, chartBox, plot, labelsY, capacity);
+            ring, art, revive, bar, chartBox, plot, labelsY, capacity, ostyRow, ostyBadge, ostyBar, ostyText);
     }
 
     // ---- Panel ----
@@ -269,23 +293,27 @@ internal static class ForecastLayout
     public static string PanelHint(bool chartOn, bool compact) =>
         !chartOn ? StatsHint : StatsHint + " · Right-click: " + (compact ? "round chart" : "compact");
 
-    public static ForecastHoverPlan Hover(float vw, float vh, float ui, int incoming, int prevented, bool changed)
+    // osty: the AT OSTY rows (attacks that reach Osty's HP); 0 = no Osty section.
+    public static ForecastHoverPlan Hover(float vw, float vh, float ui, int incoming, int prevented, bool changed, int osty = 0)
     {
         float s = BaseScale(vh, ui);
         // Shrink to the window's width (never under 0.75 x the base, the floor of the other surfaces).
         s = Math.Min(s, (vw - 2f * Margin * s) / HoverW);
         int inShown = Math.Min(incoming, MaxRowsPerSide), prShown = Math.Min(prevented, MaxRowsPerSide);
-        var plan = Build(s, incoming, prevented, inShown, prShown, changed);
-        // Too tall for the window: drop rows (the rest go into "+N more") until it fits.
-        while (plan.Frame.H > vh - 2f * Margin * s && (inShown > 1 || prShown > 1))
+        int osShown = Math.Min(osty, MaxRowsPerSide);
+        var plan = Build(s, incoming, prevented, inShown, prShown, changed, osty, osShown);
+        // Too tall for the window: drop rows (the rest go into "+N more") until it fits; Osty's first.
+        while (plan.Frame.H > vh - 2f * Margin * s && (inShown > 1 || prShown > 1 || osShown > 1))
         {
-            if (inShown >= prShown && inShown > 1) inShown--; else prShown--;
-            plan = Build(s, incoming, prevented, inShown, prShown, changed);
+            if (osShown > 1) osShown--;
+            else if (inShown >= prShown && inShown > 1) inShown--; else prShown--;
+            plan = Build(s, incoming, prevented, inShown, prShown, changed, osty, osShown);
         }
         return plan;
     }
 
-    private static ForecastHoverPlan Build(float s, int incoming, int prevented, int inShown, int prShown, bool changed)
+    private static ForecastHoverPlan Build(float s, int incoming, int prevented, int inShown, int prShown, bool changed,
+                                           int osty = 0, int osShown = 0)
     {
         float w = HoverW * s, pad = Design.Space.PanelPad * s, gap = Design.Space.S * s, inner = w - 2f * pad;
         // A log line, tall enough for the note's label over its tag (after the Small floor).
@@ -338,12 +366,29 @@ internal static class ForecastLayout
         var totalLabel = new Box(cols.WhoX, y + (totalH - Line(Design.Type.Heading, s)) * 0.5f,
             Math.Max(0f, cols.Mid - cols.TakenRoom - cols.WhoX - gap), Line(Design.Type.Heading, s));
         var totalHp = new Box(cols.StripX, y + (totalH - Line(Design.Type.Body, s)) * 0.5f, Math.Max(0f, w - pad - cols.StripX), Line(Design.Type.Body, s));
+        y = total.Bottom;
+
+        // At Osty: his rows, then what the turn costs him (laid out like the player's total).
+        Box osLabel = default, osMore = default, osTotal = default, osTotalLabel = default, osTotalHp = default;
+        var osRows = new List<Box>();
+        if (osty > 0)
+        {
+            y += gap;
+            osLabel = new Box(pad, y, inner, labelH); y = osLabel.Bottom;
+            for (int i = 0; i < osShown; i++) { osRows.Add(new Box(pad, y, inner, rowH)); y += rowH; }
+            if (osty > osShown) { osMore = new Box(cols.StripX, y, Math.Max(0f, w - pad - cols.StripX), moreH); y = osMore.Bottom; }
+            osTotal = new Box(pad, y, inner, totalH);
+            osTotalLabel = totalLabel with { Y = y + (totalH - Line(Design.Type.Heading, s)) * 0.5f };
+            osTotalHp = totalHp with { Y = y + (totalH - Line(Design.Type.Body, s)) * 0.5f };
+            y = osTotal.Bottom;
+        }
         // The footer: a muted hint (click for combat stats, right-click to toggle the chart), always reserved.
-        var footer = new Box(pad, total.Bottom + Design.Space.XS * s, inner, Line(Design.Type.Small, s));
+        var footer = new Box(pad, y + Design.Space.XS * s, inner, Line(Design.Type.Small, s));
         y = footer.Bottom + pad;
 
         return new ForecastHoverPlan(s, new Box(0f, 0f, w, y), title, legend, ch, chLabel, chRing, chArt, chText,
-            inLabel, inRows, inMore, prLabel, prRows, prMore, total, totalLabel, totalHp, cols, inRows.Count, prRows.Count, footer);
+            inLabel, inRows, inMore, prLabel, prRows, prMore, total, totalLabel, totalHp, cols, inRows.Count, prRows.Count, footer,
+            osLabel, osRows, osMore, osTotal, osTotalLabel, osTotalHp, osRows.Count);
     }
 
     // The hover beside the cursor: to its lower right, flipped left / up when it would leave the window, then clamped.

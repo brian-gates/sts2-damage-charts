@@ -24,6 +24,8 @@ internal static partial class Design
         ShareRim = C(Hex.ShareRim), ShareShadow = C(Hex.ShareShadow);
     public static readonly Color LethalTint = C(Hex.LethalTint), HpOutline = C(Hex.HpOutline),
         ScrollTint = C(Hex.ScrollTint);
+    // Osty's badge ring (Necrobinder's summon): the Necrobinder's class colour.
+    public static readonly Color OstyRing = C(ClassHex("necrobinder") ?? Hex.Gold);
     // A modulate above white: brightens a texture (the Share icon on hover).
     public static readonly Color Lit = new(1.25f, 1.25f, 1.25f);
     // A colour from a token hex string (Design.Hex), for code that picks a token by name.

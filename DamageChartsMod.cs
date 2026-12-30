@@ -1866,6 +1866,7 @@ public static class DamageChartsMod
         _frozenForecast = null;
         _frozenInputs = null;
         _fcChange.Reset();
+        _forecast?.BeginFight();   // Osty's row is kept only for fights he's in
         _fcLabels = null;
         _fcPlanningFrame = -1;
         _forecastCheck.BeginFight();

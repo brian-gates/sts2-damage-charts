@@ -26,8 +26,8 @@ internal static partial class ForecastReader
     public static ForecastInputs Build(CombatState cs, IReadOnlyList<Player> players, int localSlot)
     {
         var items = new List<ForecastItem>();
-        int hp = 0, maxHp = 0, hpLossReduction = 0, turnLimit = 0, turnSoFar = 0, endTurnHeal = 0, block = 0, ostyAbsorb = 0, ostyHp = 0, endTurnBlock = 0, buffer = 0, wuppyHp = 0;
-        bool intangible = false, reductionFirst = true;
+        int hp = 0, maxHp = 0, hpLossReduction = 0, turnLimit = 0, turnSoFar = 0, endTurnHeal = 0, block = 0, ostyAbsorb = 0, ostyHp = 0, ostyMaxHp = 0, endTurnBlock = 0, buffer = 0, wuppyHp = 0;
+        bool intangible = false, reductionFirst = true, ostyKnown = false;
         int intangibleStacks = 0;
         string? revive = null;
         bool hasHidden = false;
@@ -43,7 +43,7 @@ internal static partial class ForecastReader
                 hp = GetInt(me, "CurrentHp", "Hp", "Health");
                 maxHp = GetInt(me, "MaxHp", "MaxHealth");
                 block = GetInt(me, "Block", "CurrentBlock");
-                ostyAbsorb = ReadOstyAbsorb(mePlayer!, out ostyHp);
+                ostyAbsorb = ReadOstyAbsorb(mePlayer!, out ostyHp, out ostyMaxHp, out ostyKnown);
                 ReadWuppy(mePlayer!, out wuppyHp);
                 endTurnBlock = ReadEndTurnBlock(cs, mePlayer!, me, block, localSlot, blockSources)
                                + AllyHibernateBlock(cs, players, mePlayer!, blockSources);
@@ -82,7 +82,7 @@ internal static partial class ForecastReader
 
         return new ForecastInputs(hp, maxHp, block, ostyAbsorb, hasHidden, items, endTurnBlock, ostyHp, buffer, intangible,
             wuppyHp, hpLossReduction, turnLimit, turnSoFar, reductionFirst, endTurnHeal, revive,
-            intangibleStacks, blockSources);
+            intangibleStacks, blockSources, ostyMaxHp, ostyKnown);
     }
 
     // How much less HP each hit costs the player: Tungsten Rod's HpLossReduction (1), unless melted. Also used for
@@ -435,15 +435,19 @@ internal static partial class ForecastReader
     }
 
     // Osty (Necrobinder's summon) is a damage sink in front of the player: its block + HP absorb attacks
-    // before overflow reaches the player. Only counts while Osty is alive. `hp` is the HP part.
-    private static int ReadOstyAbsorb(Player player, out int hp)
+    // before overflow reaches the player. Only counts while Osty is alive. `hp` is the HP part, `maxHp` his max HP.
+    // `known`: the player has an Osty, alive or dead (a summoned Osty, or Bound Phylactery, the relic that summons him),
+    // so the panel keeps his row through the fight.
+    private static int ReadOstyAbsorb(Player player, out int hp, out int maxHp, out bool known)
     {
-        hp = 0;
+        hp = 0; maxHp = 0; known = false;
         try
         {
+            object? osty = GetProp(player, "Osty");
+            known = osty != null || HasRelic(player, "BoundPhylactery");
+            if (osty != null) maxHp = Math.Max(0, GetInt(osty, "MaxHp", "MaxHealth"));
             object? aliveObj = GetProp(player, "IsOstyAlive");
             if (aliveObj is bool alive && !alive) return 0;
-            object? osty = GetProp(player, "Osty");
             if (osty == null) return 0;
             int ohp = GetInt(osty, "CurrentHp", "Hp", "Health");
             int oblock = GetInt(osty, "Block", "CurrentBlock");
@@ -452,6 +456,17 @@ internal static partial class ForecastReader
             return Math.Max(0, ohp) + Math.Max(0, oblock);
         }
         catch { return 0; }
+    }
+
+    private static bool HasRelic(Player player, string typeName)
+    {
+        try
+        {
+            if (GetProp(player, "Relics") is not IEnumerable relics) return false;
+            foreach (var rel in relics) if (rel != null && rel.GetType().Name == typeName) return true;
+        }
+        catch { }
+        return false;
     }
 
     // Wuppy (the Wuppy relic's pet) takes every attack aimed at its owner while it lives: its
