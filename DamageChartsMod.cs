@@ -55,6 +55,8 @@ public static class DamageChartsMod
     private static bool _barsDocked = true;
     private static float _barsScale = ChartScale.Default;   // config bars_scale: the chart's own size, set by its corner grip
     private static bool _showForecast = true;
+    private static bool _followSpectate = true;   // config spectate_forecast: the forecast follows Co-op Spectate's watched player
+    private static int _fcSlot = -1;              // whose forecast the panel shows (the local player, or the watched one)
     private static float? _fcPosXFrac;
     private static float? _fcPosYFrac;
     // Forecast placement: "player" (default) docks it beside the local player's creature, clear of enemy
@@ -303,6 +305,7 @@ public static class DamageChartsMod
             _barsScale = ChartScale.Read(root);
             _panelCompact = PanelCompact(root);
             if (root.TryGetProperty("forecast", out var fc) && fc.ValueKind == JsonValueKind.False) _showForecast = false;
+            if (root.TryGetProperty("spectate_forecast", out var sf) && sf.ValueKind == JsonValueKind.False) _followSpectate = false;
             if (root.TryGetProperty("forecast_pos_x_frac", out var fpx) && fpx.TryGetSingle(out var ffx)) _fcPosXFrac = ffx;
             if (root.TryGetProperty("forecast_pos_y_frac", out var fpy) && fpy.TryGetSingle(out var ffy)) _fcPosYFrac = ffy;
             _fcAnchorPlayer = !(root.TryGetProperty("forecast_anchor", out var fan) && fan.ValueKind == JsonValueKind.String && fan.GetString() == "free");
@@ -345,6 +348,7 @@ public static class DamageChartsMod
                 ["pos_x_frac"] = (float)Math.Round(pos.X, 4),
                 ["pos_y_frac"] = (float)Math.Round(pos.Y, 4),
                 ["forecast"] = _showForecast,
+                ["spectate_forecast"] = _followSpectate,
                 ["forecast_pos_x_frac"] = _fcForecastPosRounded().X,
                 ["forecast_pos_y_frac"] = _fcForecastPosRounded().Y,
                 ["forecast_anchor"] = _fcAnchorPlayer ? "player" : "free",
@@ -1410,11 +1414,11 @@ public static class DamageChartsMod
                             {
                                 _bars.EmbedOrigin = _forecast!.Origin;
                                 _bars.EmbedPlan = _forecast.Plan;
-                                // The coming enemy turn: the local player's forecast loss (the forecast is the local
-                                // player's, so co-op draws it in their row only).
+                                // The coming enemy turn: the forecast's loss, in the row of the player it is for (you,
+                                // or the teammate Co-op Spectate is watching), so co-op draws it in that row only.
                                 // While the enemy turn plays out its real bars arrive, so the forecast column goes.
                                 _bars.CurrentRound = cs.RoundNumber;
-                                _bars.LocalSlot = _localSlot;
+                                _bars.LocalSlot = _fcSlot >= 0 ? _fcSlot : _localSlot;
                                 _bars.GhostLoss = _showForecast && _fcPlanningNow && _frozenForecast is { } fr ? fr.MaxLoss : null;
                                 _bars.MinSide = RoundChart.ScaleFloor(_frozenForecast?.MaxHp ?? 0);
                             }
@@ -1585,6 +1589,7 @@ public static class DamageChartsMod
             _forecast.ChartPlayers = Math.Max(1, _players.Count);
             _forecast.AnchorToPlayer = _fcAnchorPlayer;
             _forecast.AnchorRect = _fcAnchorPlayer ? LocalPlayerHitboxRect() : null;
+            _forecast.Viewing = null;
             _forecast.Render(null, null);
             if (_forecast.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left))) { _fcAnchorPlayer = _forecast.AnchorToPlayer; SaveConfig(); }
             if (_forecast.TakeClick()) ToggleCombatStats();
@@ -1597,18 +1602,29 @@ public static class DamageChartsMod
         try
         {
             if (_forecast == null) return;
+            // Whose forecast: yours, or the teammate Co-op Spectate is watching (SpectateLink). A switch starts the
+            // panel afresh (no frozen value, no change chip across players).
+            int slot = ForecastSlot(cs);
+            bool watching = slot != _localSlot;
+            if (slot != _fcSlot)
+            {
+                _fcSlot = slot;
+                _frozenForecast = null; _frozenInputs = null;
+                _fcChange.Reset();
+            }
             long pb = Perf.Start();
-            var inputs = ForecastReader.Build(cs, _players, _localSlot);
+            var inputs = ForecastReader.Build(cs, _players, slot);
             Perf.Stop("fc.build", pb);
             long pr = Perf.Start();
             var r = DamageForecast.Compute(inputs);
             // Only recompute while the player side is acting (see IsPlanningPhase). During the enemy turn the
             // prediction is being realized — block/Osty get eaten hit by hit — so freeze the last planning
             // value instead of letting the shown loss climb as the animation resolves.
-            bool planning = ForecastReader.IsPlanningPhase(cs, _players, _localSlot);
+            bool planning = ForecastReader.IsPlanningPhase(cs, _players, slot);
             if (planning || _frozenForecast == null) { _frozenForecast = r; _frozenInputs = inputs; }
             _fcPlanningNow = planning;
-            if (planning) _fcPlanningFrame = _frame;   // fresh for the forecast check's freeze (ObserveForecastCheck)
+            // Fresh for the forecast check's freeze (ObserveForecastCheck), which measures your own forecast only.
+            if (planning && !watching) _fcPlanningFrame = _frame;
             r = _frozenForecast.Value;
             _forecast.UiScaleMul = _uiScale;
             if (_forecastLedger != null) _forecastLedger.UiScaleMul = _uiScale;
@@ -1618,11 +1634,12 @@ public static class DamageChartsMod
             _forecast.ChartPlayers = Math.Max(1, _players.Count);
             // The hover's model and what changed it (pure: ForecastLedger, ForecastChangeTracker).
             if (_frame % 120 == 0) _fcLabels = null;   // names: refetched every couple of seconds, not every tick
-            _fcPeople.LocalSlot = _localSlot;
+            _fcPeople.LocalSlot = slot;
             _fcPeople.Icons = _playerIcons;
             _fcPeople.Colors = _playerColors;
             _fcPeople.Name = ForecastName;
-            var ledger = ForecastLedger.Build(r, _localSlot, ForecastName);
+            _forecast.Viewing = watching ? new DamageForecastView.Watched(ForecastName(slot), _fcPeople.Color(slot)) : null;
+            var ledger = ForecastLedger.Build(r, slot, ForecastName, watching ? ForecastName(slot) : null);
             long nowMs = (long)Time.GetTicksMsec();
             var change = _fcChange.Observe(ledger, cs.RoundNumber, nowMs);
             DamageForecastView.Chip? chip = null;
@@ -1869,6 +1886,7 @@ public static class DamageChartsMod
         _fcChange.Reset();
         _fcLabels = null;
         _fcPlanningFrame = -1;
+        _fcSlot = -1;
         _forecastCheck.BeginFight();
         _localSlot = localSlot;
         _fightMeta = CaptureFightMeta(rs, SafeCombatState());
@@ -2829,6 +2847,15 @@ public static class DamageChartsMod
             return string.IsNullOrWhiteSpace(name) ? null : name.Trim();
         }
         catch { return null; }
+    }
+
+    // The slot the forecast is for: Co-op Spectate's watched teammate while it works intents out against them
+    // (spectate_forecast, on by default), else the local player.
+    private static int ForecastSlot(CombatState cs)
+    {
+        if (!_followSpectate) return _localSlot;
+        int w = SlotOf(SpectateLink.Watched(cs));
+        return w >= 0 ? w : _localSlot;
     }
 
     private static int SlotOf(Player? player)

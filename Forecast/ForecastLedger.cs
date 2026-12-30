@@ -32,6 +32,8 @@ internal sealed class ForecastLedger
     public int OstyHp, OstyLossMin, OstyLoss;
     public bool OstyDies;
     public int IncomingTotal, PreventedTotal, MinLoss, MaxLoss, HpFrom, HpTo, HpToWorst, LocalSlot;
+    // The watched teammate's name when this is their forecast (Co-op Spectate), else null: the wording says them, not you.
+    public string? Viewing;
     public bool Hidden, Lethal, Safe;
     public string? Revive;
 
@@ -58,12 +60,12 @@ internal sealed class ForecastLedger
     // Osty's badge: Bound Phylactery, the relic that summons him (the game has no Osty icon).
     public static readonly LedgerArt OstyArt = new(LedgerArtKind.Relic, "BoundPhylactery");
 
-    public static ForecastLedger Build(ForecastResult r, int localSlot, Func<int, string>? playerName = null)
+    public static ForecastLedger Build(ForecastResult r, int localSlot, Func<int, string>? playerName = null, string? viewing = null)
     {
         string Name(int slot) => playerName?.Invoke(slot) ?? $"P{slot + 1}";
         var L = new ForecastLedger
         {
-            LocalSlot = localSlot, MinLoss = r.MinLoss, MaxLoss = r.MaxLoss, Hidden = r.HasHidden, Lethal = r.IsLethal,
+            LocalSlot = localSlot, Viewing = viewing, MinLoss = r.MinLoss, MaxLoss = r.MaxLoss, Hidden = r.HasHidden, Lethal = r.IsLethal,
             Safe = r.IsSafe, Revive = r.Revived ? r.Revive : null,
             HpFrom = r.CurrentHp, HpTo = r.HpBeforeLoss - r.MinLoss, HpToWorst = r.HpLeft,
         };
@@ -157,7 +159,7 @@ internal sealed class ForecastLedger
         allyNow = Math.Min(allyNow, Math.Max(0, inp.Block));
         var order = new List<(string Key, string Label, int Amount, int Slot, LedgerArt Art)>
         {
-            (OwnBlockKey, "Your Block", Math.Max(0, inp.Block) - allyNow, localSlot, new LedgerArt(LedgerArtKind.Block)),
+            (OwnBlockKey, viewing != null ? $"{viewing}'s Block" : "Your Block", Math.Max(0, inp.Block) - allyNow, localSlot, new LedgerArt(LedgerArtKind.Block)),
         };
         foreach (var b in inp.BlockSources)
             if (b.EndTurn && (b.Slot == localSlot || b.Slot < 0))
@@ -181,7 +183,7 @@ internal sealed class ForecastLedger
             Credit(key, label, AllyTag(slot), take, slot, art);
         }
         // Rounding safety: block the sources didn't account for still counts.
-        if (used > 0) Credit(OwnBlockKey, "Your Block", null, used, localSlot, new LedgerArt(LedgerArtKind.Block));
+        if (used > 0) Credit(OwnBlockKey, viewing != null ? $"{viewing}'s Block" : "Your Block", null, used, localSlot, new LedgerArt(LedgerArtKind.Block));
 
         Credit("osty", "Osty takes the hits", null, c.Osty, localSlot, OstyArt);
         Credit("red:intangible", "Intangible", null, c.Intangible, localSlot, new LedgerArt(LedgerArtKind.Power, "IntangiblePower"));

@@ -190,6 +190,12 @@ and copies `<server>/runs/<run_id>/fights/<index>` only when `ShareAction.Follow
 - Config lives in `STS2_DamageCharts.conf` next to the DLL in `mods/` (auto-created on first run). Chart
   position and settings are written back by `SaveConfig` when the chart is dragged.
 - Multiplayer: per-player slots throughout; the local player is found via `LocalContext.GetMe(runState)`.
+- **Co-op Spectate** (`Forecast/SpectateLink.cs`): the forecast follows the watched teammate through the mod's public
+  `SpectateBoard.IntentTarget(combatState)`, found by name (no reference; any failure leaves the forecast yours). The
+  per-hit damage is always worked out here against the forecast's player (`ForecastReader.OwnIntentDamage`), never
+  via `AttackIntent.GetSingleDamage`, which the mod patches to answer for the watched player. Watching: frame edged in
+  their colour, their name on the HP line, the hover worded for them, the chart's coming-turn column in their row; the
+  Osty row only ever comes from your own forecast (P3), and the forecast check measures your own turns only.
 - Forecast self-damage powers come from `Forecast/SelfDamagePowers.cs`, a table mirroring each power's code (when it
   hits, stacks or damage value, blockable), not from their text. After a game update run
   `scripts/audit-self-damage-powers.sh`: it fails when a power that damages its owner is missing from the table (or a

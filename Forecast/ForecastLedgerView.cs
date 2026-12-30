@@ -95,7 +95,7 @@ internal sealed class ForecastLedgerView
     {
         var cv = new Canvas(this);
         float s = p.Scale;
-        Text(p.Title, $"Enemy turn {round} · forecast", Design.Type.Title, Design.Gold, LogTextRole.Bold);
+        Text(p.Title, L.Viewing != null ? $"Enemy turn {round} · {L.Viewing}" : $"Enemy turn {round} · forecast", Design.Type.Title, Design.Gold, LogTextRole.Bold);
         Text(p.Legend, "taken │ prevented", Design.Type.Small, Design.Muted, LogTextRole.Body, HorizontalAlignment.Right);
 
         string? highlight = null;
@@ -118,7 +118,7 @@ internal sealed class ForecastLedgerView
         var c = p.Columns;
         float px = FightLog.PxPerDamage(c.TakenRoom, c.DealtRoom, maxL, maxR, c.NumberSlot, c.Gap);
 
-        if (!p.IncomingLabel.IsEmpty) Text(p.IncomingLabel, "INCOMING AT YOU", Design.Type.Small, Design.Muted, LogTextRole.Bold);
+        if (!p.IncomingLabel.IsEmpty) Text(p.IncomingLabel, L.Viewing != null ? $"INCOMING AT {L.Viewing.ToUpperInvariant()}" : "INCOMING AT YOU", Design.Type.Small, Design.Muted, LogTextRole.Bold);
         for (int i = 0; i < p.IncomingShown; i++) Row(cv, p, p.Incoming[i], L.Incoming[i], px, people, highlight);
         if (!p.IncomingMore.IsEmpty) Text(p.IncomingMore, $"+ {L.Incoming.Count - p.IncomingShown} more", Design.Type.Small, Design.Muted, LogTextRole.Body);
         if (!p.PreventedLabel.IsEmpty) Text(p.PreventedLabel, "PREVENTED", Design.Type.Small, Design.Muted, LogTextRole.Bold);
@@ -128,12 +128,12 @@ internal sealed class ForecastLedgerView
         // Total: what you lose (a range when uncertain, "+?" when an intent is hidden), what was prevented, HP a to b.
         var t = p.Total;
         cv.Rect(t.X, t.Y, t.W, Math.Max(1f, s), Design.Rule);
-        Text(p.TotalLabel, "You lose", Design.Type.Heading, Design.Ink, LogTextRole.Bold);
+        Text(p.TotalLabel, L.Viewing != null ? $"{L.Viewing} loses" : "You lose", Design.Type.Heading, Design.Ink, LogTextRole.Bold);
         string loss = (L.MinLoss == L.MaxLoss ? L.MinLoss.ToString() : $"{L.MinLoss}–{L.MaxLoss}") + (L.Hidden ? " +?" : "");
         LogRowPainter.Split(cv, c, t.Y, t.H, Design.Space.S * s, L.MaxLoss, L.PreventedTotal, px,
             Design.Taken, Design.TakenText, Design.Saved, Design.Saved, showZero: true, loss, L.PreventedTotal.ToString());
         string hp = L.HpTo == L.HpToWorst ? $"HP {L.HpFrom} to {L.HpTo}" : $"HP {L.HpFrom} to {L.HpToWorst}–{L.HpTo}";
-        if (L.Revive != null) hp += $", {L.Revive} revives you";
+        if (L.Revive != null) hp += $", {L.Revive} revives {(L.Viewing ?? "you")}";
         Text(p.TotalHp, hp, Design.Type.Body, L.HpToWorst <= 0 && L.Revive == null ? Design.TakenText : Design.Ink, LogTextRole.Numeric);
 
         // At Osty: each attack's share on his HP, then what the turn costs him ("dies" in red when it kills him).
