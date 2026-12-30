@@ -10,7 +10,9 @@ by-source breakdown; after combat, a summary beside the rewards list; out of com
 and a small always-on dealt/taken-per-round chart share one in-combat panel (`ForecastLayout.Combat`; the chart is
 `DamageChartView` in embedded mode drawn over `DamageForecastView`'s frame, ending with the coming enemy turn from
 `RoundChart.BuildCombat`); `show_bars`, `bars_style`, `forecast` and `combat_panel` ("merged" / "compact", toggled by
-right-clicking the panel) remove sections. Nothing in that panel may shift with the chip, a revive, "safe", lethal or
+right-clicking the panel) remove sections. As the Necrobinder, a row under the HP bar shows what the turn costs Osty
+(`ForecastResult.OstyHits` per attack; Bound Phylactery's icon as his badge), kept for the fight once he's known, and
+the hover adds an AT OSTY section. Nothing in that panel may shift with the chip, a revive, "safe", lethal or
 the forecast column (guideline P3). Every panel's frame is
 `Ui/PanelFrame.cs` (flat, no game bevel). With `native_visuals` on (default) the game's own fonts and icons come via
 `Ui/GameAssets.cs`. It reads game state directly and depends on no

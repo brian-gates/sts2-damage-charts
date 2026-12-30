@@ -678,6 +678,60 @@ public class LayoutRulesTests
             }
     }
 
+    // Osty's row (Necrobinder): under the HP bar, inside the frame, badge | bar | text apart, the text slot wide enough for
+    // "Osty −99" at least (the HP part drops in compact), the bar thick enough for stripes. Nothing above it moves.
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void OstysRowFitsUnderTheHpBar(float vw, float vh, float ui)
+    {
+        foreach (var chart in new[] { true, false })
+        {
+            string at = $"osty row {vw}x{vh} ui {ui} chart {chart}";
+            var without = ForecastLayout.Combat(vw, vh, ui, true, chart, 1);
+            var p = ForecastLayout.Combat(vw, vh, ui, true, chart, 1, osty: true);
+            Assert.False(p.Osty.IsEmpty, at);
+            AllInside(at, p.Frame, ("osty", p.Osty), ("bar", p.Bar));
+            AllInside(at, p.Osty, ("badge", p.OstyBadge), ("osty bar", p.OstyBar), ("text", p.OstyText));
+            NoOverlaps(at, ("badge", p.OstyBadge), ("osty bar", p.OstyBar), ("text", p.OstyText), ("hp bar", p.Bar));
+            Assert.True(p.Osty.Y >= p.Bar.Bottom - Eps, $"{at}: under the HP bar");
+            Assert.True(p.OstyBar.W > 0f && Design.Stripe.Fits(p.OstyBar.W, p.OstyBar.H, p.Scale), $"{at}: his bar stripes");
+            Assert.True(p.OstyBar.H <= p.Bar.H && p.OstyBar.W < p.Bar.W, $"{at}: his bar is the smaller one");
+            // The longest short form the view falls back to (the badge names him): a range with a hidden intent.
+            float need = "−99–99 +?".Length * ForecastLayout.Px(Design.Type.Body, p.Scale) * 0.6f;
+            Assert.True(p.OstyText.W >= need - Eps, $"{at}: text {p.OstyText.W} < {need}");
+            // Only the frame grows; every other section keeps its place.
+            Assert.Equal(without with { Frame = p.Frame }, p with { Osty = default, OstyBadge = default, OstyBar = default, OstyText = default });
+            Assert.True(p.Frame.H > without.Frame.H && p.Frame.H - without.Frame.H <= (Design.Icon.Small + 2f * Design.Space.XS) * p.Scale + Eps,
+                $"{at}: grows by one small row");
+        }
+        // No forecast, no Osty row.
+        Assert.True(ForecastLayout.Combat(vw, vh, ui, false, true, 1, osty: true).Osty.IsEmpty);
+    }
+
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void TheForecastHoverHoldsOstysRows(float vw, float vh, float ui)
+    {
+        foreach (var rows in new[] { 1, 3, 10 })
+        {
+            var p = ForecastLayout.Hover(vw, vh, ui, 3, 2, changed: true, osty: rows);
+            string at = $"forecast hover osty {vw}x{vh} ui {ui} rows {rows}";
+            AllInside(at, new Box(0, 0, vw, vh), ("placed", ForecastLayout.PlaceHover(p.Frame, vw * 0.5f, vh * 0.5f, vw, vh, p.Scale)));
+            var parts = new List<(string, Box)> { ("total", p.Total), ("osty label", p.OstyLabel), ("osty total", p.OstyTotal),
+                ("osty more", p.OstyMore), ("footer", p.Footer) };
+            for (int i = 0; i < p.Osty!.Count; i++) parts.Add(($"osty {i}", p.Osty[i]));
+            for (int i = 0; i < p.Incoming.Count; i++) parts.Add(($"incoming {i}", p.Incoming[i]));
+            AllInside(at, p.Frame, parts.ToArray());
+            NoOverlaps(at, parts.ToArray());
+            Assert.True(p.OstyShown >= 1 && p.OstyShown <= rows, at);
+            Assert.True(p.OstyLabel.Y >= p.Total.Bottom - Eps, $"{at}: under your total");
+            TextRoom(at, "osty total label", p.OstyTotalLabel, Design.Type.Heading, p.Scale);
+            TextRoom(at, "osty total HP", p.OstyTotalHp, Design.Type.Body, p.Scale);
+        }
+        var none = ForecastLayout.Hover(vw, vh, ui, 3, 2, changed: true);
+        Assert.True(none.OstyLabel.IsEmpty && none.OstyTotal.IsEmpty && none.OstyShown == 0);
+    }
+
     // The card's footer says how to open combat stats (and toggle the chart), on one line at Small size.
     [Theory]
     [MemberData(nameof(Windows))]

@@ -1845,6 +1845,7 @@ public static class DamageChartsMod
     private static void OnCombatStart()
     {
         _fightMeta = new FightMeta();
+        DamageForecastView.BeginFight();   // Osty's row is kept only for fights he's in (before any early return)
         var rs = SafeRunState();
         _players = rs?.Players ?? (IReadOnlyList<Player>)Array.Empty<Player>();
         _fightRun = null;

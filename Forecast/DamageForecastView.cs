@@ -18,6 +18,9 @@ namespace STS2_DamageCharts.Forecast;
 // (DamageChartView in embedded mode, drawn over this frame) takes the right-hand column, ending with the coming enemy
 // turn; the HP bar runs under both. With the forecast off it frames the chart alone. Laid out by ForecastLayout.Combat;
 // hovering the forecast column (or the chart's forecast column) opens ForecastLedgerView with the whole turn.
+// Necrobinder: a row under the HP bar shows what the turn costs Osty (his badge, his own bar with the same striped coming
+// loss, "Osty −N" and his HP); red with a skull when it kills him, "Osty is dead" until he's back. Kept for the fight once
+// he's known, so the panel never shrinks when he dies (P3).
 internal sealed class DamageForecastView
 {
     private readonly OverlayMount _mount;
@@ -29,6 +32,14 @@ internal sealed class DamageForecastView
     private readonly Panel _ring;
     private readonly StyleBoxFlat _ringStyle = new();
     private readonly TextureRect _ringIcon, _art;
+    // Osty's row.
+    private readonly Panel _ostyRing;
+    private readonly StyleBoxFlat _ostyRingStyle = new();
+    private readonly TextureRect _ostyIcon, _skull;
+    private readonly ColorRect _ostyTrack, _ostyLeft, _ostyLoss, _ostyLossRange;
+    private readonly Label _ostyText, _ostyHp;
+    // Osty seen this fight: his row stays reserved. Static so a view rebuilt mid-fight keeps it (P3).
+    private static bool _ostyRow;
 
     public float UiScaleMul = 1f;
     public ForecastResult? LastResult { get; private set; }
@@ -73,6 +84,14 @@ internal sealed class DamageForecastView
         _chip.AddChild(_ring);
         _ringIcon = NewIcon(_chip);
         _art = NewIcon(_chip);
+
+        _ostyRing = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore };
+        Th.Stylebox(_ostyRing, "panel", _ostyRingStyle);
+        _container.AddChild(_ostyRing);
+        _ostyIcon = NewIcon(_container);
+        _ostyTrack = NewRect(); _ostyLeft = NewRect(); _ostyLossRange = NewRect(); _ostyLoss = NewRect();
+        _ostyText = NewLabel(); _ostyHp = NewLabel();
+        _skull = NewIcon(_container);
 
         // A safe turn: the game's HP heart recoloured to Healed (its shading kept), else a drawn heart in Healed.
         _heart = NewIcon(_container);
@@ -134,6 +153,8 @@ internal sealed class DamageForecastView
     }
 
     public bool IsValid() => _mount.IsValid && GodotObject.IsInstanceValid(_container);
+    // A new fight: Osty's row is reserved again only once he's seen in it.
+    public static void BeginFight() => _ostyRow = false;
     public void Hide() { _mount.Visible = false; }
     public void Dispose() => _mount.Dispose();
     public Vector2 PositionFraction => _posFrac;
@@ -272,7 +293,8 @@ internal sealed class DamageForecastView
             bool revive = has && r.Revived && r.Revive != null;
             // Compact (no chart) shows neither the change chip nor a revive; both stay in the hover card.
             // The plan never depends on the chip, a revive or "safe": those fill reserved slots (no layout shift).
-            var p = ForecastLayout.Combat(_vp.X, _vp.Y, Math.Clamp(UiScaleMul, 0.5f, 4f), has, ShowChart, ChartPlayers);
+            if (has && r.OstyKnown) _ostyRow = true;
+            var p = ForecastLayout.Combat(_vp.X, _vp.Y, Math.Clamp(UiScaleMul, 0.5f, 4f), has, ShowChart, ChartPlayers, has && _ostyRow);
             Plan = p;
             if (p.Chip.IsEmpty) showChip = false;
             if (p.Revive.IsEmpty) revive = false;
@@ -288,6 +310,7 @@ internal sealed class DamageForecastView
             {
                 foreach (var item in new CanvasItem[] { _number, _unit, _range, _revive, _chip, _hpTrack, _hpLeft, _hpLoss, _hpLossRange, _heart, _heartShape })
                     item.Visible = false;
+                HideOsty();
                 return;
             }
 
@@ -333,6 +356,7 @@ internal sealed class DamageForecastView
             else _range.Visible = false;
 
             LayoutHpBar(r, p.Bar, sc);
+            LayoutOsty(r, p, sc, minus);
 
             _chip.Visible = showChip;
             if (showChip && chip is { } c)
@@ -417,6 +441,97 @@ internal sealed class DamageForecastView
         Segment(_hpLeft, Design.Healed, bar.X, bar.Y, leftW, bar.H, sc);
         Segment(_hpLossRange, Design.Alpha(Design.Taken, 0.35f), bar.X + leftW, bar.Y, rangeW, bar.H, sc);
         Segment(_hpLoss, Design.Taken, bar.X + leftW + rangeW, bar.Y, certainW, bar.H, sc);
+    }
+
+    private void HideOsty()
+    {
+        foreach (var item in new CanvasItem[] { _ostyRing, _ostyIcon, _skull, _ostyTrack, _ostyLeft, _ostyLoss, _ostyLossRange, _ostyText, _ostyHp })
+            item.Visible = false;
+    }
+
+    // Osty's row: his badge (Bound Phylactery in a Necrobinder ring; red when the turn kills him, muted when he's dead),
+    // his bar on his own max HP drawn like yours, then "Osty −N" and "14 to 6", a skull when he dies, "Osty 14" when
+    // nothing reaches him, or "Osty is dead". The HP part is dropped when the slot is too narrow (compact).
+    private void LayoutOsty(ForecastResult r, CombatPanelPlan p, float sc, string minus)
+    {
+        if (p.Osty.IsEmpty) { HideOsty(); return; }
+        bool alive = r.OstyAlive, dies = alive && r.OstyDies;
+        var ringColor = !alive ? Design.Muted : dies ? Design.Taken : Design.OstyRing;
+        var b = p.OstyBadge;
+        float ringW = Math.Max(1.5f, b.W * 0.09f);
+        _ostyRingStyle.BgColor = Design.Inset;
+        _ostyRingStyle.BorderColor = ringColor;
+        _ostyRingStyle.SetBorderWidthAll((int)Math.Ceiling(ringW));
+        _ostyRingStyle.SetCornerRadiusAll((int)Math.Round(b.W * 0.5f));
+        Put(_ostyRing, b);
+        _ostyRing.Visible = true;
+        var tex = GameAssets.OstyIcon;
+        _ostyIcon.Visible = tex != null;
+        if (tex != null)
+        {
+            _ostyIcon.Texture = tex;
+            _ostyIcon.Modulate = alive && !dies ? Colors.White : Design.Muted;   // dimmed when he dies or is dead
+            float inset = ringW + b.W * 0.04f;
+            Put(_ostyIcon, new Box(b.X + inset, b.Y + inset, b.W - 2f * inset, b.H - 2f * inset));
+        }
+
+        var bar = p.OstyBar;
+        Put(_ostyTrack, bar);
+        _ostyTrack.Visible = bar.W > 0.5f;
+        _ostyTrack.Color = dies ? Design.TakenTile : Design.HpTrack;   // a dark red track when the turn kills him
+        int cur = alive ? r.OstyHp : 0, worst = alive ? Math.Min(cur, r.OstyHpLoss) : 0, certain = alive ? Math.Min(worst, r.OstyHpLossMin) : 0;
+        float max = Math.Max(1, r.OstyMaxHp);
+        float Px(int hp) => bar.W * Math.Clamp(hp, 0, (int)max) / max;
+        float leftW = Px(cur - worst), certainW = Px(cur) - Px(cur - certain), rangeW = Px(cur - certain) - Px(cur - worst);
+        Segment(_ostyLeft, Design.Healed, bar.X, bar.Y, leftW, bar.H, sc);
+        Segment(_ostyLossRange, Design.Alpha(Design.Taken, 0.35f), bar.X + leftW, bar.Y, rangeW, bar.H, sc);
+        Segment(_ostyLoss, Design.Taken, bar.X + leftW + rangeW, bar.Y, certainW, bar.H, sc);
+
+        var t = p.OstyText;
+        // A hidden intent might reach him too: "+?" like the headline number.
+        string hidden = alive && r.HasHidden ? " +?" : "";
+        string main, brief, hp = "";
+        Color mainColor;
+        if (!alive) { main = "Osty is dead"; brief = "dead"; mainColor = Design.Muted; }
+        else if (worst <= 0) { main = r.HasHidden ? "Osty +?" : $"Osty {cur}"; brief = r.HasHidden ? "+?" : $"{cur}"; mainColor = Design.Muted; }
+        else
+        {
+            string loss = (certain == worst ? $"{minus}{worst}" : $"{minus}{certain}–{worst}") + hidden;
+            main = "Osty " + loss; brief = loss;
+            mainColor = Design.TakenText;
+            if (!dies) hp = $"{cur} to {cur - worst}";
+        }
+        SetLabel(_ostyText, t, main, Design.Type.Body, mainColor, alive && worst > 0 ? GameAssets.KreonBold : null, sc);
+        // Too narrow (compact): drop "Osty " (the badge says who), never cut the number.
+        if (TextWidth(_ostyText, main, float.MaxValue) > t.W) { main = brief; _ostyText.Text = main; }
+        float mainW = TextWidth(_ostyText, main, t.W), gap = Design.Space.XS * sc;
+        float restX = t.X + mainW + gap, restW = Math.Max(0f, t.Right - restX);
+        _skull.Visible = false;
+        _ostyHp.Visible = false;
+        if (dies)
+        {
+            float d = Math.Min(t.H, Design.Icon.Small * sc);
+            var skull = GameAssets.SkullIcon;
+            if (skull != null && restW >= d) { _skull.Texture = skull; Put(_skull, new Box(restX, t.Y + (t.H - d) * 0.5f, d, d)); _skull.Visible = true; }
+            else if (restW > 0f) SetLabel(_ostyHp, new Box(restX, t.Y, restW, t.H), "dies", Design.Type.Body, Design.TakenText, null, sc);
+        }
+        else if (hp.Length > 0)
+        {
+            SetLabel(_ostyHp, new Box(restX, t.Y, restW, t.H), hp, Design.Type.Body, Design.Muted, null, sc);
+            if (TextWidth(_ostyHp, hp, float.MaxValue) > restW) _ostyHp.Visible = false;   // no room (compact): "Osty −8" alone
+        }
+    }
+
+    private static float TextWidth(Label l, string text, float cap)
+    {
+        try
+        {
+            var font = l.GetThemeFont("font");
+            int fs = l.GetThemeFontSize("font_size");
+            if (font != null) return Math.Min(cap, font.GetStringSize(text, HorizontalAlignment.Left, -1, fs).X);
+        }
+        catch { }
+        return Math.Min(cap, text.Length * 7f);
     }
 
     private static void Segment(ColorRect r, Color fill, float x, float y, float w, float h, float sc)

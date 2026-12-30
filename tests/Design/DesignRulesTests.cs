@@ -92,6 +92,7 @@ public class DesignRulesTests
     private static readonly HashSet<string> FillExceptions = new()
     {
         "Forecast/DamageForecastView.cs: tex != null ? Design.Inset : c.Ring",   // the chip's class ring, not a bar
+        "Forecast/DamageForecastView.cs: dies ? Design.TakenTile : Design.HpTrack",   // Osty's bar track (empty part), not a taken fill
     };
 
     [Fact]

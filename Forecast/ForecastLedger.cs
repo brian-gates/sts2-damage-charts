@@ -8,6 +8,8 @@ namespace STS2_DamageCharts.Forecast;
 // Right, PREVENTED: what takes damage off, each with the HP it saves in the guaranteed case (an ally's Tank or
 // Intercept, Block by source, Osty, Wuppy, Intangible, Tungsten Rod, Beating Remnant, Buffer; Regen as a note).
 // Incoming minus prevented is the guaranteed loss (rows marked InTotal), which is what the panel shows.
+// Below that, AT OSTY (Necrobinder, while Osty lives): each attack's share on Osty's HP in the worst case (after the
+// player's Block and Osty's own), then what the turn costs him and whether it kills him. Not part of the player's sums.
 
 internal enum LedgerSide { Incoming, Prevented }
 
@@ -25,6 +27,10 @@ internal sealed class ForecastLedger
 {
     public readonly List<LedgerRow> Incoming = new();
     public readonly List<LedgerRow> Prevented = new();
+    public readonly List<LedgerRow> Osty = new();
+    // Osty's HP now, his guaranteed and worst-case HP loss this turn, and whether the worst case kills him.
+    public int OstyHp, OstyLossMin, OstyLoss;
+    public bool OstyDies;
     public int IncomingTotal, PreventedTotal, MinLoss, MaxLoss, HpFrom, HpTo, HpToWorst, LocalSlot;
     public bool Hidden, Lethal, Safe;
     public string? Revive;
@@ -49,6 +55,8 @@ internal sealed class ForecastLedger
     }
 
     public const string OwnBlockKey = "block:own", EndTurnBlockKey = "block:endturn";
+    // Osty's badge: Bound Phylactery, the relic that summons him (the game has no Osty icon).
+    public static readonly LedgerArt OstyArt = new(LedgerArtKind.Relic, "BoundPhylactery");
 
     public static ForecastLedger Build(ForecastResult r, int localSlot, Func<int, string>? playerName = null)
     {
@@ -104,6 +112,23 @@ internal sealed class ForecastLedger
                 }
             }
         }
+        // ---- At Osty ----
+        L.OstyHp = r.OstyHp; L.OstyLossMin = r.OstyHpLossMin; L.OstyLoss = r.OstyHpLoss; L.OstyDies = r.OstyDies;
+        var ostySeen = new Dictionary<string, int>();
+        for (int i = 0; i < r.Items.Count && i < r.OstyHits.Count; i++)
+        {
+            int amount = r.OstyHits[i];
+            if (amount <= 0) continue;
+            var it = r.Items[i];
+            string? tag = it.Hits > 1 ? $"{it.GrossPerHit}×{it.Hits}" : null;
+            if (it.Conditional) tag = tag == null ? "if it lands" : tag + ", if it lands";
+            string k = "osty:" + (it.Source ?? it.Label);
+            int n = ostySeen.TryGetValue(k, out var c0) ? c0 + 1 : 0;
+            ostySeen[k] = n;
+            L.Osty.Add(new LedgerRow(LedgerSide.Incoming, n == 0 ? k : $"{k}#{n}", it.Label, tag, amount, it.Hits, -1, it.Label,
+                new LedgerArt(LedgerArtKind.Attack, null, it.GrossPerHit), !it.Conditional));
+        }
+
         if (r.HasHidden && !L.Incoming.Exists(x => x.Art.Kind == LedgerArtKind.Hidden))
             L.Incoming.Add(new LedgerRow(LedgerSide.Incoming, "hidden", "Hidden intent", "can't be read", 0, 0, -1, null,
                 new LedgerArt(LedgerArtKind.Hidden), false));
@@ -158,7 +183,7 @@ internal sealed class ForecastLedger
         // Rounding safety: block the sources didn't account for still counts.
         if (used > 0) Credit(OwnBlockKey, "Your Block", null, used, localSlot, new LedgerArt(LedgerArtKind.Block));
 
-        Credit("osty", "Osty takes the hits", null, c.Osty, localSlot, new LedgerArt(LedgerArtKind.Power, "Osty"));
+        Credit("osty", "Osty takes the hits", null, c.Osty, localSlot, OstyArt);
         Credit("red:intangible", "Intangible", null, c.Intangible, localSlot, new LedgerArt(LedgerArtKind.Power, "IntangiblePower"));
         Credit("rod", "Tungsten Rod", "1 less per hit", c.Rod, localSlot, new LedgerArt(LedgerArtKind.Relic, "TungstenRod"));
         Credit("remnant", "Beating Remnant", "at most 20 a turn", c.Remnant, localSlot, new LedgerArt(LedgerArtKind.Relic, "BeatingRemnant"));

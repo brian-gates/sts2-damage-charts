@@ -72,7 +72,7 @@ internal sealed class ForecastLedgerView
         {
             var vp = _container.GetViewportRect().Size;
             var plan = ForecastLayout.Hover(vp.X, vp.Y, Math.Clamp(UiScaleMul, 0.5f, 4f), ledger.Incoming.Count, ledger.Prevented.Count,
-                change is { Cause: not null });
+                change is { Cause: not null }, ledger.Osty.Count);
             _scale = plan.Scale;
             var at = ForecastLayout.PlaceHover(plan.Frame, mouse.X, mouse.Y, vp.X, vp.Y, plan.Scale);
             _container.SetPosition(new Vector2(at.X, at.Y));
@@ -114,6 +114,7 @@ internal sealed class ForecastLedgerView
         long maxL = 1, maxR = 1;
         foreach (var r in L.Incoming) maxL = Math.Max(maxL, r.Amount);
         foreach (var r in L.Prevented) maxR = Math.Max(maxR, r.Amount);
+        foreach (var r in L.Osty) maxL = Math.Max(maxL, r.Amount);
         var c = p.Columns;
         float px = FightLog.PxPerDamage(c.TakenRoom, c.DealtRoom, maxL, maxR, c.NumberSlot, c.Gap);
 
@@ -134,10 +135,28 @@ internal sealed class ForecastLedgerView
         string hp = L.HpTo == L.HpToWorst ? $"HP {L.HpFrom} to {L.HpTo}" : $"HP {L.HpFrom} to {L.HpToWorst}–{L.HpTo}";
         if (L.Revive != null) hp += $", {L.Revive} revives you";
         Text(p.TotalHp, hp, Design.Type.Body, L.HpToWorst <= 0 && L.Revive == null ? Design.TakenText : Design.Ink, LogTextRole.Numeric);
+
+        // At Osty: each attack's share on his HP, then what the turn costs him ("dies" in red when it kills him).
+        if (!p.OstyLabel.IsEmpty && p.Osty is { } os)
+        {
+            Text(p.OstyLabel, "AT OSTY", Design.Type.Small, Design.Muted, LogTextRole.Bold);
+            for (int i = 0; i < p.OstyShown && i < L.Osty.Count; i++) Row(cv, p, os[i], L.Osty[i], px, people, highlight, atOsty: true);
+            if (!p.OstyMore.IsEmpty) Text(p.OstyMore, $"+ {L.Osty.Count - p.OstyShown} more", Design.Type.Small, Design.Muted, LogTextRole.Body);
+            var ot = p.OstyTotal;
+            cv.Rect(ot.X, ot.Y, ot.W, Math.Max(1f, s), Design.Rule);
+            Text(p.OstyTotalLabel, "Osty loses", Design.Type.Heading, Design.Ink, LogTextRole.Bold);
+            string olose = L.OstyLossMin == L.OstyLoss ? L.OstyLoss.ToString() : $"{L.OstyLossMin}–{L.OstyLoss}";
+            LogRowPainter.Split(cv, c, ot.Y, ot.H, Design.Space.S * s, L.OstyLoss, 0, px,
+                Design.Taken, Design.TakenText, Design.Saved, Design.Saved, showZero: false, olose, null);
+            int left = Math.Max(0, L.OstyHp - L.OstyLoss);
+            string ohp = L.OstyDies ? $"HP {L.OstyHp} to 0, dies" : $"HP {L.OstyHp} to {left}";
+            Text(p.OstyTotalHp, ohp, Design.Type.Body, L.OstyDies ? Design.TakenText : Design.Ink, LogTextRole.Numeric);
+        }
         if (!string.IsNullOrEmpty(Hint)) Text(p.Footer, Hint, Design.Type.Small, Design.Muted, LogTextRole.Body);
     }
 
-    private void Row(Canvas cv, ForecastHoverPlan p, Box b, LedgerRow r, float px, ForecastPeople people, string? highlight)
+    private void Row(Canvas cv, ForecastHoverPlan p, Box b, LedgerRow r, float px, ForecastPeople people, string? highlight,
+                     bool atOsty = false)
     {
         float s = p.Scale, med = Design.Icon.Medium * s, small = Design.Icon.Small * s;
         var c = p.Columns;
@@ -148,8 +167,9 @@ internal sealed class ForecastLedgerView
         Who(cv, r, people, c.WhoX, by, med);
         var tex = ForecastIcons.For(r.Art, r.Label, out bool cover);
         LogRowPainter.Ability(cv, tex, cover, r.Hits, c.AbilityX, by, med, hot ? Design.Gold : null);
-        // Target: always you.
-        LogRowPainter.PlayerBadge(cv, Tex(people.Icon(people.LocalSlot)), people.Color(people.LocalSlot),
+        // Target: you, or Osty in the AT OSTY rows.
+        if (atOsty) LogRowPainter.PlayerBadge(cv, GameAssets.OstyIcon, Design.OstyRing, c.TargetX, b.Y + (b.H - small) * 0.5f, small);
+        else LogRowPainter.PlayerBadge(cv, Tex(people.Icon(people.LocalSlot)), people.Color(people.LocalSlot),
             c.TargetX, b.Y + (b.H - small) * 0.5f, small);
 
         bool incoming = r.Side == LedgerSide.Incoming;

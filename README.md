@@ -11,6 +11,8 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
   (Plating, Orichalcum, Cloak Clasp, Frost orbs, and an ally's Frost while their Hibernate is up); ignores enemies that will die to Poison before they act. A thin
   HP bar previews the loss. Shows a green heart when nothing can hurt you and pulses when the turn can kill
   you; when a Lizard Tail or Fairy in a Bottle would revive you, it names it instead of pulsing. Hover it for the per-round HP-lost history and an itemized list of sources.
+  As the Necrobinder, a second, smaller bar under yours shows what the turn costs Osty ("Osty −8", his HP), red
+  with a skull when it would kill him; the hover lists his hits by attacker.
 - **Damage Out | In / Round**: a small always-on chart beside the forecast, in the same panel: damage dealt (up)
   vs taken (down, striped) for the most recent rounds that fit, ending with the coming enemy turn as a dashed bar
   at the same scale (its round number in gold). One small early round doesn't fill the chart: each side spans at

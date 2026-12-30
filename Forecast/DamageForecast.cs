@@ -107,6 +107,10 @@ internal readonly struct ForecastInputs
     // What makes up Block + EndTurnBlock, for the hover's credits (may cover only part of it; the rest is the player's
     // own Block). Descriptive only: the calculator uses the totals.
     public readonly IReadOnlyList<BlockSource> BlockSources;
+    // Osty's max HP (his bar on the panel is scaled to it; 0 when unknown), and whether this player has an Osty at all,
+    // alive or dead (Bound Phylactery, or a summoned Osty): the panel keeps his row for the fight once he's known.
+    public readonly int OstyMaxHp;
+    public readonly bool OstyKnown;
 
     // ostyHp < 0: the HP/block split is unknown, so all of OstyAbsorb is treated as HP.
     public ForecastInputs(int currentHp, int maxHp, int block, int ostyAbsorb, bool hasHidden, IReadOnlyList<ForecastItem> items,
@@ -114,7 +118,7 @@ internal readonly struct ForecastInputs
                           int wuppyHp = 0, int hpLossReduction = 0,
                           int turnHpLossLimit = 0, int turnHpLossSoFar = 0, bool reductionBeforeLimit = true,
                           int endTurnHeal = 0, string? revive = null, int intangibleStacks = -1,
-                          IReadOnlyList<BlockSource>? blockSources = null)
+                          IReadOnlyList<BlockSource>? blockSources = null, int ostyMaxHp = 0, bool ostyKnown = false)
     {
         BlockSources = blockSources ?? Array.Empty<BlockSource>();
         IntangibleStacks = intangibleStacks >= 0 ? intangibleStacks : (intangible ? 1 : 0);
@@ -136,6 +140,8 @@ internal readonly struct ForecastInputs
         OstyHp = ostyHp < 0 ? absorb : Math.Min(ostyHp, absorb);
         Buffer = Math.Max(0, buffer);
         Intangible = intangible;
+        OstyMaxHp = Math.Max(Math.Max(0, ostyMaxHp), OstyHp);
+        OstyKnown = ostyKnown || OstyAbsorb > 0;
     }
 }
 
@@ -159,6 +165,13 @@ internal readonly struct ForecastResult
     public readonly int OstyHp;
     public readonly int OstyHpLoss;
     public bool OstyDies => OstyHp > 0 && OstyHpLoss >= OstyHp;
+    // The guaranteed part of Osty's HP loss (conditional attacks left out), his max HP, and his HP loss from each item
+    // in the worst case (aligned with Items; 0 for an item that doesn't reach him). Empty without Osty.
+    public readonly int OstyHpLossMin;
+    public int OstyMaxHp => Inputs.OstyMaxHp > 0 ? Math.Max(Inputs.OstyMaxHp, OstyHp) : OstyHp;
+    public bool OstyAlive => OstyHp > 0;
+    public bool OstyKnown => Inputs.OstyKnown || OstyAlive;
+    public readonly IReadOnlyList<int> OstyHits;
     // Wuppy's HP (0 without a living Wuppy), and its worst-case HP loss this enemy turn.
     public readonly int WuppyAbsorb;
     public readonly int WuppyHp;
@@ -177,7 +190,8 @@ internal readonly struct ForecastResult
     public ForecastResult(int incoming, int mitigated, int minLoss, int maxLoss,
         int block, int ostyAbsorb, int currentHp, int maxHp, bool hasHidden, IReadOnlyList<ForecastItem> items,
         int overblock = 0, int ostyHp = 0, int ostyHpLoss = 0, int wuppyHp = 0, int wuppyHpLoss = 0,
-        int heal = 0, string? revive = null, ForecastCredits credits = default, ForecastInputs inputs = default)
+        int heal = 0, string? revive = null, ForecastCredits credits = default, ForecastInputs inputs = default,
+        int ostyHpLossMin = -1, IReadOnlyList<int>? ostyHits = null)
     {
         Credits = credits;
         Inputs = inputs;
@@ -189,6 +203,8 @@ internal readonly struct ForecastResult
         Overblock = Math.Max(0, overblock);
         OstyHp = Math.Max(0, ostyHp);
         OstyHpLoss = Math.Clamp(ostyHpLoss, 0, OstyHp);
+        OstyHpLossMin = ostyHpLossMin < 0 ? OstyHpLoss : Math.Clamp(ostyHpLossMin, 0, OstyHpLoss);
+        OstyHits = ostyHits ?? Array.Empty<int>();
         Incoming = incoming;
         Mitigated = mitigated;
         MinLoss = minLoss;
@@ -245,7 +261,8 @@ internal static class DamageForecast
             inp.WuppyHp, w.WuppyHpLoss,
             // Regen heals at the start of end-of-turn (before Plating's block and end-of-turn self damage), so it is
             // simply added to the HP the turn's losses come out of.
-            Math.Min(inp.EndTurnHeal, Math.Max(0, inp.MaxHp - inp.CurrentHp)), inp.Revive, g.Credits, inp);
+            Math.Min(inp.EndTurnHeal, Math.Max(0, inp.MaxHp - inp.CurrentHp)), inp.Revive, g.Credits, inp,
+            g.OstyHpLoss, ostyHp > 0 ? w.OstyHits : null);
     }
 
     private readonly record struct Wuppy(int Hp);
@@ -254,7 +271,7 @@ internal static class DamageForecast
     private static HpLossRelics Relics(ForecastInputs inp) =>
         new(inp.HpLossReduction, inp.TurnHpLossLimit, inp.TurnHpLossSoFar, inp.ReductionBeforeLimit);
     private readonly record struct Outcome(int Incoming, int Mitigated, int Loss, int BlockLeft, int OstyHpLoss, int WuppyHpLoss,
-                                           ForecastCredits Credits);
+                                           ForecastCredits Credits, int[] OstyHits);
 
     private static bool IsSelf(ForecastItem it) => it.Kind == ForecastKind.Dot || it.Kind == ForecastKind.SelfCard;
 
@@ -262,6 +279,7 @@ internal static class DamageForecast
         bool intangible, bool intangibleNextTurn, HpLossRelics relics, Wuppy wuppy, bool includeConditional)
     {
         int ostyBlock = osty - ostyHp, ostyHpLeft = ostyHp;
+        var ostyHits = new int[items.Count];   // Osty's HP lost to each item
         int wuppyHpLeft = wuppy.Hp;
         int incoming = 0, mitigated = 0, loss = 0;
         int cWuppy = 0, cBlock = 0, cOsty = 0, cRod = 0, cRemnant = 0, cBuffer = 0, cIntangible = 0;
@@ -299,6 +317,7 @@ internal static class DamageForecast
                         {
                             int ob = Math.Min(ostyBlock, rest); ostyBlock -= ob; rest -= ob; mitigated += ob;
                             int oh = Math.Min(ostyHpLeft, rest); ostyHpLeft -= oh; rest -= oh; mitigated += oh;
+                            ostyHits[i] += oh;
                             cOsty += ob + oh;
                         }
                     }
@@ -322,6 +341,6 @@ internal static class DamageForecast
             }
         }
         return new Outcome(incoming, mitigated, loss, block, ostyHp - ostyHpLeft, wuppy.Hp - wuppyHpLeft,
-            new ForecastCredits(cWuppy, cBlock, cOsty, cRod, cRemnant, cBuffer, cIntangible));
+            new ForecastCredits(cWuppy, cBlock, cOsty, cRod, cRemnant, cBuffer, cIntangible), ostyHits);
     }
 }
