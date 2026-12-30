@@ -45,6 +45,11 @@ internal sealed class DamageForecastView
     public ForecastResult? LastResult { get; private set; }
     // The round chart's column (config show_bars, compact style) and how many player rows it has.
     public bool ShowChart { get; set; }
+
+    // Co-op Spectate: the teammate whose forecast this is, while you watch them (null: yours). Their colour edges the
+    // frame and their name leads the HP line, so it is never read as your own; nothing moves (P3).
+    internal readonly record struct Watched(string Name, Color Color);
+    public Watched? Viewing { get; set; }
     public int ChartPlayers { get; set; } = 1;
     // The last plan drawn and where the panel is (viewport): the embedded chart draws into Plan.Chart from here.
     public CombatPanelPlan Plan { get; private set; }
@@ -293,7 +298,8 @@ internal sealed class DamageForecastView
             bool revive = has && r.Revived && r.Revive != null;
             // Compact (no chart) shows neither the change chip nor a revive; both stay in the hover card.
             // The plan never depends on the chip, a revive or "safe": those fill reserved slots (no layout shift).
-            if (has && r.OstyKnown) _ostyRow = true;
+            // Osty's row comes from your own forecast only: watching a Necrobinder must not add a row to your panel.
+            if (has && r.OstyKnown && Viewing == null) _ostyRow = true;
             var p = ForecastLayout.Combat(_vp.X, _vp.Y, Math.Clamp(UiScaleMul, 0.5f, 4f), has, ShowChart, ChartPlayers, has && _ostyRow);
             Plan = p;
             if (p.Chip.IsEmpty) showChip = false;
@@ -303,7 +309,7 @@ internal sealed class DamageForecastView
             _container.SetSize(new Vector2(_w, _h));
             _bg.SetPosition(Vector2.Zero);
             _bg.SetSize(new Vector2(_w, _h));
-            PanelFrame.Apply(_bg, sc, alert: has && r.IsLethal);
+            PanelFrame.Apply(_bg, sc, alert: has && r.IsLethal, edge: Viewing?.Color);
 
             Place(sc);
             if (!has)
@@ -351,8 +357,14 @@ internal sealed class DamageForecastView
             if (!heart) SetLabel(_unit, unitBox, "HP", Design.Type.Heading, Design.Muted, GameAssets.KreonBold, sc);
             int now = Math.Max(0, r.HpBeforeLoss), after = Math.Max(0, now - Math.Max(0, r.MaxLoss));
             // Merged: the HP line, or (same row) the revive that saves you. Compact has neither.
-            if (revive) SetLabel(_range, p.Revive, $"{r.Revive} revives you", Design.Type.Small, Design.Gold, null, sc);
-            else if (!p.Range.IsEmpty) SetLabel(_range, p.Range, after == now ? $"HP {now}" : $"HP {now} to {after}", Design.Type.Small, Design.Muted, null, sc);
+            var watched = Viewing;
+            if (revive) SetLabel(_range, p.Revive, $"{r.Revive} revives {(watched?.Name ?? "you")}", Design.Type.Small, Design.Gold, null, sc);
+            else if (!p.Range.IsEmpty)
+            {
+                string hpLine = after == now ? $"HP {now}" : $"HP {now} to {after}";
+                if (watched is { } wv) SetLabel(_range, p.Range, $"{wv.Name} · {hpLine}", Design.Type.Small, wv.Color, null, sc);
+                else SetLabel(_range, p.Range, hpLine, Design.Type.Small, Design.Muted, null, sc);
+            }
             else _range.Visible = false;
 
             LayoutHpBar(r, p.Bar, sc);
@@ -454,7 +466,8 @@ internal sealed class DamageForecastView
     // nothing reaches him, or "Osty is dead". The HP part is dropped when the slot is too narrow (compact).
     private void LayoutOsty(ForecastResult r, CombatPanelPlan p, float sc, string minus)
     {
-        if (p.Osty.IsEmpty) { HideOsty(); return; }
+        // Watching a teammate who has no Osty: your row keeps its place, empty.
+        if (p.Osty.IsEmpty || (Viewing != null && !r.OstyKnown)) { HideOsty(); return; }
         bool alive = r.OstyAlive, dies = alive && r.OstyDies;
         var ringColor = !alive ? Design.Muted : dies ? Design.Taken : Design.OstyRing;
         var b = p.OstyBadge;

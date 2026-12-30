@@ -24,6 +24,9 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
   colours (Ironclad, Silent, Defect, Regent, Necrobinder; other characters keep the game's own colour), a second
   player of the same class in a shade of it. `show_bars: false` leaves the forecast alone in the panel, `forecast:
   false` the chart alone; `bars_style: "full"` swaps in the larger chart in its own panel.
+  With [Co-op Spectate](https://steamcommunity.com/sharedfiles/filedetails/?id=3808076656), watching a teammate
+  shows their forecast, matching the intents the mod redraws for them: the panel's border turns their colour and the
+  HP line starts with their name (`spectate_forecast: false` keeps it yours).
 - **Combat stats** (hotkey, default **C**): a full-screen fight screen. A sidebar shows each player's damage
   taken | dealt as a split bar and the same per-round chart as in combat, over every round of the fight (hover a
   player's bar for the round's breakdown and to preview that round in the log, click it to open the round there). Beside it, the
@@ -179,6 +182,7 @@ After the first publish, subscribe in-client and verify the overlay loads in a r
 
 - `hotkey`: a bare key like `c` (the default) or `f9`, or modifier+key, e.g. `cmd+d`, `shift+d`, `alt+d`, `ctrl+d`.
 - `forecast`: set `false` to hide the incoming-damage forecast.
+- `spectate_forecast`: set `false` to keep the forecast yours while Co-op Spectate watches a teammate.
 - `forecast_anchor`: `"player"` (default) docks the forecast beside your character; dragging it switches
   to `"free"` and remembers the spot.
 - `summary_on_combat_end`: set `false` to skip the end-of-combat summary.

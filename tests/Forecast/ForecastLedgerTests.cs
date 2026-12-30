@@ -32,6 +32,20 @@ public class ForecastLedgerTests
     private static void Balanced(ForecastLedger l) => Assert.Equal(l.MinLoss, l.IncomingTotal - l.PreventedTotal);
 
     [Fact]
+    public void AWatchedTeammatesForecastNamesThemNotYou()
+    {
+        // Co-op Spectate: the forecast is Clownsh0es's; their Block is credited under their name.
+        var inp = new ForecastInputs(62, 80, 5, 0, false, NobTurn());
+        var l = ForecastLedger.Build(DamageForecast.Compute(inp), Defect, Name, viewing: "Clownsh0es");
+        Assert.Equal("Clownsh0es", l.Viewing);
+        Assert.Contains(l.Prevented, r => r.Label == "Clownsh0es's Block");
+        Assert.DoesNotContain(l.Prevented, r => r.Label == "Your Block");
+        Balanced(l);
+        Assert.Null(Ledger(5).Viewing);
+        Assert.Contains(Ledger(5).Prevented, r => r.Label == "Your Block");
+    }
+
+    [Fact]
     public void TheMockupSampleBalances()
     {
         var l = Ledger(5, new[] { Hibernate(6) }, endTurn: 6);
