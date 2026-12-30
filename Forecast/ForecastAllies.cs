@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -55,6 +56,25 @@ internal static partial class ForecastReader
     {
         try { return AllyGivenBlock(cs, players, me); }
         catch { return new List<BlockSource>(); }
+    }
+
+    // AttackIntent.GetSingleDamage's sum, against `me` (else the game's local player) instead of whoever a mod
+    // makes it answer for. Null when the intent isn't an attack with a DamageCalc, or no player is known.
+    private static int? SafeOwnIntentDamage(object intent, Creature enemy, Player? me)
+    {
+        try { return OwnIntentDamage(intent, enemy, me); }
+        catch { return null; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int? OwnIntentDamage(object intentObj, Creature enemy, Player? me)
+    {
+        if (intentObj is not AttackIntent intent || intent.DamageCalc is not { } calc) return null;
+        me ??= enemy.CombatState is { } ecs ? LocalContext.GetMe(ecs) : null;
+        if (me?.Creature is not { } target) return null;
+        decimal n = Hook.ModifyDamage(me.RunState, target.CombatState, target, enemy, calc(), ValueProp.Move, null, null,
+            ModifyDamageHookType.All, CardPreviewMode.None, out _);
+        return Math.Max(0, (int)n);
     }
 
     // AttackIntent.GetSingleDamage is floor((base + additive hooks) x every multiplicative hook, capped), run with the
