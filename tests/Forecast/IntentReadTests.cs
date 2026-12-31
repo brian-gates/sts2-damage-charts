@@ -11,6 +11,7 @@ public class IntentReadTests
     {
         public IReadOnlyList<object>? Intents { get; set; }
         public object? Move { get; set; }
+        public string StateId { get; set; } = "NOTHING_MOVE";
     }
     private sealed class NoIntentsList { }   // a move the game renamed: nothing called Intents / GetIntents
     private sealed class AttackIntent { }
@@ -58,6 +59,8 @@ public class IntentReadTests
         Assert.Null(IntentRead.Resolve(new Monster()));                          // no move yet
         Assert.Null(IntentRead.Resolve(new Monster { NextMove = new MoveState() }));          // Intents is null
         Assert.Null(IntentRead.Resolve(new Monster { NextMove = new NoIntentsList() }));      // nothing to read
+        // The game's placeholder before RollMove: new MoveState() is "UNSET_MOVE" with no intents. Not yet rolled.
+        Assert.Null(IntentRead.Resolve(new Monster { NextMove = new MoveState { StateId = "UNSET_MOVE", Intents = new object[0] } }));
         Assert.False(IntentRead.Readable(null, alive: true));
 
         var r = DamageForecast.Compute(new ForecastInputs(71, 82, 23, 0, !IntentRead.Readable(null, true),

@@ -15,11 +15,16 @@ namespace STS2_DamageCharts.Forecast;
 //   only move is a do-nothing MoveState built with none. No icon over its head, no threat: the turn is safe.
 internal static class IntentRead
 {
+    private const string UnsetMove = "UNSET_MOVE";
+
     public static List<object>? Resolve(object? monster)
     {
         if (monster == null) return null;
         object? moveState = Get(monster, "NextMove");
         if (moveState == null) return null;
+        // Until RollMove runs (a summon mid-turn, or a monster with no move machine), NextMove is the game's
+        // placeholder new MoveState(): "UNSET_MOVE", no intents. That's "no move yet", not "a move that does nothing".
+        if (Get(moveState, "StateId") as string == UnsetMove) return null;
         var list = new List<object>();
         bool read = Collect(moveState, list);
         if (list.Count == 0 && Get(moveState, "Move") is { } inner) read |= Collect(inner, list);
