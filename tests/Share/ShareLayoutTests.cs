@@ -167,10 +167,22 @@ public class ShareLayoutTests
     public void SummaryMessageSitsInsideTheBottomOfTheSummaryFrame()
     {
         var frame = new Box(1300, 100, 560, 640);
-        var m = ShareLayout.InPanel(frame, 420, 80, 12);
+        var m = ShareLayout.InPanel(frame, 420, 80, 12, 150);
         Assert.Equal(new Box(1370, 740 - 12 - 80, 420, 80), m);
-        // Taller than the frame: its top stays inside.
-        Assert.Equal(112f, ShareLayout.InPanel(frame, 420, 900, 12).Y);
+        // Taller than the room: its top stays below the title row (minTop), never over it.
+        Assert.Equal(150f, ShareLayout.InPanel(frame, 420, 900, 12, 150).Y);
+        Assert.Equal(112f, ShareLayout.InPanel(frame, 420, 900, 12, 0).Y);
+    }
+
+    [Fact]
+    public void MessageFontShrinksToFitButNeverBelowTheFloor()
+    {
+        // Height grows with the font: 10 px of panel per px of font.
+        Assert.Equal(20, ShareLayout.FitFont(500, 20, 10, f => f * 10f));
+        Assert.Equal(15, ShareLayout.FitFont(150, 20, 10, f => f * 10f));
+        Assert.Equal(10, ShareLayout.FitFont(50, 20, 10, f => f * 10f));
+        Assert.Equal(64f, ShareLayout.MessageH(40, 12, 0));
+        Assert.Equal(118f, ShareLayout.MessageH(40, 12, 42));
     }
 
     [Fact]

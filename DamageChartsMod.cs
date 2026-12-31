@@ -1285,7 +1285,7 @@ public static class DamageChartsMod
         catch (Exception ex) { try { _share?.Hide(); } catch { } ErrorLog.Once("share", ex); }
     }
 
-    // Each frame: Share fight under the end-of-combat summary while the summary is drawn and the fight it
+    // Each frame: Share fight in the end-of-combat summary's title row while the summary is drawn and the fight it
     // shows was written to the run stats file. A new fight resets it. Never counts toward the tick's error limit.
     private static void UpdateShareFight()
     {
@@ -1309,8 +1309,9 @@ public static class DamageChartsMod
             _shareFight.SetFight(lw.Index, lw.Floor);
             var f = _detail!.SummaryFrame;
             var sb = _detail.SummaryShare;
+            var sc = _detail.SummaryClose;
             _shareFight.Update(Input.IsMouseButtonPressed(MouseButton.Left), new Box(f.Position.X, f.Position.Y, f.Size.X, f.Size.Y),
-                new Box(sb.Position.X, sb.Position.Y, sb.Size.X, sb.Size.Y));
+                new Box(sb.Position.X, sb.Position.Y, sb.Size.X, sb.Size.Y), new Box(sc.Position.X, sc.Position.Y, sc.Size.X, sc.Size.Y));
         }
         catch (Exception ex) { try { _shareFight?.Hide(); } catch { } ErrorLog.Once("share fight", ex); }
     }
@@ -1484,7 +1485,11 @@ public static class DamageChartsMod
                     _detail.SummaryMode = true; _detail.SetVisible(true);
                     // This fight's meta (its outcome line, the log's fold key) and icons, even if C was never pressed.
                     _detail.PlayerIcons = _playerIcons; _detail.LiveFight = _fightMeta;
+                    // Share fight sits in the title row only when there's a written fight to share (UpdateShareFight).
+                    _detail.SummaryShareShown = _runStatsFile && RunStatsFile.LastWritten != null;
                     _detail.Render(_tracker.SourceSnapshot(), _playerColors);
+                    // Share fight and its message are drawn over the summary: a press or hover there is theirs.
+                    _detail.MouseCovered = _shareFight != null && _shareFight.IsValid() && _shareFight.Covers(RootMouse());
                     _detail.UpdateMouse(Input.IsMouseButtonPressed(MouseButton.Left));
                     if (_detail.TakeCloseRequest()) { _summaryActive = false; _detail.SetVisible(false); } // ✕ clicked
                     else { ShowDetailTips(); _summaryOnScreen = true; }   // log lines and source rows have hover cards

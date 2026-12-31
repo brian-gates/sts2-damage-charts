@@ -86,13 +86,33 @@ internal static class ShareLayout
 
     public const float StackGap = 12f;   // between Share run and Share fight
 
+    // A message panel's height: its text between two pads, then the Get Spire Sync button (getH, 0 for none) and a pad.
+    public static float MessageH(float textH, float pad, float getH) => pad + textH + pad + (getH > 0f ? getH + pad : 0f);
+
+    // The largest font size from fsMax down to fsMin whose height (heightAt: the message panel's height at a size)
+    // fits `room`; fsMin when none does.
+    public static int FitFont(float room, int fsMax, int fsMin, Func<int, float> heightAt)
+    {
+        int fs = Math.Max(fsMin, fsMax);
+        for (int i = 0; i < 12; i++)
+        {
+            float h = heightAt(fs);
+            if (h <= room || fs <= fsMin) return fs;
+            int next = (int)Math.Floor(fs * Math.Clamp(room / h, 0.5f, 0.95f));
+            fs = Math.Max(fsMin, Math.Min(fs - 1, next));
+        }
+        return fs;
+    }
+
     // Share fight's message panel (w x h) after a fight: inside the summary panel's frame, centred, `pad` above its
     // bottom (over the end of the log), so it never covers the rewards list or the Proceed arrow beside the summary.
-    // Taller than the frame, it keeps its top inside the frame.
-    public static Box InPanel(Box frame, float w, float h, float pad)
+    // Its top never rises above `minTop` (below the title row: the Share square and the close button), nor above the
+    // frame's top pad; too tall for that room, it runs past the frame's bottom instead (the caller shrinks its font
+    // first).
+    public static Box InPanel(Box frame, float w, float h, float pad, float minTop)
     {
         float x = frame.X + (frame.W - w) * 0.5f;
-        float y = Math.Max(frame.Y + pad, frame.Bottom - pad - h);
+        float y = Math.Max(Math.Max(frame.Y + pad, minTop), frame.Bottom - pad - h);
         return new Box(x, y, w, h);
     }
 

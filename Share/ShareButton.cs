@@ -120,6 +120,7 @@ internal sealed class ShareButton
     private int? _fightFloor;
     private Box _anchor;             // Summary spot: the summary panel's frame, in viewport pixels
     private Box _slot;               // Summary spot: Share fight's square in the panel's title row, in viewport pixels
+    private Box _avoid;              // Summary spot: the summary's close button, which the hover label never covers
     private string? _message;        // the panel's text; null = no panel
     private bool _showGetApp;
     private bool _closable;
@@ -146,6 +147,8 @@ internal sealed class ShareButton
     private float _tipStyledScale = -1f;
     private string? _tipFor;
     private float _msgStyledScale = -1f;
+    private int _msgFs;                       // the message's font size as last styled (shrunk to fit the summary)
+    private (float Sc, string? For, Box Anchor, Box Slot) _msgFitKey;   // what _msgFs was fitted to
     private string? _msgStyledFor;
     private bool _closeLit;
 
@@ -245,7 +248,7 @@ internal sealed class ShareButton
     // Called every frame while the game-over screen (or, in the Summary spot, the summary) is on top. `anchor`:
     // the summary panel's frame, `button`: Share fight's square in its title row, both in viewport pixels (Summary
     // spot only).
-    public void Update(bool mouseDown, Box anchor = default, Box button = default)
+    public void Update(bool mouseDown, Box anchor = default, Box button = default, Box avoid = default)
     {
         if (!IsValid()) return;
         try
@@ -253,6 +256,7 @@ internal sealed class ShareButton
             if (!_layer.Visible) _layer.Visible = true;
             _anchor = anchor;
             _slot = button;
+            _avoid = avoid;
             ulong now = Time.GetTicksMsec();
             if (_hiddenAtMs != 0)
             {
@@ -556,31 +560,47 @@ internal sealed class ShareButton
         if (_msg.Visible != showMsg) _msg.Visible = showMsg;
         if (!showMsg) return;
 
-        int fs = (int)Math.Round(20 * sc);
-        if (sc != _msgStyledScale)
+        bool summary = _spot0 != ShareSpot.GameOver;
+        int fsMax = (int)Math.Round(20 * sc);
+        int fsMin = Math.Min(fsMax, Design.Type.Small);
+        // In the Summary spot the panel sits inside the summary's frame, below its title row (the Share square and the
+        // close button), so it is no wider than the frame allows; short of room, its font shrinks (never below
+        // Type.Small) rather than covering the title row.
+        float mw = summary ? Math.Min(420f * sc, Math.Max(0f, _anchor.W - 2f * pad)) : 420f * sc;
+        float minTop = summary ? _slot.Bottom + pad : 0f;
+        float room = summary ? _anchor.Bottom - pad - minTop : float.PositiveInfinity;
+        var fitKey = (sc, _message, summary ? _anchor : default, summary ? _slot : default);
+        bool refit = fitKey != _msgFitKey;
+        if (!ReferenceEquals(_msgStyledFor, _message)) { Th.Text(_msgText, _message!); _msgStyledFor = _message; _msgFs = 0; }
+        float textW = 0f, textH = 0f;
+        // Styles the message at font size f, wraps it and returns the panel's height.
+        float HeightAt(int f)
         {
-            PanelFrame.Apply(_msg, sc);
-            PanelFrame.Apply(_get, sc);
-            UiTheme.Apply(_msgText, fs, UiTheme.Cream);
-            UiTheme.Apply(_getLabel, fs, UiTheme.Gold);
-            _msgStyledScale = sc;
-            _msgStyledFor = null;
+            if (sc != _msgStyledScale || f != _msgFs)
+            {
+                if (sc != _msgStyledScale) { PanelFrame.Apply(_msg, sc); PanelFrame.Apply(_get, sc); _msgStyledScale = sc; }
+                UiTheme.Apply(_msgText, f, UiTheme.Cream);
+                UiTheme.Apply(_getLabel, f, UiTheme.Gold);
+                UiTheme.Apply(_close, f, _closeLit ? UiTheme.Cream : UiTheme.Gray);
+                _msgFs = f;
+            }
+            float closeW0 = _closable ? f + pad : 0f;
+            textW = mw - 2 * pad - closeW0;
+            // Width first: the wrapped line count depends on it. Sizes are only written when they change.
+            if (_msgText.Size.X != textW) _msgText.Size = new Vector2(textW, _msgText.Size.Y);
+            textH = Math.Max(1, _msgText.GetLineCount()) * _msgText.GetLineHeight();
+            return ShareLayout.MessageH(textH, pad, _showGetApp ? 42f * sc : 0f);
         }
+        int fs = refit || _msgFs <= 0 ? ShareLayout.FitFont(room, fsMax, fsMin, HeightAt) : _msgFs;
+        float mh = HeightAt(fs);   // no restyle when FitFont ended on fs
+        _msgFitKey = fitKey;
         bool closeLit = _over == Target.Close;
-        if (_msgStyledFor == null || closeLit != _closeLit)
+        if (closeLit != _closeLit)
         {
             UiTheme.Apply(_close, fs, closeLit ? UiTheme.Cream : UiTheme.Gray);
             _closeLit = closeLit;
         }
-        if (!ReferenceEquals(_msgStyledFor, _message)) { Th.Text(_msgText, _message!); _msgStyledFor = _message; }
 
-        // In the Summary spot the panel sits inside the summary's frame, so it is no wider than the frame allows.
-        float mw = _spot0 == ShareSpot.GameOver ? 420f * sc : Math.Min(420f * sc, Math.Max(0f, _anchor.W - 2f * pad));
-        float closeW = _closable ? fs + pad : 0f;
-        float textW = mw - 2 * pad - closeW;
-        // Width first: the wrapped line count depends on it. Sizes are only written when they change.
-        if (_msgText.Size.X != textW) _msgText.Size = new Vector2(textW, _msgText.Size.Y);
-        float textH = Math.Max(1, _msgText.GetLineCount()) * _msgText.GetLineHeight();
         var textSize = new Vector2(textW, textH);
         if (_msgText.Size != textSize) _msgText.Size = textSize;
         if (_msgText.Position != new Vector2(pad, pad)) _msgText.Position = new Vector2(pad, pad);
@@ -589,24 +609,23 @@ internal sealed class ShareButton
         var closePos = new Vector2(mw - pad - fs, pad * 0.5f);
         if (_closable && _close.Position != closePos) _close.Position = closePos;
 
-        float mh = pad + textH + pad;
         if (_get.Visible != _showGetApp) _get.Visible = _showGetApp;
         if (_showGetApp)
         {
             var getSize = new Vector2(190f * sc, 42f * sc);
-            var getPos = new Vector2(pad, mh);
+            var getPos = new Vector2(pad, pad + textH + pad);
             if (_get.Position != getPos) _get.Position = getPos;
             if (_get.Size != getSize) _get.Size = getSize;
             if (_getLabel.Size != getSize) _getLabel.Size = getSize;
-            mh += getSize.Y + pad;
         }
         var msgSize = new Vector2(mw, mh);
         if (_msg.Size != msgSize) _msg.Size = msgSize;
         // Game-over: above the buttons, never over them or the game's buttons where avoidable (PlacePanel).
-        // Summary: inside the bottom of the summary panel (ShareLayout.InPanel), clear of the rewards and Proceed.
-        var panel = _spot0 == ShareSpot.GameOver
-            ? ShareLayout.PlacePanel(buttons, row, mw, mh, vp.X, vp.Y, sc)
-            : ShareLayout.InPanel(_anchor, mw, mh, pad);
+        // Summary: inside the bottom of the summary panel, below its title row (ShareLayout.InPanel), clear of the
+        // rewards and Proceed.
+        var panel = summary
+            ? ShareLayout.InPanel(_anchor, mw, mh, pad, minTop)
+            : ShareLayout.PlacePanel(buttons, row, mw, mh, vp.X, vp.Y, sc);
         var msgPos = new Vector2(panel.X, panel.Y);
         if (_msg.Position != msgPos) _msg.Position = msgPos;
     }
@@ -726,6 +745,7 @@ internal sealed class ShareButton
         Box others = default;
         if (_run != null && _run.Btn.Visible) others = others.Union(_run.At);
         if (_fight.Btn.Visible) others = others.Union(_fight.At);
+        if (_spot0 == ShareSpot.Summary) others = others.Union(_avoid);
         var at = ShareLayout.PlaceTip(f.At, others, size.X, size.Y, vp.X, vp.Y, sc);
         var pos = new Vector2(at.X, at.Y);
         if (_tip.Size != size) _tip.Size = size;

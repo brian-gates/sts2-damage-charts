@@ -39,7 +39,7 @@ internal static class SummaryLayout
     // The rewards list's right edge (its banner included) as a fraction of the window's width: the panel stays right of it.
     public const float RewardsRight = 0.64f;
 
-    // The frame's distance from the right edge: 28 px, or Share fight's viewport margin when that is wider (at 4K).
+    // The frame's distance from the right edge: 28 px, or the Share buttons' viewport margin when that is wider (at 4K).
     public static float RightInset(float game) => Math.Max(Edge, ShareLayout.Margin * game);
 
     // The panel's left edge for a panel w px wide.
@@ -64,9 +64,9 @@ internal static class SummaryLayout
     // The window px the panel may take in height: the band less its frame (Share fight is inside the panel now).
     public static float RoomH(float vpH, float game) => BandBottom(vpH) - BandTop(vpH) - FrameT - FrameB;
 
-    // The surface scale: the game's resolution scale (as the Share button's) times ui_scale, shrunk so the panel, its
-    // frame and the Share fight button below it fit the window. Short of height, the panel first gets shorter (down
-    // to MinH: a shorter log), and only then smaller.
+    // The surface scale: the game's resolution scale (as the Share button's) times ui_scale, shrunk so the panel and
+    // its frame fit the window. Short of height, the panel first gets shorter (down to MinH: a shorter log), and only
+    // then smaller.
     public static float Scale(float vpW, float vpH, float uiScale)
     {
         float game = Math.Clamp(vpH > 0f ? vpH / 1080f : 1f, 0.75f, 2f);
@@ -76,14 +76,20 @@ internal static class SummaryLayout
         return Math.Max(0.1f, Math.Min(s, Math.Min(byH, byW)));
     }
 
-    public static SummaryPlan Plan(float vpW, float vpH, float uiScale, int dealtCount, int takenCount, bool potions)
+    // Share fight's square is never smaller than this many px at 1080p (times the game's resolution scale): a click
+    // target even at a low ui_scale.
+    public const float MinShare = 24f;
+
+    // `share`: Share fight shows in the title row (its square left of the close button); without it the title gets
+    // the full width and the Share box is empty.
+    public static SummaryPlan Plan(float vpW, float vpH, float uiScale, int dealtCount, int takenCount, bool potions, bool share = true)
     {
         float s = Scale(vpW, vpH, uiScale);
         float game = Math.Clamp(vpH > 0f ? vpH / 1080f : 1f, 0.75f, 2f);
         // The panel's height in layout px: H, or what the band has room for at this scale.
         float H = Math.Max(MinH, Math.Min(SummaryLayout.H, RoomH(vpH, game) / s));
         float w = W * s, h = H * s;
-        // Centred in the band, with the Share button's room under the frame.
+        // Centred in the band.
         float top = BandTop(vpH);
         float y = top + FrameT + Math.Max(0f, (RoomH(vpH, game) - h) * 0.5f);
         var panel = new Box(PanelX(vpW, w, game), y, w, h);
@@ -91,11 +97,18 @@ internal static class SummaryLayout
 
         float pad = Design.Space.PanelPad, close = Design.Icon.Large;
         var closeBox = new Box((W - pad - close) * s, (pad - Design.Space.XS) * s, close * s, close * s);
-        // Share fight: an icon-only gold square the close button's size, just left of it in the title row.
-        var shareBox = new Box(closeBox.X - (Design.Space.S + close) * s, closeBox.Y, close * s, close * s);
-        var title = new Box(pad * s, pad * s, shareBox.X - Design.Space.S * s - pad * s, LineH(Design.Type.Title) * s);
+        // Share fight: an icon-only gold square the close button's size (at least MinShare), just left of it, centred
+        // on its row (kept inside the panel's top when MinShare makes it the taller).
+        float side = Math.Max(close * s, MinShare * game);
+        var shareBox = share
+            ? new Box(closeBox.X - Design.Space.S * s - side, Math.Max(0f, closeBox.CenterY - side * 0.5f), side, side)
+            : default;
+        float titleRight = share ? shareBox.X : closeBox.X;
+        var title = new Box(pad * s, pad * s, titleRight - Design.Space.S * s - pad * s, LineH(Design.Type.Title) * s);
 
+        // The column headings start under the title row, and under Share fight when MinShare makes it taller.
         float headY = pad + LineH(Design.Type.Title) + Design.Space.M;
+        if (share) headY = Math.Max(headY, shareBox.Bottom / s + Design.Space.XS);
         float rowsTop = headY + LineH(Design.Type.Heading) + Design.Space.XS;
         float colW = (W - 2f * pad - Design.Space.M) * 0.5f;
         var dealt = Column(pad, colW, s);
