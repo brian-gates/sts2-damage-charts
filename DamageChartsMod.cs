@@ -1308,7 +1308,9 @@ public static class DamageChartsMod
             }
             _shareFight.SetFight(lw.Index, lw.Floor);
             var f = _detail!.SummaryFrame;
-            _shareFight.Update(Input.IsMouseButtonPressed(MouseButton.Left), new Box(f.Position.X, f.Position.Y, f.Size.X, f.Size.Y));
+            var sb = _detail.SummaryShare;
+            _shareFight.Update(Input.IsMouseButtonPressed(MouseButton.Left), new Box(f.Position.X, f.Position.Y, f.Size.X, f.Size.Y),
+                new Box(sb.Position.X, sb.Position.Y, sb.Size.X, sb.Size.Y));
         }
         catch (Exception ex) { try { _shareFight?.Hide(); } catch { } ErrorLog.Once("share fight", ex); }
     }

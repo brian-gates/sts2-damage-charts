@@ -9,8 +9,8 @@ namespace STS2_DamageCharts.Charts;
 // Pure (unit-tested) layout of the end-of-combat summary (surface S3): a panel right of the rewards list (the left
 // edge holds the player frames in multiplayer) with the title
 // and close button, the local player's Dealt and Taken source columns, the potions row, then the shared combat log
-// (CombatLogView) filling the rest. Share fight sits under the panel (ShareLayout.PlaceNear), so the panel leaves
-// room for it. Panel boxes are viewport px; everything inside is panel-local px (the view's container).
+// (CombatLogView) filling the rest. Share fight is an icon-only gold square in the title row, left of the close
+// button (the Share box), drawn by ShareButton over the panel. Panel boxes are viewport px; everything inside is panel-local px (the view's container).
 
 // One source column (rule B4): icon, name (ellipsized), the number right-aligned just left of the bar, and the bars
 // all starting at one x.
@@ -19,7 +19,7 @@ internal readonly record struct SourceColumn(float X, float W, float IconX, floa
 
 internal readonly record struct SummaryPlan(
     float Scale, Box Panel, Box Frame,
-    Box Title, Box Close,
+    Box Title, Box Close, Box Share,
     float HeadY, float RowsTop, float RowH, SourceColumn Dealt, SourceColumn Taken,
     int DealtShown, bool DealtMore, int TakenShown, bool TakenMore,
     Box Potions, float LogHeadY, Box Log);
@@ -32,7 +32,7 @@ internal static class SummaryLayout
     public const float FrameL = 12f, FrameT = 8f, FrameR = 35f, FrameB = 18f;
     public const int MaxRows = 10;
 
-    // The band of the window's height the panel and Share fight stay inside: under the game's top bar, and above the
+    // The band of the window's height the panel stays inside: under the game's top bar, and above the
     // rewards screen's Proceed / Skip arrow, which sits at the right edge from about 70% of the height down.
     public const float TopBar = 0.09f, ProceedTop = 0.69f;
 
@@ -61,8 +61,8 @@ internal static class SummaryLayout
         + Design.Space.XS + 3f * RowH + Design.Space.S + RowH + Design.Space.M + Design.Space.XS + LogHeadH + LogMinH
         + Design.Space.PanelPad;
 
-    // The window px the panel may take in height: the band less its frame and the Share button's room.
-    public static float RoomH(float vpH, float game) => BandBottom(vpH) - BandTop(vpH) - FrameT - FrameB - ShareBelow(game);
+    // The window px the panel may take in height: the band less its frame (Share fight is inside the panel now).
+    public static float RoomH(float vpH, float game) => BandBottom(vpH) - BandTop(vpH) - FrameT - FrameB;
 
     // The surface scale: the game's resolution scale (as the Share button's) times ui_scale, shrunk so the panel, its
     // frame and the Share fight button below it fit the window. Short of height, the panel first gets shorter (down
@@ -75,9 +75,6 @@ internal static class SummaryLayout
         float byW = (vpW * (1f - RewardsRight) - RightInset(game) - FrameR - FrameL) / W;
         return Math.Max(0.1f, Math.Min(s, Math.Min(byH, byW)));
     }
-
-    // Room under the frame for Share fight: PlaceNear's gap, the button and the viewport margin.
-    public static float ShareBelow(float shareScale) => (10f + ShareLayout.ButtonH + ShareLayout.Margin) * shareScale;
 
     public static SummaryPlan Plan(float vpW, float vpH, float uiScale, int dealtCount, int takenCount, bool potions)
     {
@@ -94,7 +91,9 @@ internal static class SummaryLayout
 
         float pad = Design.Space.PanelPad, close = Design.Icon.Large;
         var closeBox = new Box((W - pad - close) * s, (pad - Design.Space.XS) * s, close * s, close * s);
-        var title = new Box(pad * s, pad * s, closeBox.X - Design.Space.S * s - pad * s, LineH(Design.Type.Title) * s);
+        // Share fight: an icon-only gold square the close button's size, just left of it in the title row.
+        var shareBox = new Box(closeBox.X - (Design.Space.S + close) * s, closeBox.Y, close * s, close * s);
+        var title = new Box(pad * s, pad * s, shareBox.X - Design.Space.S * s - pad * s, LineH(Design.Type.Title) * s);
 
         float headY = pad + LineH(Design.Type.Title) + Design.Space.M;
         float rowsTop = headY + LineH(Design.Type.Heading) + Design.Space.XS;
@@ -117,7 +116,7 @@ internal static class SummaryLayout
         float logHead = colBottom + potH + Design.Space.M + Design.Space.XS;
         float listTop = logHead + LogHeadH;
         var log = new Box(pad * s, listTop * s, (W - 2f * pad) * s, (H - pad - listTop) * s);
-        return new SummaryPlan(s, panel, frame, title, closeBox, headY * s, rowsTop * s, RowH * s, dealt, taken,
+        return new SummaryPlan(s, panel, frame, title, closeBox, shareBox, headY * s, rowsTop * s, RowH * s, dealt, taken,
             dShown, dMore, tShown, tMore, pot, logHead * s, log);
     }
 

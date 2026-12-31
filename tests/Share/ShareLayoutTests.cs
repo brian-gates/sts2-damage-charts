@@ -14,8 +14,9 @@ public class ShareLayoutTests
     public void RunSitsRightOfTheRowAndFightDirectlyUnderIt()
     {
         var (run, fight) = ShareLayout.Pair(MainMenu, 1920, 1080, 1f);
-        Assert.Equal(new Box(1102, 909, 220, 60), run);
-        Assert.Equal(new Box(1102, 909 + 60 + 12, 220, 60), fight);
+        // Icon-only squares, ButtonH on a side.
+        Assert.Equal(new Box(1102, 909, 60, 60), run);
+        Assert.Equal(new Box(1102, 909 + 60 + 12, 60, 60), fight);
     }
 
     [Fact]
@@ -24,7 +25,7 @@ public class ShareLayoutTests
         var row = new Box(1245, 1365, 390, 87);   // Continue at 2880x1620
         var (run, fight) = ShareLayout.Pair(row, 2880, 1620, 1.5f);
         Assert.Equal(1245 + 390 + 36, run.X);
-        Assert.Equal(new Box(run.X, run.Bottom + 18, 330, 90), fight);
+        Assert.Equal(new Box(run.X, run.Bottom + 18, 90, 90), fight);
     }
 
     [Fact]
@@ -33,7 +34,7 @@ public class ShareLayoutTests
         // The row is every button at rest, shown or not, so each page of the screen gets this same spot.
         var row = ShareLayout.Row(Rests);
         var page = ShareLayout.Pair(row, 1920, 1080, 1f);
-        Assert.Equal(new Box(1114, 909, 220, 60), page.Run);
+        Assert.Equal(new Box(1114, 909, 60, 60), page.Run);
         Assert.False(page.Run.Intersects(MainMenu) || page.Run.Intersects(Continue) || page.Run.Intersects(Rests[3]));
         Assert.False(page.Fight.Intersects(page.Run));
     }
@@ -124,48 +125,65 @@ public class ShareLayoutTests
     }
 
     [Fact]
-    public void IconAndLabelAreCentredAsAPair()
+    public void GlyphIsCentredInTheSquare()
     {
-        // 220x60 button, 18 px glyph, 9 px gap, 100 px of text: the pair is 127 wide.
-        var (x, y, shift) = ShareLayout.IconRow(220, 60, 18, 9, 100);
-        Assert.Equal(46.5f, x);
-        Assert.Equal(21f, y);
-        Assert.Equal(13.5f, shift);
-        // The text's centre (label centred in the button, then shifted) sits right after the glyph and gap.
-        float textLeft = 220 / 2f + shift - 100 / 2f;
-        Assert.Equal(x + 18 + 9, textLeft);
-        Assert.Equal(220 - (textLeft + 100), x);   // equal margins either side
-        Assert.Equal((0f, 0f, 0f), ShareLayout.IconRow(220, 60, 0, 9, 100));
-        Assert.Equal((0f, 0f, 0f), ShareLayout.IconRow(220, 60, float.NaN, 9, 100));
+        var (x, y, side) = ShareLayout.GlyphBox(60, 60);
+        Assert.Equal(36f, side, 3);
+        Assert.Equal(12f, x, 3);
+        Assert.Equal(12f, y, 3);
+        var (x2, y2, side2) = ShareLayout.GlyphBox(80, 40);   // a wide box: sized by the shorter side, centred
+        Assert.Equal(24f, side2, 3);
+        Assert.Equal(28f, x2, 3);
+        Assert.Equal(8f, y2, 3);
+        Assert.Equal((0f, 0f, 0f), ShareLayout.GlyphBox(0, 60));
+        Assert.Equal((0f, 0f, 0f), ShareLayout.GlyphBox(float.NaN, 60));
     }
 
     [Fact]
-    public void IconIsAboutTheCapHeightAndScales()
-    {
-        Assert.Equal(18.2f, ShareLayout.IconSize(26), 3);
-        Assert.Equal(2 * ShareLayout.IconSize(26), ShareLayout.IconSize(52), 3);
-        Assert.Equal(0f, ShareLayout.IconSize(0));
-        Assert.Equal(0f, ShareLayout.IconSize(float.PositiveInfinity));
-    }
-
-    [Fact]
-    public void GlyphHasOneNodeLeftAndTwoRightInsideItsSquare()
+    public void GlyphIsAnOpenTopBoxWithAnArrowRisingOutOfIt()
     {
         var g = ShareLayout.ShareGlyph(20);
-        Assert.True(g.LX < g.TX && g.TX == g.BX);           // left node, two on the right
-        Assert.True(g.TY < g.LY && g.LY < g.BY);            // top, middle, bottom
-        Assert.Equal(10f, g.LY);
-        Assert.Equal(g.LY - g.TY, g.BY - g.LY, 3);           // symmetric about the middle
-        foreach (var (cx, cy) in new[] { (g.LX, g.LY), (g.TX, g.TY), (g.BX, g.BY) })
-        {
-            Assert.InRange(cx - g.Radius, -0.001f, 20.001f);
-            Assert.InRange(cx + g.Radius, -0.001f, 20.001f);
-            Assert.InRange(cy - g.Radius, -0.001f, 20.001f);
-            Assert.InRange(cy + g.Radius, -0.001f, 20.001f);
-        }
-        Assert.True(g.Line >= 1f && g.Line < 2 * g.Radius);
+        // The box: left of right, its open top above its bottom, the gap centred on the shaft and inside the box.
+        Assert.True(g.BoxL < g.GapL && g.GapL < g.ShaftX && g.ShaftX < g.GapR && g.GapR < g.BoxR);
+        Assert.Equal(g.ShaftX - g.GapL, g.GapR - g.ShaftX, 3);
+        Assert.Equal(10f, g.ShaftX, 3);
+        Assert.Equal(g.BoxL, 20 - g.BoxR, 3);                     // symmetric
+        Assert.True(g.BoxTop < g.BoxBottom);
+        // The arrow: its tip above the box, its shaft ending inside it, the head pointing up from the tip.
+        Assert.True(g.ShaftTop < g.BoxTop && g.BoxTop < g.ShaftBottom && g.ShaftBottom < g.BoxBottom);
+        Assert.True(g.HeadDX > 0 && g.HeadDY > 0);
+        Assert.True(g.ShaftTop + g.HeadDY < g.BoxTop);              // the head clears the box
+        Assert.True(g.GapR - g.GapL > g.Line);                      // the gap is wider than a stroke
+        // Every stroke (half its width included) stays inside the square.
+        float h = g.Line / 2;
+        foreach (var v in new[] { g.BoxL - h, g.BoxR + h, g.ShaftTop - h, g.BoxBottom + h, g.ShaftX - g.HeadDX - h, g.ShaftX + g.HeadDX + h })
+            Assert.InRange(v, -0.001f, 20.001f);
         Assert.Equal(default, ShareLayout.ShareGlyph(0));
-        Assert.Equal(2 * g.Radius, ShareLayout.ShareGlyph(40).Radius, 3);
+        Assert.Equal(default, ShareLayout.ShareGlyph(float.PositiveInfinity));
+        Assert.Equal(2 * g.BoxR, ShareLayout.ShareGlyph(40).BoxR, 3);  // scales
+    }
+
+    [Fact]
+    public void SummaryMessageSitsInsideTheBottomOfTheSummaryFrame()
+    {
+        var frame = new Box(1300, 100, 560, 640);
+        var m = ShareLayout.InPanel(frame, 420, 80, 12);
+        Assert.Equal(new Box(1370, 740 - 12 - 80, 420, 80), m);
+        // Taller than the frame: its top stays inside.
+        Assert.Equal(112f, ShareLayout.InPanel(frame, 420, 900, 12).Y);
+    }
+
+    [Fact]
+    public void TipSitsByItsButtonClearOfBothButtons()
+    {
+        var (run, fight) = ShareLayout.Pair(MainMenu, 1920, 1080, 1f);
+        var both = run.Union(fight);
+        foreach (var b in new[] { run, fight })
+        {
+            var tip = ShareLayout.PlaceTip(b, both, 120, 36, 1920, 1080, 1f);
+            Assert.False(tip.Intersects(run) || tip.Intersects(fight), $"tip {tip} covers a button");
+            Assert.True(tip.X >= 0 && tip.Y >= 0 && tip.Right <= 1920 && tip.Bottom <= 1080);
+        }
     }
 
     // The resting rects at 1920x1080: Continue, Leaderboard (same spot), Main Menu, View Run.

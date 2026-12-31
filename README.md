@@ -52,14 +52,15 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
   the line and taken below, boss and elite fights are marked with their icons, and floors without a fight or still
   ahead are dashed. Hover a source row, "Everything else" or a fight for details. Click a fight
   to open its fight screen (with arrows to the previous and next fight).
-- **Share** (victory and death screens): a Share button that makes the run public on
+- **Share** (victory and death screens): a Share button (a gold square with the share icon; hover it for its
+  name) that makes the run public on
   [Spire Sync](https://spiresync.app/) and copies its link. Works with Spire Sync 0.3.3 or later,
   running and signed in; otherwise the button says what to do (open Spire Sync, or sign in to it). The
   mod itself makes no network calls: it reads the status file Spire Sync keeps in the game's user data
   folder and hands the run to the app.
   **Share fight** shares a single fight: each fight has its own page on Spire Sync with its hit-by-hit
-  log and a link preview. The button sits under the end-of-combat summary, and on the victory and death
-  screens next to Share for the run's last fight. It copies the fight's link as soon as Spire Sync
+  log and a link preview. The button sits in the end-of-combat summary's title row, left of its close button
+  (its messages show inside the summary), and on the victory and death screens under Share for the run's last fight. It copies the fight's link as soon as Spire Sync
   confirms the fight has reached the site (needs a Spire Sync version that shares fights; an older one
   is asked to update).
 - **Game-native look**: uses the game's own fonts, icons, hover-tip frames, scrollbars and shaders

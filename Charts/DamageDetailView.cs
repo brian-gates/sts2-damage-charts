@@ -130,8 +130,10 @@ internal sealed partial class DamageDetailView
     // When true, render as an end-of-combat summary (compact, click-through over rewards).
     public bool SummaryMode;
     // The summary panel's frame in viewport pixels, as of the last summary render; empty
-    // otherwise. Share fight sits under it.
+    // otherwise. Share fight's message panel sits inside its bottom.
     public Rect2 SummaryFrame { get; private set; }
+    // Share fight's square in the summary's title row (SummaryLayout's Share box) in viewport pixels; empty otherwise.
+    public Rect2 SummaryShare { get; private set; }
     // When true, the full-screen takeover is the run recap (titled "Run Recap"; fight dividers between the
     // fights' round cards). Only meaningful when !SummaryMode.
     public bool RecapMode;
@@ -466,7 +468,7 @@ internal sealed partial class DamageDetailView
             if (!full)
             {
                 // The summary's own scale (SummaryLayout: the game's resolution scale x ui_scale, shrunk to fit the
-                // window with Share fight below).
+                // window; Share fight sits in its title row).
                 _summaryPlan = SummaryLayout.Plan(vp.X, vp.Y, UiScaleMul, ps.Dealt.Count, ps.Taken.Count, ps.Potions.Count > 0);
                 _fontScale = _summaryPlan.Scale;
             }
@@ -508,6 +510,8 @@ internal sealed partial class DamageDetailView
             if (!full) { _bg.SetPosition(Vector2.Zero); _bg.SetSize(new Vector2(_w, _h)); }
             if (!full) PanelFrame.Apply(_bg, _fontScale);
             SummaryFrame = full ? new Rect2() : new Rect2(_container.Position, new Vector2(_w, _h));
+            SummaryShare = full || !SummaryMode ? new Rect2()
+                : new Rect2(_container.Position + new Vector2(_summaryPlan.Share.X, _summaryPlan.Share.Y), new Vector2(_summaryPlan.Share.W, _summaryPlan.Share.H));
             _barLayer.SetSize(new Vector2(_w, _h));
             _boxLayer.SetSize(new Vector2(_w, _h));
 

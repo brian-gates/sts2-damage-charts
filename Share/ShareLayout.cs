@@ -25,10 +25,11 @@ internal readonly record struct Box(float X, float Y, float W, float H)
 // Where the Share buttons go. On the game-over screen they sit beside the game's own button row (Continue,
 // then Main Menu / Leaderboard), which the game places bottom-centre below its run summary / leaderboard
 // panel, so they read as part of that row. After a fight, Share fight sits by the combat summary panel.
-// Sizes are 1080p pixels times `scale`.
+// Sizes are 1080p pixels times `scale`. Every Share button is an icon-only gold square (the share glyph, its name in a
+// hover label); after a fight Share fight sits inside the summary panel's title row (SummaryLayout's Share box).
 internal static class ShareLayout
 {
-    public const float ButtonW = 220f, ButtonH = 60f;
+    public const float ButtonH = 60f, ButtonW = ButtonH;   // a square
     public const float Gap = 24f;      // between the game's buttons and ours
     public const float Margin = 24f;   // to the viewport edge
 
@@ -85,6 +86,16 @@ internal static class ShareLayout
 
     public const float StackGap = 12f;   // between Share run and Share fight
 
+    // Share fight's message panel (w x h) after a fight: inside the summary panel's frame, centred, `pad` above its
+    // bottom (over the end of the log), so it never covers the rewards list or the Proceed arrow beside the summary.
+    // Taller than the frame, it keeps its top inside the frame.
+    public static Box InPanel(Box frame, float w, float h, float pad)
+    {
+        float x = frame.X + (frame.W - w) * 0.5f;
+        float y = Math.Max(frame.Y + pad, frame.Bottom - pad - h);
+        return new Box(x, y, w, h);
+    }
+
     // A w x h box by `anchor`: below it (left edges aligned), right of it (bottom edges aligned), then above it
     // (left edges aligned). The first that fits the viewport and covers neither `avoid` nor the anchor wins;
     // else the clamped one that overlaps them least. Share fight under the end-of-combat summary (anchor and
@@ -128,30 +139,33 @@ internal static class ShareLayout
         return b with { X = float.IsFinite(x) ? x : m, Y = float.IsFinite(y) ? y : m };
     }
 
-    // ----- The share glyph beside the label -----
+    // ----- The share glyph: an open-top box with an arrow rising out of it -----
 
-    // The glyph's square side for a label font size: about the font's cap height (Kreon's caps are ~0.7 em).
-    public static float IconSize(float fontSize) => fontSize > 0f && float.IsFinite(fontSize) ? fontSize * 0.7f : 0f;
-
-    // Glyph then label, the pair centred in the button and the glyph centred vertically. Returns the glyph's
-    // top-left and how far the (full-width, centre-aligned) label shifts right to make room for it.
-    public static (float IconX, float IconY, float LabelShift) IconRow(float btnW, float btnH, float icon, float gap, float textW)
+    // The glyph's square inside a w x h button, centred: 60% of the button's shorter side. Returns its top-left and side.
+    public static (float X, float Y, float Side) GlyphBox(float btnW, float btnH)
     {
-        if (!(icon > 0f) || !float.IsFinite(icon)) return (0f, 0f, 0f);
-        float pair = icon + gap + Math.Max(0f, textW);
-        return ((btnW - pair) * 0.5f, (btnH - icon) * 0.5f, (icon + gap) * 0.5f);
+        float side = Math.Min(btnW, btnH) * 0.6f;
+        if (!(side > 0f) || !float.IsFinite(side)) return (0f, 0f, 0f);
+        return ((btnW - side) * 0.5f, (btnH - side) * 0.5f, side);
     }
 
-    // The common share symbol in a `size` square: a node on the left, two on the right (top and bottom), with a
-    // line from the left one to each. Radius and line width scale with the size.
-    public readonly record struct Glyph(float LX, float LY, float TX, float TY, float BX, float BY, float Radius, float Line);
+    // In a `size` square: the box's sides, bottom and top (its top open around the shaft: GapL..GapR), the shaft from
+    // ShaftTop (the arrow's tip) down into the box, and the head's two strokes from the tip (HeadDX out, HeadDY down).
+    public readonly record struct Glyph(float Line, float BoxL, float BoxR, float BoxTop, float BoxBottom,
+        float GapL, float GapR, float ShaftX, float ShaftTop, float ShaftBottom, float HeadDX, float HeadDY);
 
     public static Glyph ShareGlyph(float size)
     {
         if (!(size > 0f) || !float.IsFinite(size)) return default;
-        float r = size * 0.16f;
-        return new Glyph(r, size * 0.5f, size - r, r, size - r, size - r, r, Math.Max(1f, size * 0.09f));
+        float line = Math.Max(1f, size * 0.1f), half = line * 0.5f, cx = size * 0.5f;
+        float gap = size * 0.12f, head = size * 0.2f;
+        return new Glyph(line, size * 0.2f, size * 0.8f, size * 0.42f, size - half,
+            cx - gap, cx + gap, cx, half, size * 0.66f, head, head);
     }
+
+    // A hover label (w x h) for a button: below it, else right of it, else above (PlaceNear), clear of every button.
+    public static Box PlaceTip(Box button, Box buttons, float w, float h, float vpW, float vpH, float scale) =>
+        PlaceNear(button, buttons.Union(button), w, h, vpW, vpH, scale);
 
     // The first-appearance glow: 0..1 strength `ms` after the button appeared. Pulses PulsePeriodMs, fades
     // out over the last FadeMs, and is 0 from PulseMs on (then the button is static).
