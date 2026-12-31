@@ -1,4 +1,5 @@
 using System;
+using STS2_DamageCharts.Forecast;
 using STS2_DamageCharts.Share;
 using STS2_DamageCharts.Tracking;
 using STS2_DamageCharts.Ui;
@@ -44,7 +45,9 @@ internal static class SummaryLayout
     // The panel's left edge for a panel w px wide.
     public static float PanelX(float vpW, float w, float game) => vpW - RightInset(game) - FrameR - w;
 
-    public static float BandTop(float vpH) => Math.Max(MinTop, vpH * TopBar);
+    // Under the game's top bar and under its build watermark (version, seed, MODDED, HASH), which the game draws in the
+    // top-right corner the panel now shares; the band's top is the reserved corner's bottom (ForecastLayout.Watermark).
+    public static float BandTop(float vpH) => Math.Max(MinTop, Math.Max(vpH * TopBar, ForecastLayout.Watermark(0f, vpH).Bottom));
     public static float BandBottom(float vpH) => vpH * ProceedTop;
 
     public static float LineH(int size) => size * 1.4f;     // a label's line box per px of type size (layout px)

@@ -98,8 +98,10 @@ public class LayoutRulesTests
         var rewards = new Box(vw * 0.37f, vh * 0.2f, vw * 0.26f, vh * 0.6f);
         var topBar = new Box(0, 0, vw, vh * 0.08f);
         var proceed = new Box(vw * 0.82f, vh * 0.7f, vw * 0.18f, vh * 0.12f);
+        // The game's build watermark (version, seed, MODDED, HASH) in the top-right corner (raava test of PR #98).
+        var watermark = ForecastLayout.Watermark(vw, vh);
         foreach (var (what, box) in new[] { ("summary", p.Frame), ("Share fight", share) })
-            foreach (var (name, game2) in new[] { ("the player frames", players), ("the rewards list", rewards), ("the top bar", topBar), ("the Proceed arrow", proceed) })
+            foreach (var (name, game2) in new[] { ("the player frames", players), ("the rewards list", rewards), ("the top bar", topBar), ("the Proceed arrow", proceed), ("the game's watermark", watermark) })
                 Assert.False(Overlaps(box, game2), $"{at}: the {what} {box} covers {name} {game2}");
 
         // Inside the panel (panel-local px).
