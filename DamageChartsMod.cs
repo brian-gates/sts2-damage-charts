@@ -872,13 +872,13 @@ public static class DamageChartsMod
     // Fur Coat (Ancient relic) deals no damage: in the fights it marked on the map it sets each enemy to 1 HP with
     // CreatureCmd.SetCurrentHp, in BeforeCombatStart and again for any enemy added mid-fight. Those drops reach
     // OnHpChanged untagged, so they came out as Unknown. Tag the enemies by reference (like Doom) with the relic's
-    // name and icon, credited to its holder. Only in a marked fight and only enemies above 1 HP, so no tag is left
-    // behind to label a later HP change.
+    // name and icon, credited to its holder. Only in a marked fight and only enemies above 1 HP that we're subscribed
+    // to, so no tag is left behind to label a later HP change.
     private static void FurCoatStartPrefix(object __instance)
     {
         try
         {
-            if (FurCoatTag(__instance) is not { } fc) return;
+            if (FurCoatTag(__instance) is not { } fc || !CatchUpCombat()) return;
             var (tag, holder) = fc;
             foreach (var c in holder.CombatState?.HittableEnemies ?? (IReadOnlyList<Creature>)Array.Empty<Creature>())
                 TagFurCoat(c, tag, holder);
@@ -891,15 +891,34 @@ public static class DamageChartsMod
         try
         {
             if (creature == null || creature.Side != CombatSide.Enemy) return;
-            if (FurCoatTag(__instance) is { } fc) TagFurCoat(creature, fc.Tag, fc.Holder);
+            if (FurCoatTag(__instance) is not { } fc || !CatchUpCombat()) return;
+            Subscribe(creature);   // a summon joins mid-frame; Tick would only subscribe to it next frame
+            TagFurCoat(creature, fc.Tag, fc.Holder);
         }
         catch { }
     }
 
     private static void TagFurCoat(Creature c, (string Label, string? Icon, Player? Owner, string? Id) tag, Creature holder)
     {
-        if (c != null && c.IsAlive && c.CurrentHp > 1)
+        // Only a creature whose HP we're subscribed to: else the drop is never seen and the tag would linger.
+        if (c != null && c.IsAlive && c.CurrentHp > 1 && _subs.ContainsKey(c))
             _pending[c] = (tag.Label, holder, tag.Icon, _frame, tag.Id, HpTag.Damage);
+    }
+
+    // The coat acts the moment the fight starts (BeforeCombatStart runs right after IsInProgress turns true) or the
+    // moment a summon joins, before the polled Tick has run the combat-start edge or subscribed to new creatures.
+    // Run both now so the HP drop is seen and its tag isn't cleared by a late OnCombatStart. False: not in combat.
+    private static bool CatchUpCombat()
+    {
+        if (_disabled || !SafeIsInCombat()) return false;
+        if (!_combatLast)
+        {
+            try { OnCombatStart(); }
+            catch (Exception ex) { GD.PrintErr($"[STS2 Damage] lifecycle error: {ex.Message}"); }
+            _combatLast = true;
+        }
+        if (SafeCombatState() is { } cs) SubscribeNewCreatures(cs);
+        return true;
     }
 
     // The relic's source and its holder's creature, when this fight is one of the coat's marked rooms; else null.
