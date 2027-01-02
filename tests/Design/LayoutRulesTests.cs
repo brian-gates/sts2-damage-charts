@@ -72,11 +72,36 @@ public class LayoutRulesTests
             yield return new[] { w[0], w[1], w[2], 0, 0, false };       // nothing dealt or taken
             yield return new[] { w[0], w[1], w[2], 25, 14, true };      // long fight, every row capped
         }
+        // Small summaries (ui_scale below 1): the title row and the message have the least room.
+        foreach (var (w, h) in new[] { (1280f, 720f), (1920f, 1080f), (3840f, 2160f) })
+            foreach (var ui in new[] { 0.5f, 0.75f })
+                yield return new object[] { w, h, ui, 25, 14, true };
+    }
+
+    // Share fight's message in the summary as the game places it: anchored on the panel, width panel - 2 pad, its
+    // text wrapped (about half an em per character, 1.25 em lines) at the largest font that fits below the title row.
+    private static Box SummaryMessage(SummaryPlan p, Box shareAt, float sc, string text, bool getApp)
+    {
+        float pad = 12f * sc;
+        float mw = Math.Min(420f * sc, Math.Max(0f, p.Panel.W - 2f * pad));
+        float minTop = shareAt.Bottom + pad;
+        float room = p.Panel.Bottom - pad - minTop;
+        float HeightAt(int fs)
+        {
+            float textW = mw - 2f * pad - (fs + pad);
+            int perLine = Math.Max(1, (int)(textW / (fs * 0.5f)));
+            int lines = (text.Length + perLine - 1) / perLine;
+            return ShareLayout.MessageH(lines * fs * 1.25f, pad, getApp ? 42f * sc : 0f);
+        }
+        int fsMax = (int)Math.Round(20 * sc);
+        int fs = ShareLayout.FitFont(room, fsMax, Math.Min(fsMax, Design.Type.Small), HeightAt);
+        Assert.True(fs >= Math.Min(fsMax, Design.Type.Small));
+        return ShareLayout.InPanel(p.Panel, mw, HeightAt(fs), pad, minTop);
     }
 
     [Theory]
     [MemberData(nameof(SummaryCases))]
-    public void SummaryFitsTheWindowWithShareFightBelow(float vw, float vh, float ui, int dealt, int taken, bool potions)
+    public void SummaryFitsTheWindowWithShareFightInside(float vw, float vh, float ui, int dealt, int taken, bool potions)
     {
         var p = SummaryLayout.Plan(vw, vh, ui, dealt, taken, potions);
         float s = p.Scale;
@@ -85,12 +110,28 @@ public class LayoutRulesTests
         AllInside(at, window, ("panel", p.Panel), ("frame", p.Frame));
         Assert.True(Inside(p.Panel, p.Frame), $"G3 {at}: the panel is outside its frame");
 
-        // Share fight goes where ShareButton puts it: under the frame, inside the window, clear of the frame.
+        // Share fight is an icon-only square in the title row, left of the close button (checked inside the panel
+        // below); its message panel goes inside the panel below the title row, so neither ever covers the game's screen.
         float game = Math.Clamp(vh / 1080f, 0.75f, 2f);
-        var share = ShareLayout.PlaceNear(p.Frame, p.Frame, ShareLayout.ButtonW * 0.75f * game, ShareLayout.ButtonH * 0.75f * game, vw, vh, game);
-        Assert.True(share.Y >= p.Frame.Bottom - Eps, $"{at}: Share fight {share} is not under the frame {p.Frame}");
-        Assert.True(Inside(share, new Box(0, 0, vw, vh)), $"G3 {at}: Share fight {share} is outside the window");
-        Assert.False(Overlaps(share, p.Frame), $"G2 {at}: Share fight overlaps the summary");
+        var shareAt = new Box(p.Panel.X + p.Share.X, p.Panel.Y + p.Share.Y, p.Share.W, p.Share.H);
+        var closeAt = new Box(p.Panel.X + p.Close.X, p.Panel.Y + p.Close.Y, p.Close.W, p.Close.H);
+        var message = SummaryMessage(p, shareAt, game, ShareAction.NeedAppText, getApp: true);
+        Assert.True(message.Y >= shareAt.Bottom - Eps && message.Y >= closeAt.Bottom - Eps,
+            $"{at}: Share fight's message {message} covers the title row (Share {shareAt}, close {closeAt})");
+        Assert.True(Inside(message, p.Panel), $"{at}: Share fight's message {message} is outside the summary {p.Panel}");
+        Assert.True(p.Share.W >= p.Close.W - Eps && p.Share.W >= SummaryLayout.MinShare * game - Eps, $"{at}: Share fight {p.Share.W} px is too small a target");
+        Assert.True(p.Share.Y <= p.Close.CenterY && p.Close.CenterY <= p.Share.Bottom, $"{at}: Share fight isn't in the close button's row");
+        Assert.True(p.Share.Right <= p.Close.X - Eps, $"{at}: Share fight isn't left of the close button");
+        Assert.True(p.Title.Right <= p.Share.X - Eps, $"{at}: the title runs under Share fight");
+        // Without Share fight the title gets its room, up to the close button.
+        var bare = SummaryLayout.Plan(vw, vh, ui, dealt, taken, potions, share: false);
+        Assert.True(bare.Share.IsEmpty && bare.Title.W > p.Title.W && bare.Title.Right <= bare.Close.X - Eps, $"{at}: without Share fight the title {bare.Title} doesn't widen");
+
+        // Share fight's hover label: by the button, in the window, off the close button and the top bar.
+        var tip = ShareLayout.PlaceTip(shareAt, closeAt, 130f * game, 38f * game, vw, vh, game);
+        Assert.True(Inside(tip, window), $"{at}: Share fight's label {tip} leaves the window");
+        Assert.False(tip.Intersects(closeAt) || tip.Intersects(shareAt), $"{at}: Share fight's label {tip} covers a button");
+        Assert.False(tip.Intersects(new Box(0, 0, vw, SummaryLayout.BandTop(vh))), $"{at}: Share fight's label {tip} covers the top bar");
 
         // The game's own screen: the left third holds the player frames in multiplayer, the rewards list is centred,
         // the top bar runs along the top and the Proceed / Skip arrow fills the bottom right corner.
@@ -100,7 +141,7 @@ public class LayoutRulesTests
         var proceed = new Box(vw * 0.82f, vh * 0.7f, vw * 0.18f, vh * 0.12f);
         // The game's build watermark (version, seed, MODDED, HASH) in the top-right corner (raava test of PR #98).
         var watermark = ForecastLayout.Watermark(vw, vh);
-        foreach (var (what, box) in new[] { ("summary", p.Frame), ("Share fight", share) })
+        foreach (var (what, box) in new[] { ("summary", p.Frame), ("Share fight", shareAt), ("Share fight's message", message) })
             foreach (var (name, game2) in new[] { ("the player frames", players), ("the rewards list", rewards), ("the top bar", topBar), ("the Proceed arrow", proceed), ("the game's watermark", watermark) })
                 Assert.False(Overlaps(box, game2), $"{at}: the {what} {box} covers {name} {game2}");
 
@@ -114,7 +155,7 @@ public class LayoutRulesTests
         var logHead = new Box(p.Log.X, p.LogHeadY, p.Log.W, p.Log.Y - p.LogHeadY);
         var boxes = new[]
         {
-            ("title", p.Title), ("close", p.Close), ("dealt heading", dealtHead), ("taken heading", takenHead),
+            ("title", p.Title), ("close", p.Close), ("Share fight", p.Share), ("dealt heading", dealtHead), ("taken heading", takenHead),
             ("dealt rows", dealtRows), ("taken rows", takenRows), ("potions", p.Potions), ("log header", logHead), ("log", p.Log),
         };
         AllInside(at, panel, boxes);

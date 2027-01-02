@@ -14,15 +14,18 @@ namespace STS2_DamageCharts.Share;
 // or Share is pressed again). The mod itself makes no network calls.
 //
 // "Share fight" (SetFight) shares one fight of the run: it sits next to Share run on the game-over screen (the
-// run's last written fight) and, in the Summary spot, alone under the end-of-combat summary panel (Update's
-// anchor), as part of that panel. It opens spiresync://share/<run_id>?fight=<index>&floor=<floor> and copies the fight's page only
+// run's last written fight) and, in the Summary spot, inside the end-of-combat summary panel's title row, left of
+// its close button (Update's `button`: SummaryLayout's Share box), as part of that panel. It opens spiresync://share/<run_id>?fight=<index>&floor=<floor> and copies the fight's page only
 // once the app reports that the server has it (ShareAction.FollowFight); unlike a run share, that wait goes on
 // while the button is hidden, so the link still arrives after the player moves on.
 //
 // Placement (ShareLayout.Pair): fixed spots beside the game's own button row, bottom-centre (the union of the
 // resting rects of all its row buttons: Continue, Leaderboard, Main Menu, View Run, shown or not): Share run
 // right of the row, Share fight under Share run, the same on every page of the game-over screen, so the pair
-// never moves or rearranges there. After a fight, Share fight belongs to the summary panel, under it. It is a filled gold button with dark text that glows gently for its first few seconds.
+// never moves or rearranges there. Every button is an icon-only gold square with the share glyph (an open-top box
+// with an arrow rising out of it), its name ("Share run" / "Share fight") in a hover label; it glows gently for its
+// first few seconds. In the Summary spot its message panel sits inside the bottom of the summary panel, so it never
+// covers the rewards list or the Proceed arrow.
 //
 // Like the other views it sits on its own high CanvasLayer and reads the mouse by polling (press and release
 // over the same target is a click), since GUI input doesn't reliably reach controls on these layers. Its
@@ -40,19 +43,16 @@ internal sealed class ShareButton
     private static Color Rim => Design.ShareRim;
     private static readonly Color RimHover = UiTheme.Cream;
 
-    private const float SummaryMul = 0.75f;   // the Summary spot's button is smaller than the game-over ones
-
     // The game's buttons, by unique name in game_over_screen.tscn. The first is where the row starts out.
     private static readonly string[] AnchorNames = { "%ContinueButton", "%MainMenuButton", "%LeaderboardButton", "%ViewRunButton" };
 
-    // One gold button: its halo, face, label and share glyph (drawn on the glyph's Draw signal).
+    // One gold square: its halo, face and share glyph (drawn on the glyph's Draw signal). `Text` is its hover label.
     private sealed class Face
     {
         public readonly Panel Glow, Btn;
-        public readonly Label Label;
         public readonly Control Icon;
         public readonly string Text;
-        public float IconSize, IconGap, TextW;   // set on a scale change (StyleButton)
+        public Box At;                           // where it was last placed, viewport px
         public ulong ShownAtMs;                  // when it first appeared on this screen (0 = not yet)
 
         public Face(Control root, string text, StyleBoxFlat glow, StyleBoxFlat idle)
@@ -64,11 +64,6 @@ internal sealed class ShareButton
             Btn = new Panel { MouseFilter = Control.MouseFilterEnum.Stop, Visible = false };
             Th.Stylebox(Btn, "panel", idle);
             root.AddChild(Btn);
-            Label = UiTheme.MakeLabel(26, Ink);
-            Label.HorizontalAlignment = HorizontalAlignment.Center;
-            Label.VerticalAlignment = VerticalAlignment.Center;
-            Label.Text = text;
-            Btn.AddChild(Label);
             // A plain Control drawn from its Draw signal (the mod has no Godot source generators, so a _Draw
             // override on a subclass would not be called). Godot only redraws it on QueueRedraw or a resize.
             Icon = new Control { Name = "ShareIcon", MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -97,6 +92,8 @@ internal sealed class ShareButton
     private readonly Panel _get;
     private readonly Label _getLabel;
     private readonly Label _close;
+    private readonly Panel _tip;         // the hover label: which button this is
+    private readonly Label _tipText;
 
     // The bound screen: its buttons with their resting positions (in the screen's own coordinates), and the
     // content the button must stay off.
@@ -122,6 +119,8 @@ internal sealed class ShareButton
     private int? _fightIndex;        // the fight Share fight shares (null = no Share fight button)
     private int? _fightFloor;
     private Box _anchor;             // Summary spot: the summary panel's frame, in viewport pixels
+    private Box _slot;               // Summary spot: Share fight's square in the panel's title row, in viewport pixels
+    private Box _avoid;              // Summary spot: the summary's close button, which the hover label never covers
     private string? _message;        // the panel's text; null = no panel
     private bool _showGetApp;
     private bool _closable;
@@ -144,7 +143,12 @@ internal sealed class ShareButton
     private Target _over;            // what the mouse is over, as of the last frame
 
     private float _styledScale = -1f;      // the scale the button was last styled for
+    private float _styledSide = -1f;       // and its side
+    private float _tipStyledScale = -1f;
+    private string? _tipFor;
     private float _msgStyledScale = -1f;
+    private int _msgFs;                       // the message's font size as last styled (shrunk to fit the summary)
+    private (float Sc, string? For, Box Anchor, Box Slot) _msgFitKey;   // what _msgFs was fitted to
     private string? _msgStyledFor;
     private bool _closeLit;
 
@@ -184,6 +188,15 @@ internal sealed class ShareButton
         _getLabel.VerticalAlignment = VerticalAlignment.Center;
         _getLabel.Text = "Get Spire Sync";
         _get.AddChild(_getLabel);
+
+        _tip = PanelFrame.Make();
+        _tip.MouseFilter = Control.MouseFilterEnum.Ignore;
+        _tip.Visible = false;
+        _root.AddChild(_tip);
+        _tipText = UiTheme.MakeLabel(20, UiTheme.Cream);
+        _tipText.HorizontalAlignment = HorizontalAlignment.Center;
+        _tipText.VerticalAlignment = VerticalAlignment.Center;
+        _tip.AddChild(_tipText);
     }
 
     public bool IsValid() => GodotObject.IsInstanceValid(_layer);
@@ -233,14 +246,17 @@ internal sealed class ShareButton
     }
 
     // Called every frame while the game-over screen (or, in the Summary spot, the summary) is on top. `anchor`:
-    // the summary panel's frame in viewport pixels (Summary spot only).
-    public void Update(bool mouseDown, Box anchor = default)
+    // the summary panel's frame, `button`: Share fight's square in its title row, both in viewport pixels (Summary
+    // spot only).
+    public void Update(bool mouseDown, Box anchor = default, Box button = default, Box avoid = default)
     {
         if (!IsValid()) return;
         try
         {
             if (!_layer.Visible) _layer.Visible = true;
             _anchor = anchor;
+            _slot = button;
+            _avoid = avoid;
             ulong now = Time.GetTicksMsec();
             if (_hiddenAtMs != 0)
             {
@@ -259,6 +275,7 @@ internal sealed class ShareButton
             Target over = _over = Hit(mouse);
             if (_run != null) Th.Stylebox(_run.Btn, "panel", FaceStyle(Target.Run, over, mouseDown));
             Th.Stylebox(_fight.Btn, "panel", FaceStyle(Target.Fight, over, mouseDown));
+            ShowTip(over == Target.Run ? _run : over == Target.Fight ? _fight : null);
             var lit = Design.Lit;
             if (_get.SelfModulate != (over == Target.GetApp ? lit : Colors.White)) _get.SelfModulate = over == Target.GetApp ? lit : Colors.White;
 
@@ -522,7 +539,9 @@ internal sealed class ShareButton
         float sc = UiTheme.Scale(vp);
         float pad = 12f * sc;
 
-        if (sc != _styledScale) { StyleButton(sc); _styledScale = sc; }
+        // The square's side: ButtonH on the game-over screen, the summary's Share box in the Summary spot.
+        float side = _spot0 == ShareSpot.GameOver ? ShareLayout.ButtonH * sc : _slot.H;
+        if (side > 0f && (sc != _styledScale || side != _styledSide)) { StyleButton(sc, side); _styledScale = sc; _styledSide = side; }
 
         Box row = default, buttons;
         if (_spot0 == ShareSpot.GameOver)
@@ -531,10 +550,9 @@ internal sealed class ShareButton
         }
         else
         {
-            // Under the summary panel, part of it; nothing without a fight or a panel to sit by.
-            if (_fightIndex == null || _anchor.IsEmpty) { _fight.Hide(); if (_msg.Visible) _msg.Visible = false; return; }
-            float w = ShareLayout.ButtonW * SummaryMul * sc, h = ShareLayout.ButtonH * SummaryMul * sc;
-            buttons = ShareLayout.PlaceNear(_anchor, _anchor, w, h, vp.X, vp.Y, sc);
+            // In the summary panel's title row, part of it; nothing without a fight or a panel to sit in.
+            if (_fightIndex == null || _anchor.IsEmpty || _slot.IsEmpty) { _fight.Hide(); if (_msg.Visible) _msg.Visible = false; return; }
+            buttons = _slot;
             Place(_fight, buttons, now);
         }
 
@@ -542,30 +560,47 @@ internal sealed class ShareButton
         if (_msg.Visible != showMsg) _msg.Visible = showMsg;
         if (!showMsg) return;
 
-        int fs = (int)Math.Round(20 * sc);
-        if (sc != _msgStyledScale)
+        bool summary = _spot0 != ShareSpot.GameOver;
+        int fsMax = (int)Math.Round(20 * sc);
+        int fsMin = Math.Min(fsMax, Design.Type.Small);
+        // In the Summary spot the panel sits inside the summary's frame, below its title row (the Share square and the
+        // close button), so it is no wider than the frame allows; short of room, its font shrinks (never below
+        // Type.Small) rather than covering the title row.
+        float mw = summary ? Math.Min(420f * sc, Math.Max(0f, _anchor.W - 2f * pad)) : 420f * sc;
+        float minTop = summary ? _slot.Bottom + pad : 0f;
+        float room = summary ? _anchor.Bottom - pad - minTop : float.PositiveInfinity;
+        var fitKey = (sc, _message, summary ? _anchor : default, summary ? _slot : default);
+        bool refit = fitKey != _msgFitKey;
+        if (!ReferenceEquals(_msgStyledFor, _message)) { Th.Text(_msgText, _message!); _msgStyledFor = _message; _msgFs = 0; }
+        float textW = 0f, textH = 0f;
+        // Styles the message at font size f, wraps it and returns the panel's height.
+        float HeightAt(int f)
         {
-            PanelFrame.Apply(_msg, sc);
-            PanelFrame.Apply(_get, sc);
-            UiTheme.Apply(_msgText, fs, UiTheme.Cream);
-            UiTheme.Apply(_getLabel, fs, UiTheme.Gold);
-            _msgStyledScale = sc;
-            _msgStyledFor = null;
+            if (sc != _msgStyledScale || f != _msgFs)
+            {
+                if (sc != _msgStyledScale) { PanelFrame.Apply(_msg, sc); PanelFrame.Apply(_get, sc); _msgStyledScale = sc; }
+                UiTheme.Apply(_msgText, f, UiTheme.Cream);
+                UiTheme.Apply(_getLabel, f, UiTheme.Gold);
+                UiTheme.Apply(_close, f, _closeLit ? UiTheme.Cream : UiTheme.Gray);
+                _msgFs = f;
+            }
+            float closeW0 = _closable ? f + pad : 0f;
+            textW = mw - 2 * pad - closeW0;
+            // Width first: the wrapped line count depends on it. Sizes are only written when they change.
+            if (_msgText.Size.X != textW) _msgText.Size = new Vector2(textW, _msgText.Size.Y);
+            textH = Math.Max(1, _msgText.GetLineCount()) * _msgText.GetLineHeight();
+            return ShareLayout.MessageH(textH, pad, _showGetApp ? 42f * sc : 0f);
         }
+        int fs = refit || _msgFs <= 0 ? ShareLayout.FitFont(room, fsMax, fsMin, HeightAt) : _msgFs;
+        float mh = HeightAt(fs);   // no restyle when FitFont ended on fs
+        _msgFitKey = fitKey;
         bool closeLit = _over == Target.Close;
-        if (_msgStyledFor == null || closeLit != _closeLit)
+        if (closeLit != _closeLit)
         {
             UiTheme.Apply(_close, fs, closeLit ? UiTheme.Cream : UiTheme.Gray);
             _closeLit = closeLit;
         }
-        if (!ReferenceEquals(_msgStyledFor, _message)) { Th.Text(_msgText, _message!); _msgStyledFor = _message; }
 
-        float mw = 420f * sc;
-        float closeW = _closable ? fs + pad : 0f;
-        float textW = mw - 2 * pad - closeW;
-        // Width first: the wrapped line count depends on it. Sizes are only written when they change.
-        if (_msgText.Size.X != textW) _msgText.Size = new Vector2(textW, _msgText.Size.Y);
-        float textH = Math.Max(1, _msgText.GetLineCount()) * _msgText.GetLineHeight();
         var textSize = new Vector2(textW, textH);
         if (_msgText.Size != textSize) _msgText.Size = textSize;
         if (_msgText.Position != new Vector2(pad, pad)) _msgText.Position = new Vector2(pad, pad);
@@ -574,24 +609,23 @@ internal sealed class ShareButton
         var closePos = new Vector2(mw - pad - fs, pad * 0.5f);
         if (_closable && _close.Position != closePos) _close.Position = closePos;
 
-        float mh = pad + textH + pad;
         if (_get.Visible != _showGetApp) _get.Visible = _showGetApp;
         if (_showGetApp)
         {
             var getSize = new Vector2(190f * sc, 42f * sc);
-            var getPos = new Vector2(pad, mh);
+            var getPos = new Vector2(pad, pad + textH + pad);
             if (_get.Position != getPos) _get.Position = getPos;
             if (_get.Size != getSize) _get.Size = getSize;
             if (_getLabel.Size != getSize) _getLabel.Size = getSize;
-            mh += getSize.Y + pad;
         }
         var msgSize = new Vector2(mw, mh);
         if (_msg.Size != msgSize) _msg.Size = msgSize;
         // Game-over: above the buttons, never over them or the game's buttons where avoidable (PlacePanel).
-        // Summary: by the button, off the summary panel (PlaceNear).
-        var panel = _spot0 == ShareSpot.GameOver
-            ? ShareLayout.PlacePanel(buttons, row, mw, mh, vp.X, vp.Y, sc)
-            : ShareLayout.PlaceNear(buttons, _anchor.Union(buttons), mw, mh, vp.X, vp.Y, sc);
+        // Summary: inside the bottom of the summary panel, below its title row (ShareLayout.InPanel), clear of the
+        // rewards and Proceed.
+        var panel = summary
+            ? ShareLayout.InPanel(_anchor, mw, mh, pad, minTop)
+            : ShareLayout.PlacePanel(buttons, row, mw, mh, vp.X, vp.Y, sc);
         var msgPos = new Vector2(panel.X, panel.Y);
         if (_msg.Position != msgPos) _msg.Position = msgPos;
     }
@@ -642,26 +676,23 @@ internal sealed class ShareButton
         return true;
     }
 
-    // Shows `f` at `at`: face, glyph + label centred as a pair, and the first-appearance glow.
+    // Shows `f` at `at`: the gold square, its glyph centred, and the first-appearance glow.
     private static void Place(Face f, Box at, ulong now)
     {
         if (!f.Btn.Visible) f.Btn.Visible = true;
         if (f.ShownAtMs == 0) f.ShownAtMs = now;
+        f.At = at;
         var btnPos = new Vector2(at.X, at.Y);
         var btnSize = new Vector2(at.W, at.H);
         if (f.Btn.Position != btnPos) f.Btn.Position = btnPos;
         if (f.Btn.Size != btnSize) f.Btn.Size = btnSize;
-        if (f.Label.Size != btnSize) f.Label.Size = btnSize;
-        // Glyph + label centred as a pair: the centre-aligned label shifts right by half the glyph and gap.
-        var (ix, iy, shift) = ShareLayout.IconRow(btnSize.X, btnSize.Y, f.IconSize, f.IconGap, f.TextW);
-        var labelPos = new Vector2(shift, 0f);
-        if (f.Label.Position != labelPos) f.Label.Position = labelPos;
-        bool iconOn = f.IconSize > 0f;
+        var (ix, iy, iside) = ShareLayout.GlyphBox(at.W, at.H);
+        bool iconOn = iside > 0f;
         if (f.Icon.Visible != iconOn) f.Icon.Visible = iconOn;
         var iconPos = new Vector2(ix, iy);
-        var iconSize = new Vector2(f.IconSize, f.IconSize);
+        var iconSize = new Vector2(iside, iside);
         if (f.Icon.Position != iconPos) f.Icon.Position = iconPos;
-        if (f.Icon.Size != iconSize) f.Icon.Size = iconSize;
+        if (f.Icon.Size != iconSize) f.Icon.Size = iconSize;   // a resize redraws the glyph
 
         // The first-appearance glow: a gold halo that pulses, fades, then hides for good on this screen.
         float glow = ShareLayout.Glow(now - f.ShownAtMs);
@@ -676,65 +707,85 @@ internal sealed class ShareButton
         }
     }
 
-    // On a scale change only: the gold face in three states, the halo, and the labels.
-    private void StyleButton(float sc)
+    // On a scale or size change only: the gold face in three states and the halo, proportioned to the square.
+    private void StyleButton(float sc, float side)
     {
         try
         {
-            float mul = _spot0 == ShareSpot.GameOver ? 1f : SummaryMul;
-            int radius = (int)Math.Round(10 * sc * mul);
-            int border = Math.Max(1, (int)Math.Round(2 * sc));
-            Paint(_sIdle, FaceIdle, Rim, radius, border, sc);
-            Paint(_sHover, FaceHover, RimHover, radius, border, sc);
-            Paint(_sPressed, FacePressed, Rim, radius, border, sc);
+            int radius = (int)Math.Round(side * 0.18f);
+            int border = Math.Max(1, (int)Math.Round(side / 30f));
+            Paint(_sIdle, FaceIdle, Rim, radius, border, side);
+            Paint(_sHover, FaceHover, RimHover, radius, border, side);
+            Paint(_sPressed, FacePressed, Rim, radius, border, side);
             _sGlow.SetCornerRadiusAll(radius);
             _sGlow.ShadowColor = new Color(UiTheme.BrandGold, 0.85f);
-            _sGlow.ShadowSize = Math.Max(1, (int)Math.Round(22 * sc * mul));
-            int fs = (int)Math.Round(26 * sc * mul);
-            var font = GameAssets.KreonBold ?? UiTheme.DefaultFont;
-            if (_run != null) StyleFace(_run, fs, font);
-            StyleFace(_fight, fs, font);
+            _sGlow.ShadowSize = Math.Max(1, (int)Math.Round(side * 0.3f));
+            _run?.Icon.QueueRedraw();
+            _fight.Icon.QueueRedraw();
         }
         catch (Exception ex) { ErrorLog.Once("share style", ex); }
     }
 
-    private static void StyleFace(Face f, int fs, Font? font)
+    // The hover label for the face under the mouse (null: none): its name in a small frame by the button.
+    private void ShowTip(Face? f)
     {
-        UiTheme.Apply(f.Label, fs, Ink, font, Colors.Transparent, 0);
-        f.IconSize = (float)Math.Round(ShareLayout.IconSize(fs));
-        f.IconGap = (float)Math.Round(fs * 0.35f);
-        f.TextW = font != null ? font.GetStringSize(f.Text, HorizontalAlignment.Left, -1f, fs).X : fs * 0.5f * f.Text.Length;
-        f.Icon.QueueRedraw();
+        bool on = f != null && f.Btn.Visible && !f.At.IsEmpty;
+        if (_tip.Visible != on) _tip.Visible = on;
+        if (!on) return;
+        Vector2 vp;
+        try { vp = _root.GetViewportRect().Size; } catch { vp = new Vector2(1920, 1080); }
+        float sc = UiTheme.Scale(vp);
+        int fs = Math.Max(Design.Type.Small, (int)Math.Round(20 * sc));
+        if (sc != _tipStyledScale) { PanelFrame.Apply(_tip, sc); UiTheme.Apply(_tipText, fs, UiTheme.Cream); _tipStyledScale = sc; _tipFor = null; }
+        if (!ReferenceEquals(_tipFor, f!.Text)) { Th.Text(_tipText, f.Text); _tipFor = f.Text; }
+        var font = _tipText.GetThemeFont("font");
+        float textW = font != null ? font.GetStringSize(f.Text, HorizontalAlignment.Left, -1f, fs).X : fs * 0.55f * f.Text.Length;
+        float pad = 10f * sc;
+        var size = new Vector2((float)Math.Ceiling(textW + 2f * pad), (float)Math.Ceiling(fs * 1.4f + pad));
+        Box others = default;
+        if (_run != null && _run.Btn.Visible) others = others.Union(_run.At);
+        if (_fight.Btn.Visible) others = others.Union(_fight.At);
+        if (_spot0 == ShareSpot.Summary) others = others.Union(_avoid);
+        var at = ShareLayout.PlaceTip(f.At, others, size.X, size.Y, vp.X, vp.Y, sc);
+        var pos = new Vector2(at.X, at.Y);
+        if (_tip.Size != size) _tip.Size = size;
+        if (_tipText.Size != size) _tipText.Size = size;
+        if (_tip.Position != pos) _tip.Position = pos;
     }
 
-    // Drawn only when Godot asks (QueueRedraw on a scale change, or a resize): two lines, then three nodes.
+    // Drawn only when Godot asks (QueueRedraw on a restyle, or a resize): the open-top box, then the arrow.
     private static void DrawIcon(Control icon)
     {
         try
         {
             var g = ShareLayout.ShareGlyph(icon.Size.X);
-            if (g.Radius <= 0f) return;
-            var l = new Vector2(g.LX, g.LY);
-            var t = new Vector2(g.TX, g.TY);
-            var b = new Vector2(g.BX, g.BY);
-            icon.DrawLine(l, t, Ink, g.Line, true);
-            icon.DrawLine(l, b, Ink, g.Line, true);
-            icon.DrawCircle(l, g.Radius, Ink, true, -1f, true);
-            icon.DrawCircle(t, g.Radius, Ink, true, -1f, true);
-            icon.DrawCircle(b, g.Radius, Ink, true, -1f, true);
+            if (g.Line <= 0f) return;
+            var box = new[]
+            {
+                new Vector2(g.GapL, g.BoxTop), new Vector2(g.BoxL, g.BoxTop), new Vector2(g.BoxL, g.BoxBottom),
+                new Vector2(g.BoxR, g.BoxBottom), new Vector2(g.BoxR, g.BoxTop), new Vector2(g.GapR, g.BoxTop),
+            };
+            icon.DrawPolyline(box, Ink, g.Line, true);
+            icon.DrawLine(new Vector2(g.ShaftX, g.ShaftTop), new Vector2(g.ShaftX, g.ShaftBottom), Ink, g.Line, true);
+            var head = new[]
+            {
+                new Vector2(g.ShaftX - g.HeadDX, g.ShaftTop + g.HeadDY), new Vector2(g.ShaftX, g.ShaftTop),
+                new Vector2(g.ShaftX + g.HeadDX, g.ShaftTop + g.HeadDY),
+            };
+            icon.DrawPolyline(head, Ink, g.Line, true);
         }
         catch (Exception ex) { ErrorLog.Once("share icon", ex); }
     }
 
-    private static void Paint(StyleBoxFlat sb, Color face, Color rim, int radius, int border, float sc)
+    private static void Paint(StyleBoxFlat sb, Color face, Color rim, int radius, int border, float side)
     {
         sb.BgColor = face;
         sb.BorderColor = rim;
         sb.SetBorderWidthAll(border);
         sb.SetCornerRadiusAll(radius);
         sb.ShadowColor = Design.ShareShadow;
-        sb.ShadowSize = Math.Max(1, (int)Math.Round(6 * sc));
-        sb.ShadowOffset = new Vector2(0f, 3f * sc);
+        sb.ShadowSize = Math.Max(1, (int)Math.Round(side * 0.1f));
+        sb.ShadowOffset = new Vector2(0f, side * 0.05f);
         sb.AntiAliasing = true;
     }
 }
