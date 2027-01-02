@@ -1,11 +1,13 @@
 using System;
+using STS2_DamageCharts.Forecast;
 using STS2_DamageCharts.Share;
 using STS2_DamageCharts.Tracking;
 using STS2_DamageCharts.Ui;
 
 namespace STS2_DamageCharts.Charts;
 
-// Pure (unit-tested) layout of the end-of-combat summary (surface S3): a panel beside the rewards list with the title
+// Pure (unit-tested) layout of the end-of-combat summary (surface S3): a panel right of the rewards list (the left
+// edge holds the player frames in multiplayer) with the title
 // and close button, the local player's Dealt and Taken source columns, the potions row, then the shared combat log
 // (CombatLogView) filling the rest. Share fight sits under the panel (ShareLayout.PlaceNear), so the panel leaves
 // room for it. Panel boxes are viewport px; everything inside is panel-local px (the view's container).
@@ -24,29 +26,53 @@ internal readonly record struct SummaryPlan(
 
 internal static class SummaryLayout
 {
-    // The panel at scale 1 (1080p, ui_scale 1), its distance from the left edge, and the native frame's growth around
-    // it (the hover-tip art's margins: the view draws the frame at -12, -8, +47, +26).
-    public const float W = 480f, H = 540f, Left = 40f, MinTop = 10f;
+    // The panel at scale 1 (1080p, ui_scale 1), its frame's distance from the right edge, and the native frame's growth
+    // around it (the hover-tip art's margins: the view draws the frame at -12, -8, +47, +26).
+    public const float W = 480f, H = 540f, Edge = 28f, MinTop = 10f;
     public const float FrameL = 12f, FrameT = 8f, FrameR = 35f, FrameB = 18f;
     public const int MaxRows = 10;
 
-    // The panel's left edge: 40 px, or further in so its frame keeps Share fight's viewport margin (at 4K).
-    public static float PanelX(float game) => Math.Max(Left, ShareLayout.Margin * game + FrameL);
+    // The band of the window's height the panel and Share fight stay inside: under the game's top bar, and above the
+    // rewards screen's Proceed / Skip arrow, which sits at the right edge from about 70% of the height down.
+    public const float TopBar = 0.09f, ProceedTop = 0.69f;
+
+    // The rewards list's right edge (its banner included) as a fraction of the window's width: the panel stays right of it.
+    public const float RewardsRight = 0.64f;
+
+    // The frame's distance from the right edge: 28 px, or Share fight's viewport margin when that is wider (at 4K).
+    public static float RightInset(float game) => Math.Max(Edge, ShareLayout.Margin * game);
+
+    // The panel's left edge for a panel w px wide.
+    public static float PanelX(float vpW, float w, float game) => vpW - RightInset(game) - FrameR - w;
+
+    // Under the game's top bar and under its build watermark (version, seed, MODDED, HASH), which the game draws in the
+    // top-right corner the panel now shares; the band's top is the reserved corner's bottom (ForecastLayout.Watermark).
+    public static float BandTop(float vpH) => Math.Max(MinTop, Math.Max(vpH * TopBar, ForecastLayout.Watermark(0f, vpH).Bottom));
+    public static float BandBottom(float vpH) => vpH * ProceedTop;
 
     public static float LineH(int size) => size * 1.4f;     // a label's line box per px of type size (layout px)
     public static float RowH => Design.Icon.Small + Design.Space.XS;
     public static float LogHeadH => Design.Icon.Large + Design.Space.XS;   // the log header (its toggle button) to the first item
     public static float LogMinH => FightLog.SummaryH + 3f * FightLog.LineH + FightLog.BlockTop + FightLog.BlockBottom;
 
+    // The shortest the panel gets (layout px) before its text shrinks instead: the title, the headings, three source
+    // rows, the potions row, the log header and the log's minimum.
+    public static float MinH => Design.Space.PanelPad + LineH(Design.Type.Title) + Design.Space.M + LineH(Design.Type.Heading)
+        + Design.Space.XS + 3f * RowH + Design.Space.S + RowH + Design.Space.M + Design.Space.XS + LogHeadH + LogMinH
+        + Design.Space.PanelPad;
+
+    // The window px the panel may take in height: the band less its frame and the Share button's room.
+    public static float RoomH(float vpH, float game) => BandBottom(vpH) - BandTop(vpH) - FrameT - FrameB - ShareBelow(game);
+
     // The surface scale: the game's resolution scale (as the Share button's) times ui_scale, shrunk so the panel, its
-    // frame and the Share fight button below it fit the window.
+    // frame and the Share fight button below it fit the window. Short of height, the panel first gets shorter (down
+    // to MinH: a shorter log), and only then smaller.
     public static float Scale(float vpW, float vpH, float uiScale)
     {
         float game = Math.Clamp(vpH > 0f ? vpH / 1080f : 1f, 0.75f, 2f);
         float s = game * Math.Clamp(uiScale > 0f ? uiScale : 1f, 0.5f, 4f);
-        float share = ShareBelow(game);
-        float byH = (vpH - MinTop - FrameT - FrameB - share) / H;
-        float byW = (vpW - PanelX(game) - FrameR - ShareLayout.Margin * game) / W;
+        float byH = RoomH(vpH, game) / MinH;
+        float byW = (vpW * (1f - RewardsRight) - RightInset(game) - FrameR - FrameL) / W;
         return Math.Max(0.1f, Math.Min(s, Math.Min(byH, byW)));
     }
 
@@ -57,10 +83,13 @@ internal static class SummaryLayout
     {
         float s = Scale(vpW, vpH, uiScale);
         float game = Math.Clamp(vpH > 0f ? vpH / 1080f : 1f, 0.75f, 2f);
+        // The panel's height in layout px: H, or what the band has room for at this scale.
+        float H = Math.Max(MinH, Math.Min(SummaryLayout.H, RoomH(vpH, game) / s));
         float w = W * s, h = H * s;
-        // Centred in the height left after the Share button's room, never above MinTop.
-        float y = Math.Max(MinTop + FrameT, (vpH - h - FrameB - ShareBelow(game)) * 0.5f);
-        var panel = new Box(PanelX(game), y, w, h);
+        // Centred in the band, with the Share button's room under the frame.
+        float top = BandTop(vpH);
+        float y = top + FrameT + Math.Max(0f, (RoomH(vpH, game) - h) * 0.5f);
+        var panel = new Box(PanelX(vpW, w, game), y, w, h);
         var frame = new Box(panel.X - FrameL, panel.Y - FrameT, w + FrameL + FrameR, h + FrameT + FrameB);
 
         float pad = Design.Space.PanelPad, close = Design.Icon.Large;
@@ -75,7 +104,7 @@ internal static class SummaryLayout
 
         // Source rows: as many as leave the log its minimum (room to open the last round: its summary and three lines).
         float potH = potions ? Design.Space.S + RowH : 0f;
-        float avail = H - pad - LogMinH - LogHeadH - Design.Space.M - potH - rowsTop;
+        float avail = H - pad - LogMinH - LogHeadH - Design.Space.M - Design.Space.XS - potH - rowsTop;
         int cap = Math.Clamp((int)Math.Floor(avail / RowH), 1, MaxRows);
         var (dShown, dMore) = Fit(Math.Max(1, dealtCount), cap);
         var (tShown, tMore) = Fit(Math.Max(1, takenCount), cap);

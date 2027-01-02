@@ -40,7 +40,7 @@ A standalone damage analytics and incoming-damage forecast mod for [Slay the Spi
   wheel scrolls the log when it is taller than the screen. In combat the current round is open at the bottom.
   Card and pet hits are always named, and so is much of the damage from powers (Poison, Thorns), relics and
   potions; the rest shows as `Unknown`. A hit your Buffer cancelled shows as its own line, with the HP it saved.
-- **End-of-combat summary**: a compact version beside the rewards list after each fight: dealt and taken by
+- **End-of-combat summary**: a compact version right of the rewards list after each fight (clear of the player frames on the left in multiplayer): dealt and taken by
   source, potions used, and the same collapsible combat log, every round closed (click one to open it). Hover a source or a log line
   for its card. C hides and shows it until you move on.
 - **Run recap**: the same hotkey out of combat (e.g. on the victory/death screen) opens a run-wide recap,
