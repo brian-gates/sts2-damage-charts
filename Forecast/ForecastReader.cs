@@ -524,8 +524,9 @@ internal static partial class ForecastReader
     private static bool TryReadEnemy(Creature enemy, bool alive, List<ForecastItem> items, Player? me = null,
                                      IReadOnlyList<Player>? players = null)
     {
+        // null: couldn't read them (hidden). Empty: a move with no intents, like the Battleworn Dummy's: no threat.
         var intents = ResolveIntents(enemy);
-        if (intents.Count == 0) return !alive;
+        if (intents == null || intents.Count == 0) return IntentRead.Readable(intents, alive);
 
         string name = SafeName(enemy);
         string? source = null;
@@ -570,7 +571,7 @@ internal static partial class ForecastReader
             bool alive = true;
             try { alive = enemy.IsAlive; } catch { }
             Live.LiveIntent? best = null;
-            foreach (var intent in ResolveIntents(enemy))
+            foreach (var intent in ResolveIntents(enemy) ?? new List<object>())
             {
                 var chain = TypeChain(intent.GetType());
                 string? intentType = GetProp(intent, "IntentType")?.ToString();
@@ -709,30 +710,8 @@ internal static partial class ForecastReader
         return 0;
     }
 
-    private static List<object> ResolveIntents(Creature enemy)
-    {
-        var list = new List<object>();
-        // The enemy's telegraphed move lives on the MonsterModel: enemy.Monster.NextMove is a MoveState.
-        // Intents hang off the MoveState, or off the actual Move it wraps.
-        object? monster = GetProp(enemy, "Monster");
-        object? moveState = monster != null ? GetProp(monster, "NextMove") : null;
-        if (moveState == null) return list;
-
-        CollectIntents(moveState, list);
-        if (list.Count == 0)
-        {
-            object? inner = GetProp(moveState, "Move");
-            if (inner != null) CollectIntents(inner, list);
-        }
-        return list;
-    }
-
-    private static void CollectIntents(object holder, List<object> list)
-    {
-        object? intents = GetProp(holder, "Intents") ?? Invoke(holder, "GetIntents");
-        if (intents is IEnumerable en)
-            foreach (var i in en) if (i != null) list.Add(i);
-    }
+    // null when the intents couldn't be read; empty when the move has none (see IntentRead).
+    private static List<object>? ResolveIntents(Creature enemy) => IntentRead.Resolve(GetProp(enemy, "Monster"));
 
     private static object? Invoke(object obj, string method)
     {

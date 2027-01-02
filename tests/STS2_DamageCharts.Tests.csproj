@@ -46,6 +46,7 @@
     <Compile Include="../Charts/SummaryLayout.cs" Link="SummaryLayout.cs" />
     <Compile Include="../Charts/ScreenLayout.cs" Link="ScreenLayout.cs" />
     <Compile Include="../Forecast/IntentRules.cs" Link="IntentRules.cs" />
+    <Compile Include="../Forecast/IntentRead.cs" Link="IntentRead.cs" />
     <Compile Include="../Stats/RunId.cs" Link="RunId.cs" />
     <Compile Include="../Stats/RunStatsFile.cs" Link="RunStatsFile.cs" />
     <Compile Include="../Share/AppStatus.cs" Link="AppStatus.cs" />
