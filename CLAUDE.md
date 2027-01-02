@@ -200,8 +200,8 @@ and copies `<server>/runs/<run_id>/fights/<index>` only when `ShareAction.Follow
   their colour, their name on the HP line, the hover worded for them, the chart's coming-turn column in their row; the
   Osty row only ever comes from your own forecast (P3), and the forecast check measures your own turns only.
   Spectate raises the teammate's played card to ZIndex 3 under the game's NPlayerHand, and Godot sorts ZIndex
-  across the canvas before tree order, so while the end-of-combat summary shows `Overlay/HandLayerGuard.cs` lowers
-  the hand by its cards' highest ZIndex (restored when the summary hides); nothing else is moved.
+  across the canvas before tree order, so while the summary or the breakdown shows `Overlay/HandLayerGuard.cs` lowers
+  the hand by its cards' highest ZIndex, at least 3 (restored when the view hides); nothing else is moved.
 - Forecast self-damage powers come from `Forecast/SelfDamagePowers.cs`, a table mirroring each power's code (when it
   hits, stacks or damage value, blockable), not from their text. After a game update run
   `scripts/audit-self-damage-powers.sh`: it fails when a power that damages its owner is missing from the table (or a

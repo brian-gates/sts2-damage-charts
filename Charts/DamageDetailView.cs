@@ -36,7 +36,7 @@ internal sealed partial class DamageDetailView
     // (our own CanvasLayer, above everything) when the game nodes aren't available, and for summary mode.
     private Node? _globalUi;
     private Node? _topBar;
-    // Lowers the combat hand while the summary shows, so Co-op Spectate's raised cards draw behind it.
+    // Lowers the combat hand while this view shows, so Co-op Spectate's raised cards draw behind it.
     private readonly HandLayerGuard _handGuard = new();
     private bool _panelVisible;
     private readonly Control _inputBlock;  // Stop-filter catcher: full screen (takeover) or the summary panel
@@ -462,7 +462,7 @@ internal sealed partial class DamageDetailView
         {
             bool full = !SummaryMode;
             EnsurePlacement(full);
-            if (full) _handGuard.Release(); else _handGuard.Update();
+            _handGuard.Update();
             Vector2 vp;
             try { vp = _container.GetViewportRect().Size; } catch { vp = new Vector2(1920f, 1080f); }
 
