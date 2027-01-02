@@ -36,6 +36,8 @@ internal sealed partial class DamageDetailView
     // (our own CanvasLayer, above everything) when the game nodes aren't available, and for summary mode.
     private Node? _globalUi;
     private Node? _topBar;
+    // Lowers the combat hand while the summary shows, so Co-op Spectate's raised cards draw behind it.
+    private readonly HandLayerGuard _handGuard = new();
     private bool _panelVisible;
     private readonly Control _inputBlock;  // Stop-filter catcher: full screen (takeover) or the summary panel
     private readonly ColorRect _dim;      // full-screen dim backdrop (interactive mode only)
@@ -341,6 +343,7 @@ internal sealed partial class DamageDetailView
     {
         if (v && !_panelVisible) { _btnShow = 0f; _btnHover = 0f; _btnPress = 0f; _btnHovered = false; _btnPressed = false; _blurT = 0f; ResetScreens(); }
         _panelVisible = v;
+        if (!v) _handGuard.Release();
         if (!IsValid()) return;
         _layer.Visible = v;   // the input catcher lives on the layer (except the summary under the top bar)
         _mount.Visible = v;
@@ -348,6 +351,7 @@ internal sealed partial class DamageDetailView
     }
     public void Dispose()
     {
+        _handGuard.Release();
         try { if (GodotObject.IsInstanceValid(_container) && _container.GetParent() != _mount.Holder) _container.GetParent()?.RemoveChild(_container); } catch { }
         try { if (GodotObject.IsInstanceValid(_container)) _container.QueueFree(); } catch { }
         _mount.Dispose();
@@ -458,6 +462,7 @@ internal sealed partial class DamageDetailView
         {
             bool full = !SummaryMode;
             EnsurePlacement(full);
+            if (full) _handGuard.Release(); else _handGuard.Update();
             Vector2 vp;
             try { vp = _container.GetViewportRect().Size; } catch { vp = new Vector2(1920f, 1080f); }
 
